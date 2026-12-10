@@ -1,9 +1,9 @@
 {
  "cwaopendata": {
   "@xmlns": "urn:cwa:gov:tw:cwacommon:0.1",
-  "Identifier": "da6c4b9c-b307-4d3e-bead-46776c02a298",
+  "Identifier": "af804382-7a10-43f9-b8f6-83c4537e83c3",
   "Sender": "fss@wfc.cwa.gov.tw",
-  "Sent": "2026-12-09T19:00:09+08:00",
+  "Sent": "2026-12-10T10:00:26+08:00",
   "Status": "Actual",
   "Scope": "Public",
   "MsgType": "Issue",
@@ -31,10 +31,10 @@
       "@unit": "NA"
      }
     },
-    "IssueTime": "2026-12-09T17:00:00+08:00",
+    "IssueTime": "2026-12-10T08:00:00+08:00",
     "ValidTime": {
-     "StartTime": "2026-12-09T16:00:00+08:00",
-     "EndTime": "2026-12-10T16:00:00+08:00"
+     "StartTime": "2026-12-10T16:00:00+08:00",
+     "EndTime": "2026-12-11T16:00:00+08:00"
     }
    },
    "Locations": {
@@ -47,14 +47,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -102,19 +94,20 @@
            "Weather": "晴天",
            "WeatherCode": "01"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "10"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -156,19 +149,19 @@
           "ElementValue": {
            "MaxTemperature": "9"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "8"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "4"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -210,6 +203,13 @@
           "ElementValue": {
            "MinTemperature": "2"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "4"
+          }
          }
         ]
        }
@@ -223,14 +223,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -278,19 +270,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陣雨",
+           "WeatherCode": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "14"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -332,19 +325,19 @@
           "ElementValue": {
            "MaxTemperature": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "15"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -386,6 +379,13 @@
           "ElementValue": {
            "MinTemperature": "3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "7"
+          }
          }
         ]
        }
@@ -399,14 +399,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -454,19 +446,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -508,19 +501,19 @@
           "ElementValue": {
            "MaxTemperature": "6"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "9"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "1"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -562,6 +555,13 @@
           "ElementValue": {
            "MinTemperature": "-1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "1"
+          }
          }
         ]
        }
@@ -576,14 +576,6 @@
         "ElementName": "天氣現象",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -626,6 +618,14 @@
          {
           "StartTime": "2026-12-16T00:00:00+08:00",
           "EndTime": "2026-12-17T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
           "ElementValue": {
            "Weather": "雨天",
            "WeatherCode": "11"
@@ -637,13 +637,6 @@
         "ElementName": "最高溫度",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "36"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -684,19 +677,19 @@
           "ElementValue": {
            "MaxTemperature": "35"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "35"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "30"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -738,6 +731,13 @@
           "ElementValue": {
            "MinTemperature": "29"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "29"
+          }
          }
         ]
        }
@@ -751,14 +751,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陣雨",
-           "WeatherCode": "14"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -806,19 +798,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "31"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -860,19 +853,19 @@
           "ElementValue": {
            "MaxTemperature": "30"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "34"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "28"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -914,6 +907,13 @@
           "ElementValue": {
            "MinTemperature": "27"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "27"
+          }
          }
         ]
        }
@@ -927,14 +927,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雷雨",
-           "WeatherCode": "18"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -982,19 +974,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陣雨",
+           "WeatherCode": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "33"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1036,19 +1029,19 @@
           "ElementValue": {
            "MaxTemperature": "34"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "33"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "26"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1087,6 +1080,13 @@
          {
           "StartTime": "2026-12-16T00:00:00+08:00",
           "EndTime": "2026-12-17T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "27"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
           "ElementValue": {
            "MinTemperature": "27"
           }
@@ -1104,14 +1104,6 @@
         "ElementName": "天氣現象",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陣雨",
-           "WeatherCode": "14"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -1157,6 +1149,14 @@
           "ElementValue": {
            "Weather": "陣雨",
            "WeatherCode": "14"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
           }
          }
         ]
@@ -1165,13 +1165,6 @@
         "ElementName": "最高溫度",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "32"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -1209,6 +1202,13 @@
          {
           "StartTime": "2026-12-16T00:00:00+08:00",
           "EndTime": "2026-12-17T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "31"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
           "ElementValue": {
            "MaxTemperature": "31"
           }
@@ -1219,13 +1219,6 @@
         "ElementName": "最低溫度",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "26"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -1263,6 +1256,13 @@
          {
           "StartTime": "2026-12-16T00:00:00+08:00",
           "EndTime": "2026-12-17T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "26"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
           "ElementValue": {
            "MinTemperature": "26"
           }
@@ -1280,14 +1280,6 @@
         "ElementName": "天氣現象",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "晴天",
-           "WeatherCode": "01"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -1334,19 +1326,20 @@
            "Weather": "晴天",
            "WeatherCode": "01"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "多雲",
+           "WeatherCode": "04"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "33"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1388,19 +1381,19 @@
           "ElementValue": {
            "MaxTemperature": "33"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "34"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "26"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1442,6 +1435,13 @@
           "ElementValue": {
            "MinTemperature": "28"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "27"
+          }
          }
         ]
        }
@@ -1455,14 +1455,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1510,19 +1502,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "36"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1564,19 +1557,19 @@
           "ElementValue": {
            "MaxTemperature": "36"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "37"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "27"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1618,6 +1611,13 @@
           "ElementValue": {
            "MinTemperature": "28"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "27"
+          }
          }
         ]
        }
@@ -1631,14 +1631,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1686,19 +1678,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "24"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1740,19 +1733,19 @@
           "ElementValue": {
            "MaxTemperature": "22"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "22"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "19"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1794,6 +1787,13 @@
           "ElementValue": {
            "MinTemperature": "19"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "19"
+          }
          }
         ]
        }
@@ -1807,14 +1807,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1862,19 +1854,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "-8"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1916,19 +1909,19 @@
           "ElementValue": {
            "MaxTemperature": "-2"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "1"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-13"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -1970,6 +1963,13 @@
           "ElementValue": {
            "MinTemperature": "-9"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-4"
+          }
          }
         ]
        }
@@ -1983,14 +1983,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "晴天",
-           "WeatherCode": "01"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2038,19 +2030,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "-19"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2092,19 +2085,19 @@
           "ElementValue": {
            "MaxTemperature": "-13"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "-9"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-26"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2146,6 +2139,13 @@
           "ElementValue": {
            "MinTemperature": "-19"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-15"
+          }
          }
         ]
        }
@@ -2160,14 +2160,6 @@
         "ElementName": "天氣現象",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -2210,6 +2202,14 @@
          {
           "StartTime": "2026-12-16T00:00:00+08:00",
           "EndTime": "2026-12-17T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
           "ElementValue": {
            "Weather": "雨天",
            "WeatherCode": "11"
@@ -2221,13 +2221,6 @@
         "ElementName": "最高溫度",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "30"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -2265,6 +2258,13 @@
          {
           "StartTime": "2026-12-16T00:00:00+08:00",
           "EndTime": "2026-12-17T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "30"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
           "ElementValue": {
            "MaxTemperature": "30"
           }
@@ -2275,13 +2275,6 @@
         "ElementName": "最低溫度",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "25"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -2321,6 +2314,13 @@
           "EndTime": "2026-12-17T00:00:00+08:00",
           "ElementValue": {
            "MinTemperature": "26"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "25"
           }
          }
         ]
@@ -2335,14 +2335,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2390,19 +2382,20 @@
            "Weather": "多雲",
            "WeatherCode": "04"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "27"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2444,19 +2437,19 @@
           "ElementValue": {
            "MaxTemperature": "27"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "28"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "22"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2495,6 +2488,13 @@
          {
           "StartTime": "2026-12-16T00:00:00+08:00",
           "EndTime": "2026-12-17T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "22"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
           "ElementValue": {
            "MinTemperature": "22"
           }
@@ -2512,14 +2512,6 @@
         "ElementName": "天氣現象",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -2566,19 +2558,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "20"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2620,19 +2613,19 @@
           "ElementValue": {
            "MaxTemperature": "20"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "19"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "15"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2674,6 +2667,13 @@
           "ElementValue": {
            "MinTemperature": "17"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "12"
+          }
          }
         ]
        }
@@ -2688,14 +2688,6 @@
         "ElementName": "天氣現象",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -2741,6 +2733,14 @@
           "ElementValue": {
            "Weather": "陰天",
            "WeatherCode": "07"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
           }
          }
         ]
@@ -2749,13 +2749,6 @@
         "ElementName": "最高溫度",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "25"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -2796,19 +2789,19 @@
           "ElementValue": {
            "MaxTemperature": "25"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "22"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "16"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2850,6 +2843,13 @@
           "ElementValue": {
            "MinTemperature": "18"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "15"
+          }
          }
         ]
        }
@@ -2863,14 +2863,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "晴天",
-           "WeatherCode": "01"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2918,19 +2910,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "27"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -2972,19 +2965,19 @@
           "ElementValue": {
            "MaxTemperature": "28"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "27"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "19"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3026,6 +3019,13 @@
           "ElementValue": {
            "MinTemperature": "21"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "20"
+          }
          }
         ]
        }
@@ -3039,14 +3039,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雷雨",
-           "WeatherCode": "18"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3094,19 +3086,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "27"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3148,19 +3141,19 @@
           "ElementValue": {
            "MaxTemperature": "30"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "36"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "18"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3202,6 +3195,13 @@
           "ElementValue": {
            "MinTemperature": "15"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "18"
+          }
          }
         ]
        }
@@ -3215,14 +3215,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3270,19 +3262,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "29"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3324,19 +3317,19 @@
           "ElementValue": {
            "MaxTemperature": "31"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "29"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "20"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3378,6 +3371,13 @@
           "ElementValue": {
            "MinTemperature": "22"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "22"
+          }
          }
         ]
        }
@@ -3391,14 +3391,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3446,19 +3438,20 @@
            "Weather": "下雪",
            "WeatherCode": "42"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "-6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3500,19 +3493,19 @@
           "ElementValue": {
            "MaxTemperature": "-3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "-2"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-14"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3554,6 +3547,13 @@
           "ElementValue": {
            "MinTemperature": "-16"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-12"
+          }
          }
         ]
        }
@@ -3567,14 +3567,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3622,19 +3614,20 @@
            "Weather": "下雪",
            "WeatherCode": "42"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "5"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3676,19 +3669,19 @@
           "ElementValue": {
            "MaxTemperature": "5"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "5"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "0"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3730,6 +3723,13 @@
           "ElementValue": {
            "MinTemperature": "0"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "2"
+          }
          }
         ]
        }
@@ -3743,14 +3743,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3798,19 +3790,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3852,19 +3845,19 @@
           "ElementValue": {
            "MaxTemperature": "1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "4"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3906,6 +3899,13 @@
           "ElementValue": {
            "MinTemperature": "-6"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-6"
+          }
          }
         ]
        }
@@ -3919,14 +3919,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -3974,19 +3966,20 @@
            "Weather": "下雪",
            "WeatherCode": "42"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "8"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4028,19 +4021,19 @@
           "ElementValue": {
            "MaxTemperature": "3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "4"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4082,6 +4075,13 @@
           "ElementValue": {
            "MinTemperature": "0"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "1"
+          }
          }
         ]
        }
@@ -4095,14 +4095,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4150,19 +4142,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "12"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4204,19 +4197,19 @@
           "ElementValue": {
            "MaxTemperature": "4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "7"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-1"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4258,6 +4251,13 @@
           "ElementValue": {
            "MinTemperature": "-5"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-4"
+          }
          }
         ]
        }
@@ -4271,14 +4271,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "多雲",
-           "WeatherCode": "04"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4326,19 +4318,20 @@
            "Weather": "下雪",
            "WeatherCode": "42"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "下雪",
+           "WeatherCode": "42"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4380,19 +4373,19 @@
           "ElementValue": {
            "MaxTemperature": "0"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "-1"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-12"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4434,6 +4427,13 @@
           "ElementValue": {
            "MinTemperature": "-14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-14"
+          }
          }
         ]
        }
@@ -4447,14 +4447,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4502,19 +4494,20 @@
            "Weather": "陣雪",
            "WeatherCode": "42"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "下雪",
+           "WeatherCode": "42"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "8"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4556,19 +4549,19 @@
           "ElementValue": {
            "MaxTemperature": "0"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "0"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "1"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4610,6 +4603,13 @@
           "ElementValue": {
            "MinTemperature": "-5"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-4"
+          }
          }
         ]
        }
@@ -4623,14 +4623,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4678,19 +4670,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "12"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4732,19 +4725,19 @@
           "ElementValue": {
            "MaxTemperature": "4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "5"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "9"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4786,6 +4779,13 @@
           "ElementValue": {
            "MinTemperature": "3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "3"
+          }
          }
         ]
        }
@@ -4799,14 +4799,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4854,19 +4846,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "晴天",
+           "WeatherCode": "01"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "20"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4908,19 +4901,19 @@
           "ElementValue": {
            "MaxTemperature": "19"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "18"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "9"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -4962,6 +4955,13 @@
           "ElementValue": {
            "MinTemperature": "9"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "10"
+          }
          }
         ]
        }
@@ -4975,14 +4975,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5030,19 +5022,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "10"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5084,19 +5077,19 @@
           "ElementValue": {
            "MaxTemperature": "9"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "9"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5138,6 +5131,13 @@
           "ElementValue": {
            "MinTemperature": "3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "2"
+          }
          }
         ]
        }
@@ -5151,14 +5151,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5206,19 +5198,20 @@
            "Weather": "陣雨",
            "WeatherCode": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "8"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5260,19 +5253,19 @@
           "ElementValue": {
            "MaxTemperature": "3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "4"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "5"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5314,6 +5307,13 @@
           "ElementValue": {
            "MinTemperature": "1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "1"
+          }
          }
         ]
        }
@@ -5327,14 +5327,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5382,19 +5374,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "9"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5436,19 +5429,19 @@
           "ElementValue": {
            "MaxTemperature": "6"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "5"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "4"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5490,6 +5483,13 @@
           "ElementValue": {
            "MinTemperature": "2"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "1"
+          }
          }
         ]
        }
@@ -5503,14 +5503,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5558,19 +5550,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "16"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5612,19 +5605,19 @@
           "ElementValue": {
            "MaxTemperature": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "12"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "12"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5666,6 +5659,13 @@
           "ElementValue": {
            "MinTemperature": "10"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "10"
+          }
          }
         ]
        }
@@ -5679,14 +5679,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陣雨",
-           "WeatherCode": "14"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5734,19 +5726,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "16"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5788,19 +5781,19 @@
           "ElementValue": {
            "MaxTemperature": "16"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "17"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "16"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5842,6 +5835,13 @@
           "ElementValue": {
            "MinTemperature": "12"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "15"
+          }
          }
         ]
        }
@@ -5855,14 +5855,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5910,19 +5902,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "21"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -5964,19 +5957,19 @@
           "ElementValue": {
            "MaxTemperature": "20"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "21"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "20"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6018,6 +6011,13 @@
           "ElementValue": {
            "MinTemperature": "20"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "19"
+          }
          }
         ]
        }
@@ -6031,14 +6031,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6086,19 +6078,20 @@
            "Weather": "陣雨",
            "WeatherCode": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "26"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6140,19 +6133,19 @@
           "ElementValue": {
            "MaxTemperature": "25"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "24"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "22"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6194,6 +6187,13 @@
           "ElementValue": {
            "MinTemperature": "23"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "21"
+          }
          }
         ]
        }
@@ -6207,14 +6207,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6262,19 +6254,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "8"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6316,19 +6309,19 @@
           "ElementValue": {
            "MaxTemperature": "2"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "5"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "0"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6370,6 +6363,13 @@
           "ElementValue": {
            "MinTemperature": "-4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-2"
+          }
          }
         ]
        }
@@ -6383,14 +6383,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6438,19 +6430,20 @@
            "Weather": "晴天",
            "WeatherCode": "01"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "25"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6492,19 +6485,19 @@
           "ElementValue": {
            "MaxTemperature": "22"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "26"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "10"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6546,6 +6539,13 @@
           "ElementValue": {
            "MinTemperature": "13"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "11"
+          }
          }
         ]
        }
@@ -6559,14 +6559,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "晴天",
-           "WeatherCode": "01"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6614,19 +6606,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "28"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6668,19 +6661,19 @@
           "ElementValue": {
            "MaxTemperature": "26"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "25"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "17"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6722,6 +6715,13 @@
           "ElementValue": {
            "MinTemperature": "21"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "20"
+          }
          }
         ]
        }
@@ -6735,14 +6735,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "晴天",
-           "WeatherCode": "01"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6790,19 +6782,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "21"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6844,19 +6837,19 @@
           "ElementValue": {
            "MaxTemperature": "20"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "21"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "12"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6898,6 +6891,13 @@
           "ElementValue": {
            "MinTemperature": "12"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "13"
+          }
          }
         ]
        }
@@ -6911,14 +6911,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "晴天",
-           "WeatherCode": "01"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -6966,19 +6958,20 @@
            "Weather": "晴天",
            "WeatherCode": "01"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "多雲",
+           "WeatherCode": "04"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "15"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7020,19 +7013,19 @@
           "ElementValue": {
            "MaxTemperature": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7074,6 +7067,13 @@
           "ElementValue": {
            "MinTemperature": "4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "4"
+          }
          }
         ]
        }
@@ -7087,14 +7087,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7142,19 +7134,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "14"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7196,19 +7189,19 @@
           "ElementValue": {
            "MaxTemperature": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "15"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "10"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7250,6 +7243,13 @@
           "ElementValue": {
            "MinTemperature": "8"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "9"
+          }
          }
         ]
        }
@@ -7263,14 +7263,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雷雨",
-           "WeatherCode": "18"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7318,19 +7310,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "13"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7372,19 +7365,19 @@
           "ElementValue": {
            "MaxTemperature": "7"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7426,6 +7419,13 @@
           "ElementValue": {
            "MinTemperature": "5"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "7"
+          }
          }
         ]
        }
@@ -7439,14 +7439,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7494,19 +7486,20 @@
            "Weather": "多雲",
            "WeatherCode": "04"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "下雪",
+           "WeatherCode": "42"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7548,19 +7541,19 @@
           "ElementValue": {
            "MaxTemperature": "5"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "8"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "5"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7602,6 +7595,13 @@
           "ElementValue": {
            "MinTemperature": "0"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "0"
+          }
          }
         ]
        }
@@ -7615,14 +7615,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7670,19 +7662,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "下雪",
+           "WeatherCode": "42"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "12"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7724,19 +7717,19 @@
           "ElementValue": {
            "MaxTemperature": "5"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "9"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7778,6 +7771,13 @@
           "ElementValue": {
            "MinTemperature": "0"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "0"
+          }
          }
         ]
        }
@@ -7791,14 +7791,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7846,19 +7838,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "下雪",
+           "WeatherCode": "42"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7900,19 +7893,19 @@
           "ElementValue": {
            "MaxTemperature": "1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "2"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -7954,6 +7947,13 @@
           "ElementValue": {
            "MinTemperature": "-6"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-2"
+          }
          }
         ]
        }
@@ -7967,14 +7967,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "晴天",
-           "WeatherCode": "01"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8022,19 +8014,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "31"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8076,19 +8069,19 @@
           "ElementValue": {
            "MaxTemperature": "23"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "26"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "22"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8130,6 +8123,13 @@
           "ElementValue": {
            "MinTemperature": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "20"
+          }
          }
         ]
        }
@@ -8143,14 +8143,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8198,19 +8190,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "下雪",
+           "WeatherCode": "42"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "7"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8252,19 +8245,19 @@
           "ElementValue": {
            "MaxTemperature": "1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "4"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "4"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8306,6 +8299,13 @@
           "ElementValue": {
            "MinTemperature": "-3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-2"
+          }
          }
         ]
        }
@@ -8319,14 +8319,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8374,19 +8366,20 @@
            "Weather": "陣雨",
            "WeatherCode": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陣雨",
+           "WeatherCode": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8428,19 +8421,19 @@
           "ElementValue": {
            "MaxTemperature": "7"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "9"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "7"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8482,6 +8475,13 @@
           "ElementValue": {
            "MinTemperature": "5"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "4"
+          }
          }
         ]
        }
@@ -8495,14 +8495,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8550,19 +8542,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "下雪",
+           "WeatherCode": "42"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "5"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8604,19 +8597,19 @@
           "ElementValue": {
            "MaxTemperature": "4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "3"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "0"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8657,6 +8650,13 @@
           "EndTime": "2026-12-17T00:00:00+08:00",
           "ElementValue": {
            "MinTemperature": "-1"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-3"
           }
          }
         ]
@@ -8672,14 +8672,6 @@
         "ElementName": "天氣現象",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -8726,19 +8718,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "19"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8780,19 +8773,19 @@
           "ElementValue": {
            "MaxTemperature": "24"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "21"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "10"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8834,6 +8827,13 @@
           "ElementValue": {
            "MinTemperature": "13"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "13"
+          }
          }
         ]
        }
@@ -8847,14 +8847,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8902,19 +8894,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陣雨",
+           "WeatherCode": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "35"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -8956,19 +8949,19 @@
           "ElementValue": {
            "MaxTemperature": "29"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "24"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "23"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9009,6 +9002,13 @@
           "EndTime": "2026-12-17T00:00:00+08:00",
           "ElementValue": {
            "MinTemperature": "27"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "23"
           }
          }
         ]
@@ -9024,14 +9024,6 @@
         "ElementName": "天氣現象",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -9078,19 +9070,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "18"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9132,19 +9125,19 @@
           "ElementValue": {
            "MaxTemperature": "32"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "27"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9186,6 +9179,13 @@
           "ElementValue": {
            "MinTemperature": "16"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "16"
+          }
          }
         ]
        }
@@ -9199,14 +9199,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "多雲",
-           "WeatherCode": "04"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9254,19 +9246,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "25"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9308,19 +9301,19 @@
           "ElementValue": {
            "MaxTemperature": "26"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "26"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "23"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9362,6 +9355,13 @@
           "ElementValue": {
            "MinTemperature": "23"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "23"
+          }
          }
         ]
        }
@@ -9375,14 +9375,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陣雨",
-           "WeatherCode": "14"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9430,19 +9422,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "25"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9484,19 +9477,19 @@
           "ElementValue": {
            "MaxTemperature": "26"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "26"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "18"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9538,6 +9531,13 @@
           "ElementValue": {
            "MinTemperature": "20"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "21"
+          }
          }
         ]
        }
@@ -9551,14 +9551,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "下雪",
-           "WeatherCode": "42"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9606,19 +9598,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "0"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9660,19 +9653,19 @@
           "ElementValue": {
            "MaxTemperature": "1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "0"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-4"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9714,6 +9707,13 @@
           "ElementValue": {
            "MinTemperature": "-2"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-3"
+          }
          }
         ]
        }
@@ -9727,14 +9727,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "多雲",
-           "WeatherCode": "04"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9782,19 +9774,20 @@
            "Weather": "多雲",
            "WeatherCode": "04"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "13"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9836,19 +9829,19 @@
           "ElementValue": {
            "MaxTemperature": "13"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "13"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "4"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9890,6 +9883,13 @@
           "ElementValue": {
            "MinTemperature": "6"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "5"
+          }
          }
         ]
        }
@@ -9903,14 +9903,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -9958,19 +9950,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10012,19 +10005,19 @@
           "ElementValue": {
            "MaxTemperature": "8"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "8"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10066,6 +10059,13 @@
           "ElementValue": {
            "MinTemperature": "3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "4"
+          }
          }
         ]
        }
@@ -10079,14 +10079,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "下雪",
-           "WeatherCode": "42"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10134,19 +10126,20 @@
            "Weather": "下雪",
            "WeatherCode": "42"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "0"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10188,19 +10181,19 @@
           "ElementValue": {
            "MaxTemperature": "3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "4"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-3"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10242,6 +10235,13 @@
           "ElementValue": {
            "MinTemperature": "0"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "1"
+          }
          }
         ]
        }
@@ -10255,14 +10255,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10310,19 +10302,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "8"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10364,19 +10357,19 @@
           "ElementValue": {
            "MaxTemperature": "8"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "8"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "7"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10418,6 +10411,13 @@
           "ElementValue": {
            "MinTemperature": "8"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "6"
+          }
          }
         ]
        }
@@ -10431,14 +10431,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陣雨",
-           "WeatherCode": "14"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10486,19 +10478,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "7"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10540,19 +10533,19 @@
           "ElementValue": {
            "MaxTemperature": "8"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "8"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "4"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10594,6 +10587,13 @@
           "ElementValue": {
            "MinTemperature": "2"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "3"
+          }
          }
         ]
        }
@@ -10607,14 +10607,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陣雨",
-           "WeatherCode": "14"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10662,19 +10654,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "5"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10716,19 +10709,19 @@
           "ElementValue": {
            "MaxTemperature": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "8"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10770,6 +10763,13 @@
           "ElementValue": {
            "MinTemperature": "7"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "3"
+          }
          }
         ]
        }
@@ -10783,14 +10783,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10838,19 +10830,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陣雨",
+           "WeatherCode": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10892,19 +10885,19 @@
           "ElementValue": {
            "MaxTemperature": "13"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "10"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "9"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -10946,6 +10939,13 @@
           "ElementValue": {
            "MinTemperature": "9"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "5"
+          }
          }
         ]
        }
@@ -10959,14 +10959,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11014,19 +11006,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陣雨",
+           "WeatherCode": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "12"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11068,19 +11061,19 @@
           "ElementValue": {
            "MaxTemperature": "13"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "8"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "7"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11122,6 +11115,13 @@
           "ElementValue": {
            "MinTemperature": "9"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "5"
+          }
          }
         ]
        }
@@ -11135,14 +11135,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11190,19 +11182,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11244,19 +11237,19 @@
           "ElementValue": {
            "MaxTemperature": "13"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "10"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11298,6 +11291,13 @@
           "ElementValue": {
            "MinTemperature": "9"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "8"
+          }
          }
         ]
        }
@@ -11311,14 +11311,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陣雨",
-           "WeatherCode": "14"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11366,19 +11358,20 @@
            "Weather": "下雪",
            "WeatherCode": "42"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "5"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11420,19 +11413,19 @@
           "ElementValue": {
            "MaxTemperature": "1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "5"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11474,6 +11467,13 @@
           "ElementValue": {
            "MinTemperature": "-1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "2"
+          }
          }
         ]
        }
@@ -11487,14 +11487,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11542,19 +11534,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "15"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11596,19 +11589,19 @@
           "ElementValue": {
            "MaxTemperature": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11650,6 +11643,13 @@
           "ElementValue": {
            "MinTemperature": "5"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "5"
+          }
          }
         ]
        }
@@ -11663,14 +11663,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11718,19 +11710,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "7"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11772,19 +11765,19 @@
           "ElementValue": {
            "MaxTemperature": "9"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "10"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "1"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11826,6 +11819,13 @@
           "ElementValue": {
            "MinTemperature": "3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "3"
+          }
          }
         ]
        }
@@ -11839,14 +11839,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "下雪",
-           "WeatherCode": "42"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11894,19 +11886,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -11948,19 +11941,19 @@
           "ElementValue": {
            "MaxTemperature": "4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "4"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-1"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12002,6 +11995,13 @@
           "ElementValue": {
            "MinTemperature": "-4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-2"
+          }
          }
         ]
        }
@@ -12015,14 +12015,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12070,19 +12062,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "13"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12124,19 +12117,19 @@
           "ElementValue": {
            "MaxTemperature": "8"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "9"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12178,6 +12171,13 @@
           "ElementValue": {
            "MinTemperature": "4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "7"
+          }
          }
         ]
        }
@@ -12191,14 +12191,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "下雪",
-           "WeatherCode": "42"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12246,19 +12238,20 @@
            "Weather": "下雪",
            "WeatherCode": "42"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12300,19 +12293,19 @@
           "ElementValue": {
            "MaxTemperature": "1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "4"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12354,6 +12347,13 @@
           "ElementValue": {
            "MinTemperature": "-3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "2"
+          }
          }
         ]
        }
@@ -12367,14 +12367,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12422,19 +12414,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12476,19 +12469,19 @@
           "ElementValue": {
            "MaxTemperature": "4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "4"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "1"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12530,6 +12523,13 @@
           "ElementValue": {
            "MinTemperature": "1"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "3"
+          }
          }
         ]
        }
@@ -12543,14 +12543,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12598,19 +12590,20 @@
            "Weather": "陰天",
            "WeatherCode": "07"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陣雨",
+           "WeatherCode": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12652,19 +12645,19 @@
           "ElementValue": {
            "MaxTemperature": "12"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "8"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12706,6 +12699,13 @@
           "ElementValue": {
            "MinTemperature": "8"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "5"
+          }
          }
         ]
        }
@@ -12719,14 +12719,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陣雪",
-           "WeatherCode": "42"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12774,19 +12766,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "陰天",
+           "WeatherCode": "07"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "2"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12828,19 +12821,19 @@
           "ElementValue": {
            "MaxTemperature": "4"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "4"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "0"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12882,6 +12875,13 @@
           "ElementValue": {
            "MinTemperature": "2"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "1"
+          }
          }
         ]
        }
@@ -12895,14 +12895,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "晴天",
-           "WeatherCode": "01"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -12950,19 +12942,20 @@
            "Weather": "多雲",
            "WeatherCode": "04"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "晴天",
+           "WeatherCode": "01"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "16"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13003,6 +12996,13 @@
           "EndTime": "2026-12-17T00:00:00+08:00",
           "ElementValue": {
            "MaxTemperature": "17"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "16"
           }
          }
         ]
@@ -13011,13 +13011,6 @@
         "ElementName": "最低溫度",
         "Time": [
          {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "14"
-          }
-         },
-         {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
           "ElementValue": {
@@ -13057,6 +13050,13 @@
           "EndTime": "2026-12-17T00:00:00+08:00",
           "ElementValue": {
            "MinTemperature": "15"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "14"
           }
          }
         ]
@@ -13071,14 +13071,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13126,19 +13118,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "17"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13180,19 +13173,19 @@
           "ElementValue": {
            "MaxTemperature": "15"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "14"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "10"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13234,6 +13227,13 @@
           "ElementValue": {
            "MinTemperature": "10"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "8"
+          }
          }
         ]
        }
@@ -13247,14 +13247,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13302,19 +13294,20 @@
            "Weather": "陣雨",
            "WeatherCode": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "多雲",
+           "WeatherCode": "04"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "25"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13356,19 +13349,19 @@
           "ElementValue": {
            "MaxTemperature": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "22"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "16"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13410,6 +13403,13 @@
           "ElementValue": {
            "MinTemperature": "12"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "13"
+          }
          }
         ]
        }
@@ -13423,14 +13423,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13478,19 +13470,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "15"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13532,19 +13525,19 @@
           "ElementValue": {
            "MaxTemperature": "14"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "13"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "6"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13586,6 +13579,13 @@
           "ElementValue": {
            "MinTemperature": "3"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "3"
+          }
          }
         ]
        }
@@ -13599,14 +13599,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13654,19 +13646,20 @@
            "Weather": "晴天",
            "WeatherCode": "01"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "晴天",
+           "WeatherCode": "01"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "25"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13708,19 +13701,19 @@
           "ElementValue": {
            "MaxTemperature": "20"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "19"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "12"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13762,6 +13755,13 @@
           "ElementValue": {
            "MinTemperature": "7"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "6"
+          }
          }
         ]
        }
@@ -13775,14 +13775,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "雨天",
-           "WeatherCode": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13830,19 +13822,20 @@
            "Weather": "雨天",
            "WeatherCode": "11"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "雨天",
+           "WeatherCode": "11"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13884,19 +13877,19 @@
           "ElementValue": {
            "MaxTemperature": "9"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "9"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "4"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -13938,6 +13931,13 @@
           "ElementValue": {
            "MinTemperature": "2"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "5"
+          }
          }
         ]
        }
@@ -13951,14 +13951,6 @@
        {
         "ElementName": "天氣現象",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "Weather": "陰天",
-           "WeatherCode": "07"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -14006,19 +13998,20 @@
            "Weather": "下雪",
            "WeatherCode": "42"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "Weather": "下雪",
+           "WeatherCode": "42"
+          }
          }
         ]
        },
        {
         "ElementName": "最高溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MaxTemperature": "-8"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -14060,19 +14053,19 @@
           "ElementValue": {
            "MaxTemperature": "-2"
           }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MaxTemperature": "0"
+          }
          }
         ]
        },
        {
         "ElementName": "最低溫度",
         "Time": [
-         {
-          "StartTime": "2026-12-10T00:00:00+08:00",
-          "EndTime": "2026-12-11T00:00:00+08:00",
-          "ElementValue": {
-           "MinTemperature": "-11"
-          }
-         },
          {
           "StartTime": "2026-12-11T00:00:00+08:00",
           "EndTime": "2026-12-12T00:00:00+08:00",
@@ -14113,6 +14106,13 @@
           "EndTime": "2026-12-17T00:00:00+08:00",
           "ElementValue": {
            "MinTemperature": "-10"
+          }
+         },
+         {
+          "StartTime": "2026-12-17T00:00:00+08:00",
+          "EndTime": "2026-12-18T00:00:00+08:00",
+          "ElementValue": {
+           "MinTemperature": "-8"
           }
          }
         ]
