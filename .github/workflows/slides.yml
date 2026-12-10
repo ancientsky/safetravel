@@ -52,8 +52,8 @@ jobs:
 
       - name: Node.js 26 (official nodejs.org build, checksum-pinned)
         env:
-          NODE_VERSION: v26.13.1
-          NODE_SHA256: 5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
+          NODE_VERSION: v26.15.0
+          NODE_SHA256: 8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
         run: |
           curl -fsSLo "$RUNNER_TEMP/node.tar.xz" "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-x64.tar.xz"
           echo "${NODE_SHA256}  $RUNNER_TEMP/node.tar.xz" | sha256sum -c -

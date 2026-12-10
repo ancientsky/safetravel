@@ -204,7 +204,7 @@ flowchart LR
 
 ### 本機開發
 
-需要 **Python 3.14**（`.python-version`）與 **Node.js 26**（`.nvmrc`，目前 26.13.1）；GitHub Actions 使用相同版本。
+需要 **Python 3.14**（`.python-version`）與 **Node.js 26**（`.nvmrc`，目前 26.15.0）；GitHub Actions 使用相同版本。
 
 ```bash
 python -m pip install -r pipeline/requirements.txt
@@ -326,7 +326,7 @@ TCDC travel advisory levels (`CountryEpidLevel/ExportCSV`) and international epi
 
 ### Local development
 
-Requires **Python 3.14** (`.python-version`) and **Node.js 26** (`.nvmrc`, currently 26.13.1); GitHub Actions uses the same versions.
+Requires **Python 3.14** (`.python-version`) and **Node.js 26** (`.nvmrc`, currently 26.15.0); GitHub Actions uses the same versions.
 
 ```bash
 python -m pip install -r pipeline/requirements.txt

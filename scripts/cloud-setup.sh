@@ -5,8 +5,8 @@
 # Idempotent: a second run only re-checks the versions.
 set -euo pipefail
 
-NODE_VERSION=v26.13.1
-NODE_SHA256=5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864   # nodejs.org SHASUMS256.txt
+NODE_VERSION=v26.15.0
+NODE_SHA256=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6   # nodejs.org SHASUMS256.txt
 PY_VERSION=3.14.9
 UV_VERSION=0.13.5
 BIN="${HOME:-/root}/.local/bin"   # first on PATH in this image, ahead of /opt/node22/bin and /usr/bin
