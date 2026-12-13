@@ -3,47 +3,49 @@
  "urls": {
   "http://taipei.tzuchi.com.tw/": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   },
   "http://www.cch.org.tw/": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   },
   "http://www.femh.org.tw/": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-11-13",
+   "fails": 1,
+   "reason": "ReadTimeout"
   },
   "http://www.kmuh.gov.tw/": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   },
   "http://www.landseedhospital.com/airport-clinic": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   },
   "http://www.matsuh.gov.tw/": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   },
   "http://www.mmh.org.tw": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   },
   "http://www.pch.org.tw/": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   },
   "http://www.smh.org.tw/": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   },
   "http://www.stm.org.tw/": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   },
   "http://www.wanfang.gov.tw/": {
    "https": true,
-   "checked": "2026-11-13"
+   "checked": "2026-12-13"
   }
  }
 }
