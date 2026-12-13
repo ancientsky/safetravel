@@ -12,7 +12,7 @@
   "http://www.femh.org.tw/": {
    "https": true,
    "checked": "2026-11-13",
-   "fails": 1,
+   "fails": 2,
    "reason": "ReadTimeout"
   },
   "http://www.kmuh.gov.tw/": {
