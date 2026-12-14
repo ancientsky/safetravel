@@ -10,9 +10,8 @@
    "checked": "2026-12-13"
   },
   "http://www.femh.org.tw/": {
-   "https": true,
-   "checked": "2026-11-13",
-   "fails": 2,
+   "https": false,
+   "checked": "2026-12-14",
    "reason": "ReadTimeout"
   },
   "http://www.kmuh.gov.tw/": {
