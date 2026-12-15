@@ -105,9 +105,10 @@ _CJK = re.compile(r"[\u3400-\u9fff]")
 
 
 # Chinese names that beat TDX's airport names everywhere (route radar, arrivals board, search): what quarantine staff
-# and travellers call the place. TDX calls BKK 「蘇萬那普國際機場」; staff know it as Bangkok. The old names stay
+# and travellers call the place. TDX calls BKK 「蘇萬那普國際機場」; staff know it as Bangkok, so Bangkok's second
+# airport 廊曼 (DMK) carries the city name too. The old names stay
 # searchable through pipeline/airport_alias.json.
-PREFERRED_ZH = {"BKK": "曼谷"}
+PREFERRED_ZH = {"BKK": "曼谷", "DMK": "曼谷廊曼"}
 
 
 def preferred_zh(iata: str, zh: str) -> str:

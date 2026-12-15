@@ -128,7 +128,7 @@ def test_bangkok_suvarnabhumi_is_shown_as_bangkok():
         {"AirportIATA": "BKK", "AirportName": {"Zh_tw": "蘇萬那普國際機場", "En": "Suvarnabhumi International Airport"}},
         {"AirportIATA": "DMK", "AirportName": {"Zh_tw": "廊曼國際機場", "En": "Don Mueang International Airport"}},
     ])
-    assert names["BKK"][1] == "曼谷" and names["DMK"][1] == "廊曼"
+    assert names["BKK"][1] == "曼谷" and names["DMK"][1] == "曼谷廊曼"
     assert F.preferred_zh("bkk", "蘇萬那普") == "曼谷" and F.preferred_zh("NRT", "東京成田") == "東京成田"
     recs = [F.Rec("A", "BKK", "CI834", "CI", "Bangkok", "蘇萬那普", DAY, "10:00")]
     assert F.aggregate(recs, DAY)[0]["city_zh"] == "曼谷"  # no TDX name cache: the FIDS row's name is replaced too
