@@ -104,6 +104,16 @@ TW_AIRPORTS = frozenset({"TPE", "TSA", "KHH", "RMQ", "TNN", "HUN", "TTT", "MZG",
 _CJK = re.compile(r"[\u3400-\u9fff]")
 
 
+# Chinese names that beat TDX's airport names everywhere (route radar, arrivals board, search): what quarantine staff
+# and travellers call the place. TDX calls BKK 「蘇萬那普國際機場」; staff know it as Bangkok. The old names stay
+# searchable through pipeline/airport_alias.json.
+PREFERRED_ZH = {"BKK": "曼谷"}
+
+
+def preferred_zh(iata: str, zh: str) -> str:
+    return PREFERRED_ZH.get((iata or "").upper(), zh)
+
+
 def zh_name(s: str) -> str:
     """A Chinese place name, or '' when it holds no Chinese characters (TDX sometimes repeats the English name, an
     ICAO code or 'Fukushima / Fukushima' in its Chinese field); callers then fall back to airport_zh.json."""
@@ -474,7 +484,7 @@ def aggregate(recs: list[Rec], day: str, zh_fallback: dict | None = None, name_s
             "departures": dep[iata], "arrivals": arr[iata],
             "airlines": [a for a, _ in sorted(al.items(), key=lambda kv: (-kv[1], kv[0]))][:12],
             "city_en": nen or (en[iata].most_common(1)[0][0] if en[iata] else ""),
-            "city_zh": zh_name(nzh) or (to_trad(zh[iata].most_common(1)[0][0]) if zh[iata] else zh_fallback.get(iata, "")),
+            "city_zh": preferred_zh(iata, zh_name(nzh) or (to_trad(zh[iata].most_common(1)[0][0]) if zh[iata] else zh_fallback.get(iata, ""))),
         })
     routes.sort(key=lambda r: (-(r["departures"] + r["arrivals"]), r["iata"]))
     return routes

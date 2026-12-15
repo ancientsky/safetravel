@@ -1013,6 +1013,40 @@ async function run(browser) {
     return 'all formats find JK 202 (other checkpoint), codeshare and −90 min flights found, Esc restores';
   });
 
+  await check('arrivals board: disease chips ordered L3 → L2 → L1, a third chip only when the row has room', async () => {
+    const now = Date.now();
+    const iso = (min) => new Date(now + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';
+    // Bangladesh: two level-2 diseases and two level-1 ones in alerts.json
+    const doc = {
+      generated_at: iso(0), source: 'tdx', endpoint: 'test', tdx_updated: iso(0), window: { from: iso(-120), to: iso(240) },
+      refresh_minutes: { day: 10, night: 30 }, quota: {},
+      airports: { TPE: { name_zh: '桃園', name_en: 'Taoyuan', lat: 25.08, lon: 121.23, flights: 1, checkpoints: [{ id: 'A', terminal: '1' }, { id: 'B', terminal: '1' }, { id: 'C', terminal: '2' }, { id: 'D', terminal: '2' }] } },
+      flights: [{
+        id: 'bd', airport: 'TPE', flight: 'BS 999', airline: 'BS', codeshares: [], from: 'DAC', from_zh: '達卡', from_en: 'Dhaka', country: 'BD', lat: 23.84, lon: 90.4,
+        terminal: '2', gate: 'B9', checkpoint: 'C', apron: '', carousel: '', scheduled: iso(15), estimated: iso(15), actual: null, status: 'on_time', status_zh: '準時', status_en: 'ON TIME', aircraft: '',
+      }],
+    };
+    const pr = await context.newPage();
+    const errs = [];
+    pr.on('pageerror', (e) => errs.push(e.message));
+    await pr.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }));
+    await pr.goto(`${BASE_URL}?arr=TPE&lang=zh`, { waitUntil: 'load' });
+    await pr.waitForSelector('#arrivals .arr-row .arr-dz', { timeout: 30000 });
+    const chips = () => pr.$$eval('#arrivals .arr-row .arr-dz', (ls) => ls.map((l) => ({ lvl: Number(l.className.match(/lvl-(\d)/)[1]), name: l.textContent.trim(), shown: !l.hidden && l.offsetWidth > 0 })));
+    const setW = async (w) => { await pr.evaluate((px) => { document.querySelector('#arrivals .arr-body').style.width = px; }, w); await pr.waitForTimeout(500); };
+    await setW('900px');
+    const wide = await chips();
+    await setW('170px');
+    const narrow = await chips();
+    await setW('');
+    await pr.close();
+    assert(wide.map((c) => c.lvl).join() === '2,2,1', `levels ${JSON.stringify(wide)}`);
+    assert(wide.every((c) => c.shown), `wide row hides a chip: ${JSON.stringify(wide)}`);
+    assert(narrow[0].shown && narrow[1].shown && !narrow[2].shown, `narrow row: ${JSON.stringify(narrow)}`);
+    assert(!errs.length, errs[0]);
+    return `${wide.map((c) => `L${c.lvl} ${c.name}`).join(' · ')}; third chip hidden in a narrow row`;
+  });
+
   await check('arrivals.html: full-screen board, time window ±30/±60/all, "only L2+" filter, row opens trip.html', async () => {
     const now = Date.now();
     const iso = (min) => new Date(now + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';

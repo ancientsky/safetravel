@@ -169,6 +169,9 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   class `pat-on` on `<html>` for the legend swatches.
 - **Board filter button** (`js/arrivals.js`): the count of listed flights from level 2+ areas is a compact toggle beside the
   checkpoint control (also on a collapsed board); `.arr-stale-bar` appears when the feed is older than twice the refresh interval plus 5 minutes.
+- **Board disease chips** (`js/disease-routes.js`): up to three per row, level 3 → 2 → 1 with vector-borne and respiratory
+  diseases first inside level 2 and level 1; `fitChips()` hides the third (`.arr-dz-x`) when it wraps, re-run on each
+  render and when the list's width changes. Unit test: `tests/disease-routes.test.mjs` (CI, no browser).
 
 ## `trip.html` layout
 

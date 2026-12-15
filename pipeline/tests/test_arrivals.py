@@ -154,12 +154,28 @@ def test_different_time_or_origin_is_not_collapsed():
     assert len(doc["flights"]) == 3
 
 
-@pytest.mark.parametrize("gate,cp", [(" A8", "A"), ("B1R", "B"), ("D12", "D"), (" C7", "C"), ("", None), (None, None),
-                                     ("   ", None), ("E3", None), ("12", None)])
-def test_tpe_checkpoint_from_gate(gate, cp):
-    f = one(row(gate=gate))
+@pytest.mark.parametrize("term,gate,cp", [("1", " A8", "A"), ("1", "B1R", "B"), ("2", "D12", "D"), ("2", " C7", "C"),
+                                          ("1", "", None), ("1", None, None), ("2", "   ", None), ("1", "E3", None),
+                                          ("2", "12", None)])
+def test_tpe_checkpoint_from_gate(term, gate, cp):
+    f = one(row(gate=gate, Terminal=term))
     assert f["checkpoint"] == cp
     assert f["gate"] == (gate or "").strip()
+
+
+# bags claimed in the other terminal: the passengers cross over and pass that terminal's nearest checkpoint
+@pytest.mark.parametrize("term,gate,cp", [
+    ("1", " A6", "A"), ("1", " B9", "B"), ("1", " C5", "B"), ("1", " D2", "A"),     # CI 792: gate D2, T1 claim -> A
+    ("2", " C6", "C"), ("2", " D4", "D"), ("2", " A9", "D"), ("2", " B9", "C"),     # BR 272: gate B9, T2 claim -> C
+    ("T1", " D2", "A"), ("", " D2", "D"), (None, " B9", "B"),                     # unknown terminal: the gate decides
+])
+def test_tpe_checkpoint_follows_baggage_terminal(term, gate, cp):
+    r = row(gate=gate)
+    if term is None:
+        del r["Terminal"]
+    else:
+        r["Terminal"] = term
+    assert one(r)["checkpoint"] == cp
 
 
 def test_other_airports_have_no_checkpoints():

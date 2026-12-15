@@ -1338,6 +1338,7 @@ body.arr-open .flights-canvas { opacity: .35; }
 .arr-flight { color: var(--fg); font-weight: 600; }
 .arr-cs, .arr-ac { color: var(--fg-mute); }
 .arr-dis { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.arr-dz[hidden] { display: none; }
 .arr-dz { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: .78em; border: 1px solid var(--border); border-radius: 4px; color: var(--fg-dim); }
 .arr-dz.lvl-2 { color: var(--lvl2); border-color: color-mix(in srgb, var(--lvl2) 55%, transparent); }
 .arr-dz.lvl-3 { color: var(--lvl3); border-color: color-mix(in srgb, var(--lvl3) 60%, transparent); }

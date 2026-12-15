@@ -23,7 +23,11 @@ Terminal ("1"/"2"), Gate (" A8", "B1R", "D12"; leading spaces; missing on remote
 IsCargo, AcType (only on the operating carrier's row), BaggageClaim, UpdateTime`.
 `AirRouteType` exists in the schema but is not populated by CAA/TPE FIDS.
 
-Taoyuan gates → quarantine checkpoints: **T1 = A, B; T2 = C, D** (first letter of the gate).
+Taoyuan gates → quarantine checkpoints: **T1 = A, B; T2 = C, D** (first letter of the gate) — unless the bags are
+claimed in the other terminal. TDX `Terminal` is the **baggage-claim** terminal (CI 792 at gate D2 shows `Terminal`
+"1"), and passengers then cross over and pass that terminal's nearest checkpoint: **T1 claim: C gates → B, D gates →
+A; T2 claim: A gates → D, B gates → C** (rule from the airport quarantine station; in a week of December 2026 data
+about one Taoyuan arrival in eight claimed in the other terminal).
 
 ## Call budget
 
@@ -122,8 +126,10 @@ Rules:
   arcs from them without downloading the 621 KB airports file.
 - Codeshares collapse into one physical flight per (airport, origin, scheduled time): the operating carrier is the row
   with `AcType`, else the lowest flight number; the others go to `codeshares` (sorted). `flight` = `"<AirlineID> <FlightNumber>"`.
-- `gate`: trimmed. `checkpoint`: for TPE, the gate's first letter when it is A–D, else `null` (remote stand / not yet
-  assigned — the UI shows it under every checkpoint of its terminal). Other airports: `null` and `checkpoints: []`.
+- `gate`: trimmed. `checkpoint`: for TPE (`arrivals.tpe_checkpoint`), the gate's first letter when it is A–D, moved
+  to the other terminal's checkpoint when `terminal` (the baggage-claim terminal) is the other one (T1: C → B, D → A;
+  T2: A → D, B → C); `null` without an A–D gate (remote stand / not yet assigned — the UI shows it under every
+  checkpoint of its terminal). Other airports: `null` and `checkpoints: []`.
 - `carousel` (optional; files published before it existed lack it): baggage-claim carousel from TDX `BaggageClaim`
   (operating row first, else a codeshare row), whitespace removed, `[0-9A-Z-]{1,4}` (e.g. `"04"`), else `""`.
   TPE assigns it before landing for (nearly) every passenger arrival (T1 01–07, T2 01–08); no extra API call.
@@ -159,7 +165,9 @@ rows from 1000 px, rows open `trip.html#<ISO>`; it loads only alerts.json and co
   freshness line (updated HH:MM, n min ago; amber when older than 2× the refresh interval);
   two sections — **即將抵達 / Arriving** (next 60 min, soonest first) and **已抵達 / Arrived** (past 60 min, latest first).
   Row: big time (actual ‖ estimated, with scheduled struck through when different) + relative minutes; origin city ·
-  IATA · country with its **advisory level badge** and its top advisory diseases; flight + codeshare count + aircraft;
+  IATA · country with its **advisory level badge** and up to three advisory diseases (`web/js/disease-routes.js`:
+  level 3 → 2 → 1; within level 2 and level 1, vector-borne and respiratory diseases first, then newest notice; global
+  advisories left out; the third chip is hidden when it would wrap onto a second line); flight + codeshare count + aircraft;
   **gate** (large) / terminal / checkpoint; status chip. Clicking a row opens that country's panel; hovering highlights
   its route on the map.
 - **Map layer** (while the board is open): arcs from each origin airport to the selected airport, coloured by the

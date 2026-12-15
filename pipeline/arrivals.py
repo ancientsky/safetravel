@@ -39,6 +39,11 @@ SHORT_NAMES = {  # iata: (zh, en)
     "GNI": ("綠島", "Green Island"), "KYD": ("蘭嶼", "Lanyu"), "WOT": ("望安", "Wang-an"), "CMJ": ("七美", "Qimei"),
 }
 TPE_CHECKPOINTS = (("A", "1"), ("B", "1"), ("C", "2"), ("D", "2"))
+# The quarantine checkpoint a Taoyuan arrival walks through follows the gate's concourse, unless the bags are claimed
+# in the other terminal (TDX "Terminal" is the baggage-claim terminal: CI 792 at gate D2 claims in T1). Then the
+# passengers cross over and pass the other terminal's nearest checkpoint: T1 claim from C gates → B, from D gates → A;
+# T2 claim from A gates → D, from B gates → C (rule from the airport quarantine station).
+TPE_CROSS = {("1", "C"): "B", ("1", "D"): "A", ("2", "A"): "D", ("2", "B"): "C"}
 STATUSES = ("arrived", "on_time", "early", "delayed", "changed", "cancelled", "other")
 
 _STATUS_RULES = (  # first match wins; cancelled before the rest so "CANCELLED" never reads as anything else
@@ -144,6 +149,14 @@ def _carousel(main: dict, rows: list[dict]) -> str:
     return ""
 
 
+def tpe_checkpoint(terminal, gate) -> str | None:
+    """Checkpoint A-D for a Taoyuan arrival from its baggage-claim terminal and gate; None without an A-D gate."""
+    letter = _str(gate)[:1].upper()
+    if not letter or letter not in "ABCD":
+        return None
+    return TPE_CROSS.get((re.sub(r"\D", "", _str(terminal)), letter), letter)
+
+
 def _coord(geo: dict, iata: str, key: str) -> float | None:
     v = (geo.get(iata) or {}).get(key)
     return round(float(v), 4) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
@@ -201,7 +214,7 @@ def parse(obj, airports_country: dict | None, tdx_names: dict | None, now: datet
         status, st_zh, st_en = _status(main.get("ArrivalRemark"), main.get("ArrivalRemarkEn"))
         est, act = _local(main.get("EstimatedArrivalTime")), _local(main.get("ActualArrivalTime"))
         gate = _str(main.get("Gate"))
-        cp = gate[:1].upper() if dst == "TPE" and gate[:1].upper() in tuple("ABCD") else None
+        cp = tpe_checkpoint(main.get("Terminal"), gate) if dst == "TPE" else None
         nen, nzh = names.get(org, ("", ""))
         city = _str((geo.get(org) or {}).get("city"))
         f = {
@@ -327,7 +340,7 @@ def lookups(db_file: Path | None = None) -> tuple[dict, dict, dict]:
             con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
             try:
                 for iata, zh, en, country in con.execute("SELECT iata, zh, en, country FROM airports_tdx"):
-                    names[iata] = (en or "", zh or "")
+                    names[iata] = (en or "", F.preferred_zh(iata, zh or ""))
                     if country and not countries.get(iata):
                         countries[iata] = country
             finally:

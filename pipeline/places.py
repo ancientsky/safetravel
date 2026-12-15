@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 
 from . import common as C
+from . import flights as F
 
 IATA = re.compile(r"^[A-Z]{3}$")
 CJK = re.compile(r"[\u3400-\u9fff]")
@@ -35,7 +36,7 @@ def build_doc(conn, out_dir) -> dict:
     tdx = {}
     if conn is not None:
         for r in conn.execute("SELECT iata, zh, en, country FROM airports_tdx"):
-            tdx[r["iata"]] = (_clean(r["zh"]), _clean(r["en"]), (r["country"] or "").upper())
+            tdx[r["iata"]] = (_clean(F.preferred_zh(r["iata"], r["zh"] or "")), _clean(r["en"]), (r["country"] or "").upper())
     zh_fb = C.load_json(C.ROOT / "pipeline" / "airport_zh.json", {}) or {}
     curated = {k: v for k, v in (C.load_json(C.ROOT / "pipeline" / "airport_alias.json", {}) or {}).items()
                if IATA.match(k) and isinstance(v, list)}

@@ -234,7 +234,8 @@ def put_airport_names(conn, names: dict) -> None:
 
 
 def get_airport_names(conn) -> dict:
-    return {r["iata"]: (r["en"] or "", r["zh"] or "") for r in conn.execute("SELECT * FROM airports_tdx")}
+    from .flights import preferred_zh  # names stored before PREFERRED_ZH existed are corrected on the way out
+    return {r["iata"]: (r["en"] or "", preferred_zh(r["iata"], r["zh"] or "")) for r in conn.execute("SELECT * FROM airports_tdx")}
 
 
 def replace_hub_flights_day(conn, hub: str, day: str, routes: list[dict], source: str, fetched_at: str) -> bool:

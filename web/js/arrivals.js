@@ -10,6 +10,7 @@ import {
   esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, AUTO_SCROLL_PX_S,
 } from './util.js';
 import { loadPlaces, airportMatches } from './places.js';
+import { boardOrder } from './disease-routes.js';
 
 const d3 = window.d3;
 const ON_KEY = 'safetravel.arrivals';
@@ -374,8 +375,18 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
 
   function diseasesFor(iso) {
     if (!iso) return [];
-    const seen = new Set(); // groups are sorted by level: keep each disease once, at its highest level
-    return groupAlerts(iso).filter((g) => !g.rows.every((r) => r.global) && !seen.has(g.disease) && seen.add(g.disease)).slice(0, 2);
+    // level 3 → 2 → 1, vector-borne / respiratory first within level 2 and 1 (disease-routes.js); up to 3 chips,
+    // the third only when it fits on the chips' first line (fitChips)
+    return boardOrder(groupAlerts(iso).filter((g) => !g.rows.every((r) => r.global))).slice(0, 3);
+  }
+
+  // a third disease chip shows only when the row has room for it: hide it when it wraps onto a second line
+  function fitChips() {
+    for (const x of body.querySelectorAll('.arr-dz-x')) {
+      x.hidden = false;
+      const first = x.parentElement.firstElementChild;
+      x.hidden = x.offsetTop > first.offsetTop + 2;
+    }
   }
 
   function rowHtml({ f, tm }, now) {
@@ -403,7 +414,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
           <span class="arr-sub"><span class="arr-country">${esc(cname)}</span><span class="arr-flight mono">${esc(f.flight || '')}</span>${
             cs.length ? `<span class="arr-cs mono" title="${esc(t('arr_codeshare_title', { list: cs.join(', ') }))}">${esc(t('arr_codeshare', { n: cs.length }))}</span>` : ''}${
             f.aircraft ? `<span class="arr-ac mono">${esc(f.aircraft)}</span>` : ''}</span>
-          ${dis.length ? `<span class="arr-dis">${dis.map((g) => `<span class="arr-dz lvl-${levelNum(g.level)}"><i class="dot lvl-${levelNum(g.level)}"></i>${esc(diseaseName(g.disease))}</span>`).join('')}</span>` : ''}
+          ${dis.length ? `<span class="arr-dis">${dis.map((g, i) => `<span class="arr-dz lvl-${levelNum(g.level)}${i > 1 ? ' arr-dz-x' : ''}"><i class="dot lvl-${levelNum(g.level)}"></i>${esc(diseaseName(g.disease))}</span>`).join('')}</span>` : ''}
         </span>
         <span class="arr-gate${gate ? '' : ' is-tbd'}"${gate ? '' : ` title="${esc(t('arr_gate_tbd_title'))}"`}>
           <b class="mono">${esc(gate || t('arr_gate_tbd'))}</b>
@@ -442,6 +453,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
     body.innerHTML = `${q ? `<p class="arr-found mono">${esc(t('arr_find_count', { q, n: up.length + past.length }))}</p>` : ''}<p class="arr-summary"><span>${esc(t('arr_count', { up: up.length, past: past.length }))}</span></p>${
       empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : cfg.risk ? t('arr_empty_risk') : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
       empty ? '' : section('upcoming', 'next', up) + section('arrived', 'past', past)}`;
+    fitChips();
     renderL2(risky);
     layer.update([...up, ...past]);
   }
@@ -689,6 +701,10 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
       storageSet(POS_KEY, JSON.stringify(positions));
     }, 300);
     new ResizeObserver(save).observe(root);
+    // re-fit the third disease chip when the list's width changes (window, board resize, docking)
+    let lastW = 0;
+    const refit = debounce(() => { if (on && body.clientWidth !== lastW) { lastW = body.clientWidth; fitChips(); } }, 150);
+    new ResizeObserver(refit).observe(body);
   }
 
   function resize() {
