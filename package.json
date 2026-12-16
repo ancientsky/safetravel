@@ -2,6 +2,7 @@
   "name": "safetravel-tw",
   "private": true,
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "description": "Taiwan CDC travel-health advisory map with animated TPE flights (GitHub Pages)",
   "engines": {
     "node": ">=26"
