@@ -311,6 +311,11 @@ h1 { font-size: clamp(30px, 5.2vw, 46px); font-weight: 800; letter-spacing: .01e
 .stamps dt::after { content: "："; }
 :root[lang="en"] .stamps dt::after { content: ":"; }
 .stamps dd { margin: 0; }
+/* #56: Taiwan CDC download failed or too old: the time shown is that of the kept data */
+.stamps dd.stamp-warn {
+  padding: 0 8px; border-radius: 6px; font-weight: 600; color: var(--fg);
+  background: color-mix(in srgb, var(--m2) 22%, var(--surface)); border: 1px solid var(--m2);
+}
 .jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .jump a {
   display: inline-flex; align-items: center; min-height: 36px; padding: 4px 12px; border-radius: 999px;

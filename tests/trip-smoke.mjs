@@ -46,6 +46,9 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+/** Cells of one line of the exported CSV (every cell is quoted, "" inside a cell). */
+const csvCells = (line) => [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"'));
+
 const visibleRows = (page) => page.locator(`${TABLE_ROWS}:not([hidden])`).count();
 
 // ---- phone layout (screens up to 760 px): short lists with "show all", sticky section chips, back to top ----
@@ -238,7 +241,61 @@ async function run(page, context) {
     const lines = text.trim().split(/\r\n/);
     assert(lines[0].startsWith('"ISO","名稱","Name"'), `header ${lines[0].slice(0, 40)}`);
     assert(lines.length > 10, `${lines.length} lines`);
-    return `${download.suggestedFilename()} · ${lines.length - 1} rows`;
+    // #46: nationwide CDC level next to the highest one, and the CDC data time on every row
+    const head = csvCells(lines[0]);
+    const iMax = head.indexOf('疾管署等級');
+    const iNat = head.indexOf('疾管署全國等級');
+    const iTime = head.indexOf('疾管署資料時間');
+    assert(iMax > 0 && iNat === iMax + 1 && iTime === head.length - 1, `header ${head.join('|')}`);
+    const rows = lines.slice(1).map(csvCells);
+    assert(rows.every((r) => r.length === head.length), 'a row has a different number of cells');
+    assert(rows.every((r) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(r[iTime])), `data time "${rows[0][iTime]}"`);
+    assert(rows.every((r) => /^[0-3]$/.test(r[iMax]) && /^[0-3]$/.test(r[iNat]) && +r[iNat] <= +r[iMax]),
+      `levels ${rows.map((r) => `${r[iMax]}/${r[iNat]}`).slice(0, 5).join(' ')}`);
+    return `${download.suggestedFilename()} · ${lines.length - 1} rows · data time ${rows[0][iTime]}`;
+  });
+
+  await check('without alerts.json the CSV leaves the CDC columns empty, not 0 (#46)', async () => {
+    const pa = await context.newPage();
+    await pa.route('**/data/alerts.json*', (r) => r.fulfill({ status: 404, body: 'missing' }));
+    await pa.goto(PAGE_URL.split('#')[0], { waitUntil: 'load' });
+    await pa.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+    await showView(pa, 'all');
+    const [download] = await Promise.all([
+      pa.waitForEvent('download', { timeout: 6000 }),
+      pa.locator('[data-testid="export-csv"]').click(),
+    ]);
+    const file = path.join(SHOTS_DIR, 'trip-export-noalerts.csv');
+    await download.saveAs(file);
+    await pa.close();
+    const lines = readFileSync(file).toString('utf8').slice(1).trim().split(/\r\n/);
+    const head = csvCells(lines[0]);
+    const idx = ['疾管署等級', '疾管署全國等級', '疾管署資料時間'].map((k) => head.indexOf(k));
+    const rows = lines.slice(1).map(csvCells);
+    assert(rows.length > 100, `${rows.length} rows`);
+    const filled = rows.filter((r) => idx.some((i) => r[i] !== ''));
+    assert(!filled.length, `${filled.length} rows with CDC values, e.g. ${filled[0]?.slice(0, 3).join('|')}`);
+    return `${rows.length} rows, CDC columns empty`;
+  });
+
+  await check('Taiwan CDC download failed: the CDC stamp warns with the time of the kept data (#56)', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
+    const src = { ...real.sources.alerts, fetched_at: '2026-01-02T03:04:00+08:00', ok: false, reason: 'HTTP 503' };
+    const meta = { ...real, generated_at: new Date().toISOString(), sources: { ...real.sources, alerts: src, epidemics: src } };
+    const out = {};
+    for (const lang of ['zh', 'en']) {
+      const pm = await context.newPage();
+      await pm.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+      await pm.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}`, { waitUntil: 'load' });
+      await pm.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      out[lang] = await pm.locator('[data-testid="stamp-cdc-failed"]').textContent({ timeout: 3000 });
+      await pm.close();
+    }
+    assert(out.zh === '疾管署資料更新失敗，顯示 2026-01-02 03:04 的資料', `zh "${out.zh}"`);
+    assert(out.en === 'Taiwan CDC data could not be refreshed; showing data from 2026-01-02 03:04', `en "${out.en}"`);
+    const normal = await page.locator('[data-testid="stamp-cdc-failed"]').count();
+    assert(normal === 0, 'the normal page shows the warning');
+    return out.zh;
   });
 
   await check('weather section renders 80 city cards with CWA provenance', async () => {

@@ -78,9 +78,17 @@ def resolve_iso(row, territories: dict) -> str:
     return ""
 
 
-def active_alerts(conn) -> list[dict]:
-    """Latest row per (disease, iso-or-area, areaDetail); ties on timestamp resolve to the higher level;
-    lifted (解除) keys are dropped. 嚴重特殊傳染性肺炎 rows are discarded entirely."""
+def _row_order(r) -> tuple:
+    """Version order of alerts_raw rows that share an `effective` timestamp (CDC's CSV has no version field).
+    The CSV lists newer rows first, and load_alerts inserts in CSV order, so within one load a lower id is newer;
+    a row first seen in a later load is newer than every row of earlier loads."""
+    return (r["first_seen"] or "", -r["id"])
+
+
+def latest_alerts(conn) -> list[dict]:
+    """Latest row per (disease, iso-or-area, areaDetail), lifted (解除, level 0) rows included. Ties on the
+    `effective` timestamp resolve by CSV row order (_row_order), never by level. 嚴重特殊傳染性肺炎 rows are
+    discarded entirely."""
     territories = _manual("territories.json")
     latest: dict[tuple, dict] = {}
     for r in conn.execute("SELECT * FROM alerts_raw WHERE alert_disease != ?", (C.COVID_OLD,)):
@@ -92,14 +100,24 @@ def active_alerts(conn) -> list[dict]:
         key = (r["alert_disease"], iso or r["areaDesc"], r["areaDetail"])
         ts = _ts(r["effective"])
         cur = latest.get(key)
-        if cur is None or (ts, level) > (cur["ts"], cur["level"]):
+        if cur is None or (ts, _row_order(r)) > (cur["ts"], _row_order(cur["row"])):
             latest[key] = {"ts": ts, "level": level, "iso": iso, "row": r, "disease": r["alert_disease"],
                            "k": iso or r["areaDesc"]}
-    return [v for v in latest.values() if v["level"] > 0]
+    return list(latest.values())
+
+
+def active_alerts(conn, latest: list[dict] | None = None) -> list[dict]:
+    """latest_alerts() without the lifted (解除) keys."""
+    return [v for v in (latest if latest is not None else latest_alerts(conn)) if v["level"] > 0]
 
 
 def build_alerts(conn, generated_at: str, names: Names) -> dict:
-    act = active_alerts(conn)
+    latest = latest_alerts(conn)
+    act = active_alerts(conn, latest)
+    # (disease, iso) pairs with a nationwide CDC row of their own, lifted ones included: the latest of those rows
+    # decides for that country, so a global advisory of the same disease is not added on top (a country whose
+    # nationwide row was lifted, 解除, must not get the background level back)
+    own_national = {(a["disease"], a["iso"]) for a in latest if a["iso"] and not a["row"]["areaDetail"]}
     # global background advisories: same disease+level in >= 150 countries
     groups: dict[tuple, list] = {}
     for a in act:
@@ -160,7 +178,7 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
     # apply each global advisory to every country on the map (home country and Antarctica excepted)
     for g in glob:
         for iso in cnames_geo:
-            if iso in C.GLOBAL_EXEMPT:
+            if iso in C.GLOBAL_EXEMPT or (g["disease"], iso) in own_national:
                 continue
             c = countries.get(iso)
             if c is None:
@@ -193,8 +211,10 @@ def epidemic_rows(conn, start: date):
     return out
 
 
-def overview_hash(ids) -> str:
-    return C.sha1(*sorted(ids))
+def overview_hash(rows) -> str:
+    """Fingerprint of a country's overview input: every epidemics row as id + content_hash (sha1 of headline and
+    description), so a correction CDC publishes under the same id also makes the AI overview pending again."""
+    return C.sha1(*sorted(f"{r['id']}:{r['content_hash']}" for r in rows))
 
 
 def build_epidemics(conn, generated_at: str, names: Names, start: date | None = None) -> dict:
@@ -372,14 +392,27 @@ def build_hubs(conn, airports: dict, tpe_day: str) -> dict:
 
 
 # --------------------------------------------------------------------- meta
+def cdc_source_info(st: dict, default_url: str) -> dict:
+    """meta.json sources.alerts / sources.epidemics. fetched_at is the last *successful* CDC download (a failed
+    fetch keeps the previous snapshot and leaves fetched_at alone; see __main__.do_fetch), null when there never was
+    one. It is never filled in with the export time, so a re-export of an old snapshot does not look fresh.
+    ok=false (+ reason) when the latest attempt failed."""
+    ok = bool(st.get("ok", 1)) if st else True
+    info = {"url": st.get("url") or default_url, "fetched_at": st.get("fetched_at") or None, "rows": st.get("rows") or 0,
+            "ok": ok}
+    if not ok:
+        info["reason"] = st.get("reason") or "unknown"
+    return info
+
+
 def build_meta(conn, generated_at: str, alerts: dict, epid: dict, flights_info: dict) -> dict:
     sa, se = db.get_source_state(conn, "alerts"), db.get_source_state(conn, "epidemics")
     cs = alerts["countries"].values()
     return {
         "generated_at": generated_at, "model": C.model_name(),
         "sources": {
-            "alerts": {"url": sa.get("url") or C.ALERTS_URL, "fetched_at": sa.get("fetched_at") or generated_at, "rows": sa.get("rows") or 0},
-            "epidemics": {"url": se.get("url") or C.EPID_URL, "fetched_at": se.get("fetched_at") or generated_at, "rows": se.get("rows") or 0},
+            "alerts": cdc_source_info(sa, C.ALERTS_URL),
+            "epidemics": cdc_source_info(se, C.EPID_URL),
             "flights": flights_info,
         },
         "counts": {

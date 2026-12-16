@@ -6,7 +6,7 @@ import {
   t, fmtNum, fmtDateTime, fmtRelative, fmtDay, levelShort, getLang, wLevelShort,
 } from './i18n.js';
 import {
-  esc, reducedMotion, todayTaipei, parseDay, finiteNum, $,
+  esc, reducedMotion, todayTaipei, parseDay, finiteNum, $, cdcSourceState,
 } from './util.js';
 
 let clockTimer = 0;
@@ -118,10 +118,18 @@ function countUp(node) {
 }
 
 export function renderFreshness(node) {
-  const gen = state.data.meta?.generated_at || state.data.alerts?.generated_at;
+  const cdc = cdcSourceState(state.data.meta);
+  // the CDC download time when meta.json has it (a re-export of an old snapshot must not look fresh)
+  const gen = cdc ? cdc.at : (state.data.meta?.generated_at || state.data.alerts?.generated_at);
   let cls = 'fresh-unknown';
   let text = t('fresh_unknown');
-  if (gen) {
+  let title = gen ? fmtDateTime(gen) : '';
+  if (cdc?.failed) {
+    cls = 'fresh-stale fresh-failed';
+    const time = gen ? fmtDateTime(gen) : t('fresh_cdc_never');
+    text = t('fresh_cdc_failed_short', { time });
+    title = t('fresh_cdc_failed', { time });
+  } else if (gen) {
     const ageH = (Date.now() - new Date(gen).getTime()) / 3.6e6;
     const ago = fmtRelative(gen);
     if (ageH < 1) { cls = 'fresh-live'; text = t('fresh_ok', { ago }); }
@@ -130,7 +138,8 @@ export function renderFreshness(node) {
   }
   node.className = `freshness ${cls}`;
   node.innerHTML = `<i class="pulse-dot" aria-hidden="true"></i><span>${esc(text)}</span>`;
-  node.title = gen ? fmtDateTime(gen) : '';
+  node.title = title;
+  node.dataset.cdc = cdc ? (cdc.failed ? 'failed' : 'ok') : '';
 }
 
 // Optional extra legend content (weather overlay, js/weather.js): set once that module has loaded.

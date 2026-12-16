@@ -1,7 +1,7 @@
 // trip.html "all destinations" table: filters, sortable columns, CSV export (built in the browser).
 import { h, mofaChip, cdcChip } from './trip-dom.js';
 import {
-  t, isEn, getLang, nameOf, altNameOf, regionName, mofaFull, diseaseName, fmtDay,
+  t, isEn, getLang, nameOf, altNameOf, regionName, mofaFull, diseaseName, fmtDay, fmtStamp,
 } from './trip-i18n.js';
 import { REGIONS, safeHref, normKey, dayAgo } from './trip-data.js';
 import { createMore } from './trip-more.js';
@@ -181,9 +181,12 @@ export function createTable({ root, onOpen, onPrint }) {
   }
   function exportCsv() {
     const header = ['csv_iso', 'csv_name_zh', 'csv_name_en', 'csv_region', 'csv_mofa', 'csv_mofa_desc', 'csv_mofa_max',
-      'csv_mofa_date', 'csv_cdc', 'csv_cdc_diseases', 'csv_mofa_url'].map((k) => t(k));
+      'csv_mofa_date', 'csv_cdc', 'csv_cdc_national', 'csv_cdc_diseases', 'csv_mofa_url', 'csv_cdc_time'].map((k) => t(k));
     const sep = isEn() ? '; ' : '、';
     const lines = [header.map(csvCell).join(',')];
+    // without alerts.json the CDC columns stay empty (unknown), never 0 (#46)
+    const haveCdc = !!model.alerts;
+    const cdcTime = fmtStamp(model.cdcTime);
     for (const d of shown) {
       lines.push([
         d.iso, d.nameZh, d.nameEn, regionName(d.region, model.warnings),
@@ -191,9 +194,11 @@ export function createTable({ root, onOpen, onPrint }) {
         d.w ? (d.mofa == null ? t('mofa_regional_only') : mofaFull(d.mofa, d.source)) : t('mofa_nolist'),
         d.partial ? d.mofaMax : '',
         fmtDay(d.w?.date),
-        d.cdc,
+        haveCdc ? d.cdc : '',
+        haveCdc ? d.cdcNational : '',
         d.diseases.map(diseaseName).join(sep),
         safeHref(d.w?.url),
+        cdcTime,
       ].map(csvCell).join(','));
     }
     const blob = new Blob([`﻿${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8' });

@@ -414,4 +414,8 @@ export default {
   more_all: 'Show all ({n})',
   more_less: 'Show fewer',
   to_top: 'Back to top',
+  // #56, #46: Taiwan CDC download state; CSV columns (headers stay Chinese, like the others)
+  stamp_cdc_failed: ({ time }) => `Taiwan CDC data could not be refreshed; showing data from ${time}`,
+  csv_cdc_national: '疾管署全國等級',
+  csv_cdc_time: '疾管署資料時間',
 };

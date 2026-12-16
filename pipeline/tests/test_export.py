@@ -49,7 +49,7 @@ def test_business_rules(loaded):
     assert al["JP"]["max_level"] >= 1
     # sub-national English names come from the built-in dictionary
     assert next(a for a in cn["alerts"] if a["iso_sub"] == "CN-11")["area_en"] == "Beijing"
-    # ties on the same timestamp resolve to the higher level (DE mpox 2025-03-05 L2/L1)
+    # ties on the same timestamp resolve by CSV row order (DE mpox 2025-03-05: the L2 row is listed above the L1 row)
     assert al["DE"]["max_level"] == 2
 
 

@@ -540,4 +540,8 @@ export default {
   menu_dark: 'Dark',
   menu_light: 'Light',
   menu_tip: 'Map: tap a country for details, two fingers to pan and zoom; tap a level in the legend to filter.',
+  // #56: Taiwan CDC download failed or too old (meta.json sources.alerts / epidemics)
+  fresh_cdc_failed: 'Taiwan CDC data could not be refreshed; showing data from {time}',
+  fresh_cdc_failed_short: 'CDC refresh failed · {time}',
+  fresh_cdc_never: 'an unknown time',
 };

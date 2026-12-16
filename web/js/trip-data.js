@@ -1,5 +1,5 @@
 // trip.html data layer: fetch helpers, link/level validation and the per-destination model.
-import { clean, todayTaipei } from './util.js';
+import { clean, todayTaipei, cdcSourceState } from './util.js';
 
 export async function getJSON(url) {
   const r = await fetch(url, { cache: 'no-cache' });
@@ -81,11 +81,18 @@ const ISO_RE = /^[A-Z]{2}$/;
 const SKIP = new Set(['TW', 'AQ']);
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 
+/** Highest nationwide CDC level of a destination: its own country-wide rows and the global background advisory,
+ *  without the rows for one area (areaDetail / ISO 3166-2). */
+export function cdcNational(alertRows) {
+  return alertRows.reduce((mx, x) => (clean(x.area_zh) || clean(x.iso_sub) ? mx : Math.max(mx, cdcLv(x.level))), 0);
+}
+
 /**
  * One record per ISO code found in warnings.json, alerts.json or countries.json (minus TW / AQ).
  * `listed` = present in warnings or alerts (these make up the table); the rest are search-only.
+ * `cdcTime` = when the CDC data was downloaded (meta.json, else alerts.json's export time); '' without alerts.json.
  */
-export function buildModel({ warnings, alerts, countries }) {
+export function buildModel({ warnings, alerts, countries, meta }) {
   const W = obj(warnings?.countries) || {};
   const A = obj(alerts?.countries) || {};
   const C = obj(countries) || {};
@@ -113,6 +120,7 @@ export function buildModel({ warnings, alerts, countries }) {
       partial: !!w && mofaMax != null && mofaMax > (mofa ?? 0),
       areas,
       cdc: a ? cdcLv(a.max_level) : 0,
+      cdcNational: cdcNational(alertRows),
       alerts: alertRows,
       local,
       diseases: [...new Set(local.map((x) => clean(x.disease)).filter(Boolean))],
@@ -122,7 +130,8 @@ export function buildModel({ warnings, alerts, countries }) {
     });
   }
   const list = [...dests.values()].filter((d) => d.listed);
-  return { dests, list, warnings: obj(warnings), alerts: obj(alerts) };
+  const cdcTime = obj(alerts) ? (cdcSourceState(meta)?.at || alerts.generated_at || '') : '';
+  return { dests, list, warnings: obj(warnings), alerts: obj(alerts), cdcTime };
 }
 
 // BOCA titles occasionally leak a trailing "(YYYY-MM-DD)" into a name.

@@ -414,4 +414,8 @@ export default {
   more_all: '顯示全部（{n}）',
   more_less: '收合',
   to_top: '回到頁面頂端',
+  // #56, #46: Taiwan CDC download state; CSV columns
+  stamp_cdc_failed: ({ time }) => `疾管署資料更新失敗，顯示 ${time} 的資料`,
+  csv_cdc_national: '疾管署全國等級',
+  csv_cdc_time: '疾管署資料時間',
 };

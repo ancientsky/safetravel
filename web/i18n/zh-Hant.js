@@ -537,4 +537,8 @@ export default {
   menu_dark: '深色',
   menu_light: '淺色',
   menu_tip: '地圖：單指點選國家看詳情，雙指移動、縮放；圖例上的等級可點選篩選。',
+  // #56: Taiwan CDC download failed or too old (meta.json sources.alerts / epidemics)
+  fresh_cdc_failed: '疾管署資料更新失敗，顯示 {time} 的資料',
+  fresh_cdc_failed_short: '疾管署更新失敗 · {time}',
+  fresh_cdc_never: '時間不明',
 };
