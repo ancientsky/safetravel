@@ -39,3 +39,38 @@ def test_build_kinshasa_aliases_notes_and_idle_routes(tmp_path):
     assert by["ABJ"]["country"] == "CI"  # "Côte d’Ivoire" with a typographic apostrophe
     assert by["NBJ"]["lat"] == -9.05  # coordinate override: not in airports.json
     assert by["CMN"]["monthly"] == 0 and s["routes"][-1]["monthly"] == 0  # idle routes kept, listed last
+
+
+def test_outbreak_source_and_review_date_are_carried(tmp_path):
+    """The outbreak's own source (not the route list) and a review date travel into watch.json (#51)."""
+    (tmp_path / "airports.json").write_text((W.C.web_data() / "airports.json").read_text(encoding="utf-8"), encoding="utf-8")
+    doc = W.build(tmp_path)
+    by = {s["id"]: s for s in doc["sets"]}
+    ikt = by["irkutsk"]
+    assert ikt["outbreak_url"] == "https://www.who.int/emergencies/disease-outbreak-news/item/2026-DON620"
+    assert ikt["outbreak_as_of"] == "2026-10-10" and ikt["review_by"] == "2027-01-31"
+    assert "DON620" in ikt["outbreak_source_zh"] and "DON620" in ikt["outbreak_source_en"]
+    assert "鼠疫疫情" not in ikt["reason_zh"] and "undetermined" in ikt["reason_en"]  # WHO: pneumonia of undetermined etiology
+    for s in doc["sets"]:
+        assert s["review_by"], f"{s['id']}: every watch needs a review_by date"
+    v = VAL.V()
+    VAL.check_watch(v, doc)
+    assert v.errors == []
+
+
+def test_outbreak_fields_optional_and_checked(tmp_path):
+    wdir = tmp_path / "watch"
+    wdir.mkdir()
+    (wdir / "x.csv").write_text("Country,City_Airport,IATA,Monthly_Flights\nRussia,Irkutsk,IKT,5\n", encoding="utf-8")
+    spec = {"id": "x", "hub": "IKT", "routes": "x.csv", "coords": {"IKT": [52.27, 104.39]}, "countries": {"Russia": "RU"},
+            "outbreak_url": "http://insecure.example/", "review_by": "31/01/2027"}
+    (wdir / "x.json").write_text(json.dumps(spec), encoding="utf-8")
+    s = W.build(tmp_path, wdir)["sets"][0]
+    assert "outbreak_url" not in s and s["review_by"] == "" and s["outbreak_as_of"] == "" and s["outbreak_source_zh"] == ""
+    v = VAL.V()
+    VAL.check_watch(v, json.loads((tmp_path / "watch.json").read_text(encoding="utf-8")))
+    assert v.errors == []
+    s.update(outbreak_url="http://x", review_by="2027-1-31")
+    v = VAL.V()
+    VAL.check_watch(v, {"sets": [s]})
+    assert any("outbreak_url" in e for e in v.errors) and any("review_by" in e for e in v.errors)

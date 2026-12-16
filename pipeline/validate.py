@@ -18,10 +18,15 @@ ARR_STATUS = ("arrived", "on_time", "early", "delayed", "changed", "cancelled", 
 class V:
     def __init__(self):
         self.errors: list[str] = []
+        self.warnings: list[str] = []  # reported, never fail the check
 
     def err(self, where: str, msg: str) -> None:
         if len(self.errors) < 200:
             self.errors.append(f"{where}: {msg}")
+
+    def warn(self, where: str, msg: str) -> None:
+        if len(self.warnings) < 200:
+            self.warnings.append(f"{where}: {msg}")
 
     def keys(self, where, obj, required, optional=()):
         if not isinstance(obj, dict):
@@ -500,10 +505,15 @@ def check_watch(v: V, w):
     for i, s in enumerate(w["sets"]):
         where = f"watch.json.sets[{i}]"
         if not v.keys(where, s, ["id", "hub", "routes", "totals", "as_of", "title_zh", "title_en", "reason_zh", "reason_en",
-                                  "source_zh", "source_en", "hub_zh", "hub_en"], ["source_url"]):
+                                  "source_zh", "source_en", "hub_zh", "hub_en"],
+                      ["source_url", "outbreak_source_zh", "outbreak_source_en", "outbreak_url", "outbreak_as_of", "review_by"]):
             continue
-        if "source_url" in s and not str(s["source_url"]).startswith("https://"):
-            v.err(where, "source_url must be an https:// URL")
+        for k in ("source_url", "outbreak_url"):
+            if k in s and not str(s[k]).startswith("https://"):
+                v.err(where, f"{k} must be an https:// URL")
+        for k in ("outbreak_as_of", "review_by"):  # YYYY-MM-DD or "" (not given)
+            if s.get(k):
+                v.pat(where, s[k], DATE, k)
         h = s["hub"]
         if v.keys(where + ".hub", h, ["iata", "country", "lat", "lon"]):
             v.pat(where + ".hub", h["iata"], IATA, "iata")
@@ -1084,6 +1094,9 @@ def check_slides(v: V, m, web: Path) -> None:
             v.err(where, "lang must be 'zh', 'en' or 'bi'")
         d1 = _slide_date(v, f"{where}.from", s["from"]) if "from" in s else None
         d2 = _slide_date(v, f"{where}.until", s["until"]) if "until" in s else None
+        if tpl == "alert" and "until" not in s and s.get("active") is not False:
+            # alert posters show temporary border measures: they must leave the screens when the measure ends
+            v.warn(where, "alert slide has no 'until' date: set it to the end date of the announced measure (Asia/Taipei)")
         if d1 and d2 and d1 > d2:
             v.err(where, "from is after until")
         if "duration" in s and not (isinstance(s["duration"], int) and not isinstance(s["duration"], bool) and 2 <= s["duration"] <= 600):
@@ -1202,11 +1215,13 @@ def check_auto(v: V, a, web: Path, taken: set) -> None:
             v.err(f"{where}.brand", "true when present")
 
 
-def validate_slides(web: Path) -> list[str]:
+def validate_slides(web: Path, warnings: list[str] | None = None) -> list[str]:
     """Check web/slides/slides.json (the poster carousel manifest) and the generated web/slides/auto/index.json.
-    Returns violations (empty = ok)."""
+    Returns violations (empty = ok); non-fatal warnings are appended to `warnings` when given."""
     web = Path(web)
     v = V()
+    if warnings is not None:
+        v.warnings = warnings
     p = web / "slides" / "slides.json"
     try:
         m = json.loads(p.read_text(encoding="utf-8"))
@@ -1226,7 +1241,11 @@ def validate_slides(web: Path) -> list[str]:
 
 if __name__ == "__main__":  # python -m pipeline.validate [web-dir]: slides manifest only (stdlib, no pipeline deps)
     import sys
-    errs = validate_slides(Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "web"))
+    warns: list[str] = []
+    errs = validate_slides(Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "web"), warns)
+    import os
+    for e in warns:
+        print(f"::warning title=slides.json::{e}" if os.environ.get("GITHUB_ACTIONS") else f"WARNING: {e}")
     for e in errs:
         print("VIOLATION:", e)
     print("validate slides:", "FAILED" if errs else "ok", f"({len(errs)} violations)")

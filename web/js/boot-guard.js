@@ -19,9 +19,12 @@
 // whole module graph refuses to start (blank page, as on 2026-11-05). Each page's entry module marks <html data-booted>
 // as its first act. If the page has loaded and that mark is missing, re-download every script / stylesheet the page
 // used straight from the server (cache: 'reload' also refreshes the browser cache) and reload — at most twice per tab
-// session, so a real bug can never cause a reload loop.
+// session, so a real bug can never cause a reload loop. The re-download has an overall deadline (one hung request
+// must not leave a blank page forever); when it runs out, or the page still does not start after two tries, a plain
+// notice with links to the Taiwan CDC website and the quick-check page takes the page's place instead.
 (function () {
   var KEY = 'safetravel.recover';
+  var DEADLINE_MS = 8000;
   function sameSite(u) {
     try { return !!u && new URL(u).origin === location.origin && u.indexOf('/data/') < 0; } catch (e) { return false; }
   }
@@ -39,11 +42,69 @@
     }
     return out;
   }
-  function freshReload() {
-    var jobs = urls().map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () {}); });
-    return Promise.all(jobs).then(function () { location.reload(); });
+  /** Re-download the page's code; resolves true when done, false when the deadline ran out first. */
+  function refetch() {
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var jobs = urls().map(function (u) {
+      return fetch(u, ctl ? { cache: 'reload', signal: ctl.signal } : { cache: 'reload' }).catch(function () {});
+    });
+    var timer;
+    var deadline = new Promise(function (resolve) { timer = setTimeout(function () { resolve(false); }, DEADLINE_MS); });
+    return Promise.race([Promise.all(jobs).then(function () { return true; }), deadline]).then(function (done) {
+      clearTimeout(timer);
+      if (!done && ctl) ctl.abort();
+      return done;
+    });
   }
-  window.safetravelFreshReload = freshReload;
+  // Static notice (no page code needed): both languages, official links. Built with DOM calls, styled through the
+  // CSSOM (the pages' CSP allows no inline style attributes), using the page theme's colours when they exist.
+  function el(tag, text, props) {
+    var e = document.createElement(tag);
+    if (text) e.textContent = text;
+    for (var k in props || {}) e[k] = props[k];
+    return e;
+  }
+  function showFallback() {
+    if (document.getElementById('boot-fallback') || !document.body) return;
+    var box = el('div', '', { id: 'boot-fallback' });
+    box.setAttribute('role', 'alert');
+    box.setAttribute('data-testid', 'boot-fallback');
+    Object.assign(box.style, {
+      position: 'fixed', top: '0', right: '0', bottom: '0', left: '0', zIndex: '2147483647', overflow: 'auto', padding: '32px 20px',
+      background: 'var(--bg, #050a07)', color: 'var(--fg, #dcffe9)', font: '17px/1.6 system-ui, sans-serif',
+    });
+    var inner = el('div');
+    Object.assign(inner.style, { maxWidth: '560px', margin: '0 auto' });
+    inner.append(
+      el('h1', '頁面暫時無法載入', { lang: 'zh-Hant' }),
+      el('p', 'This page could not load right now.', { lang: 'en' }),
+      el('p', '請改用以下官方或精簡頁面，或稍後再重新整理。', { lang: 'zh-Hant' }),
+      el('p', 'Please use the links below, or reload later.', { lang: 'en' }));
+    var list = el('ul');
+    [['https://www.cdc.gov.tw/', '衛生福利部疾病管制署 Taiwan CDC（www.cdc.gov.tw）'],
+      ['m.html', '快速查詢（精簡版） Quick check (light page)']].forEach(function (x) {
+      var li = el('li');
+      var a = el('a', x[1], { href: x[0] });
+      a.style.color = 'var(--accent, #19ff8a)';
+      li.append(a);
+      list.append(li);
+    });
+    var again = el('button', '重新整理 Reload', { type: 'button' });
+    Object.assign(again.style, { font: 'inherit', padding: '6px 14px', marginTop: '8px', cursor: 'pointer' });
+    again.addEventListener('click', function () { location.reload(); }); // only when someone asks: never a loop
+    inner.append(list, again);
+    box.append(inner);
+    document.body.append(box);
+    document.documentElement.style.overflow = 'hidden';
+  }
+  /** Re-download, then reload; with `fallback`, a missed deadline shows the notice instead of reloading. */
+  function freshReload(fallback) {
+    return refetch().then(function (done) {
+      if (!done && fallback === true) showFallback();
+      else location.reload();
+    });
+  }
+  window.safetravelFreshReload = function () { return freshReload(false); }; // js/autoreload.js: new site code
   window.addEventListener('load', function () {
     if (window.safetravelFramed) return; // on its way to framed.html
     setTimeout(function () {
@@ -53,9 +114,9 @@
         if (n) { try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
         return;
       }
-      if (n >= 2) return; // tried twice already: leave the page as it is
-      try { sessionStorage.setItem(KEY, String(n + 1)); } catch (e) { return; } // no storage: no safe loop guard
-      freshReload();
+      if (n >= 2) { showFallback(); return; } // tried twice already: no more reloads, show the way out
+      try { sessionStorage.setItem(KEY, String(n + 1)); } catch (e) { showFallback(); return; } // no storage: no safe loop guard
+      freshReload(true);
     }, 1500);
   });
 })();

@@ -1,20 +1,30 @@
-// Outbreak route watch: the direct-flight network of an outbreak city (e.g. Irkutsk, suspected plague) drawn on
-// the map on demand. Data: data/watch.json (pipeline/watch.py). Header button → menu card with one switch per set.
+// Outbreak route watch: the direct-flight network of an outbreak city (e.g. Kinshasa, Ebola) drawn on the map on
+// demand. Data: data/watch.json (pipeline/watch.py). Header button → menu card with one switch per set.
+// Each set names two sources: the route list (source_*, as_of) and the outbreak itself (outbreak_*); after its
+// review_by day (Asia/Taipei) the reason is tagged "needs review" and no longer shown as current on the map/legend.
 import { state, emit } from './state.js';
 import { t, isEn, countryName, fmtNum } from './i18n.js';
 import { showTip, moveTip, hideTip } from './tooltip.js';
-import { esc, storageGet, storageSet } from './util.js';
+import { esc, storageGet, storageSet, parseDay, todayTaipei } from './util.js';
 
 const d3 = window.d3;
 const KEY = 'safetravel.watch';
 // route-list sources that may be linked from the menu (https only)
 const SOURCE_HOSTS = ['flightconnections.com'];
-function sourceUrl(u) {
+// outbreak sources (the outbreak report itself) that may be linked (https only)
+const OUTBREAK_HOSTS = ['who.int', 'cdc.gov.tw'];
+function linkUrl(u, hosts) {
   try {
     const x = new URL(String(u || ''));
     const host = x.hostname.toLowerCase();
-    return x.protocol === 'https:' && SOURCE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`)) ? x.href : '';
+    return x.protocol === 'https:' && hosts.some((h) => host === h || host.endsWith(`.${h}`)) ? x.href : '';
   } catch { return ''; }
+}
+const sourceUrl = (u) => linkUrl(u, SOURCE_HOSTS);
+/** True once the set's review_by day has passed in Asia/Taipei (or when it has none). */
+export function needsReview(s, now = new Date()) {
+  const due = parseDay(s?.review_by);
+  return !due || todayTaipei(now) > due;
 }
 const LABEL_TOP = 6; // always label the busiest destinations (plus every one with a direct TPE link)
 
@@ -51,6 +61,18 @@ export function createWatch({ button, menu, map }) {
   const city = (r) => (isEn() ? r.city_en : r.city_zh) || r.iata;
   const hubName = (s) => (isEn() ? s.hub_en : s.hub_zh) || s.hub.iata;
   const note = (r) => (isEn() ? r.note_en || r.note_zh : r.note_zh || r.note_en) || '';
+  const reason = (s) => (isEn() ? s.reason_en : s.reason_zh) || '';
+  // map label / legend: the first clause of the reason, or "needs review" once the review date has passed
+  const shortReason = (s) => (needsReview(s) ? t('watch_review_due') : reason(s).split(/[；;]/)[0].trim());
+  function outbreakLine(s) {
+    const name = (isEn() ? s.outbreak_source_en || s.outbreak_source_zh : s.outbreak_source_zh || s.outbreak_source_en) || '';
+    const url = linkUrl(s.outbreak_url, OUTBREAK_HOSTS);
+    const src = url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name || url)}</a>` : esc(name);
+    const parts = [src ? `${esc(t('watch_outbreak_source'))}${src}` : esc(t('watch_outbreak_none'))];
+    if (s.outbreak_as_of) parts.push(esc(s.outbreak_as_of));
+    if (s.review_by) parts.push(esc(t('watch_review_by', { d: s.review_by })));
+    return `<span class="wt-src wt-osrc">${parts.join(' · ')}</span>`;
+  }
 
   // ---------------------------------------------------------------- menu card
   function setDetails(s) {
@@ -79,6 +101,7 @@ export function createWatch({ button, menu, map }) {
       ${idle.length ? `<p class="wt-label">${esc(t('watch_idle'))}</p>
       <ul class="wt-chips wt-chips-idle">${idle.map((r) => `<li><span>${esc(city(r))}</span><b class="mono">${esc(r.iata)}</b></li>`).join('')}</ul>` : ''}
       <div class="wt-foot">
+        ${outbreakLine(s)}
         <button type="button" class="wt-fit" data-fit="${esc(s.id)}">${esc(t('watch_fit'))}</button>
         <span class="wt-src">${esc(t('watch_source'))}${sourceUrl(s.source_url)
           ? `<a href="${esc(sourceUrl(s.source_url))}" target="_blank" rel="noopener noreferrer">${esc(isEn() ? s.source_en : s.source_zh)}</a>`
@@ -102,7 +125,7 @@ export function createWatch({ button, menu, map }) {
           <button type="button" class="switch wt-switch" role="switch" aria-checked="${isOn}" data-set="${esc(s.id)}" aria-labelledby="wt-name-${esc(s.id)}"><i aria-hidden="true"></i></button>
           <label id="wt-name-${esc(s.id)}" class="wt-name" data-set="${esc(s.id)}">
             <b>${esc(hubName(s))} <span class="mono">${esc(s.hub.iata)}</span></b>
-            <span class="wt-reason">${esc(isEn() ? s.reason_en : s.reason_zh)}</span>
+            <span class="wt-reason${needsReview(s) ? ' is-stale' : ''}">${needsReview(s) ? `<em class="wt-review">${esc(t('watch_review_tag'))}</em> ` : ''}${esc(reason(s))}</span>
           </label>
         </div>
         ${isOn ? setDetails(s) : `<p class="wt-hint">${esc(t('watch_hint', { n: s.totals.destinations, m: fmtNum(s.totals.monthly) }))}</p>`}
@@ -238,8 +261,10 @@ export function createWatch({ button, menu, map }) {
         this.dataset.x = x;
         this.dataset.y = y;
         this.querySelector('.wt-hub-label').textContent = `${hubName(s)} ${s.hub.iata}`;
-        // map label: first clause only (the menu shows the full text)
-        this.querySelector('.wt-hub-sub').textContent = ((isEn() ? s.reason_en : s.reason_zh) || '').split(/[；;]/)[0].trim();
+        // map label: first clause only (the menu shows the full text); "needs review" after review_by
+        const sub = this.querySelector('.wt-hub-sub');
+        sub.textContent = shortReason(s);
+        sub.classList.toggle('is-stale', needsReview(s));
       });
       scale();
     }
@@ -285,7 +310,7 @@ export function createWatch({ button, menu, map }) {
     init,
     refresh: () => { renderMenu(); layer.update(); },
     /** Sets on the map, for the legend: [{ name, reason }]. */
-    legendItems: () => active().map((s) => ({ name: hubName(s), reason: ((isEn() ? s.reason_en : s.reason_zh) || '').split(/[；;]/)[0].trim() })),
+    legendItems: () => active().map((s) => ({ name: hubName(s), reason: shortReason(s) })),
     debug: { sets: () => sets, on: () => [...on], toggle },
   };
 }

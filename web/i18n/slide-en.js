@@ -62,4 +62,6 @@ export default {
   empty_hint: 'Check active / from / until in slides.json, or this screen\'s hidden list.',
   updated: 'Poster list updated',
   dl_pdf_print: 'PDF: use Print / Save as PDF and choose "Save as PDF" — one poster per page in the current orientation.',
+  // short source line at the bottom of the screen (not in exports / print) (#61)
+  disclaimer_short: 'SafeTravel TW · Posters: Taiwan CDC · Official announcements prevail',
 };

@@ -92,3 +92,21 @@ def test_alert_routes_need_known_airports(tmp_path):
     p.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
     msgs = " ".join(VAL.validate_slides(web))
     assert "'XXX' is not in web/slides/airports.json" in msgs and "2-4 airport codes" in msgs
+
+
+def test_alert_slide_without_until_warns(tmp_path):
+    """Alert posters carry temporary border measures: every active one needs an end date (#63)."""
+    web = make_web(tmp_path)
+    warns: list[str] = []
+    assert VAL.validate_slides(web, warns) == [] and warns == []  # the committed alerts all have `until`
+    p = web / "slides" / "slides.json"
+    m = json.loads(p.read_text(encoding="utf-8"))
+    alerts = [s for s in m["slides"] if s["template"] == "alert"]
+    assert alerts and all(s.get("until") for s in alerts)
+    for s in alerts:
+        del s["until"]
+    alerts[0]["active"] = False  # a paused poster is not shown: no warning
+    p.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+    warns = []
+    assert VAL.validate_slides(web, warns) == []  # a warning, not a violation
+    assert len(warns) == len(alerts) - 1 and all("no 'until' date" in w for w in warns)

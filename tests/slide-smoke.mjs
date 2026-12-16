@@ -19,8 +19,8 @@ const MANIFEST = JSON.parse(readFileSync(new URL('../web/slides/slides.json', im
 // + posters dropped in web/slides/auto/ (auto/index.json, python -m pipeline.slides_auto), shown after the manifest's
 const AUTO = (() => { try { return JSON.parse(readFileSync(new URL('../web/slides/auto/index.json', import.meta.url), 'utf8')).slides || []; } catch { return []; } })();
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
-const ACTIVE = [...MANIFEST.slides.filter((s) => s.active !== false),
-  ...AUTO.filter((s) => (!s.from || s.from <= TODAY) && (!s.until || s.until >= TODAY))].map((s) => s.id);
+const inDates = (s) => (!s.from || s.from <= TODAY) && (!s.until || s.until >= TODAY);
+const ACTIVE = [...MANIFEST.slides.filter((s) => s.active !== false && inDates(s)), ...AUTO.filter(inDates)].map((s) => s.id);
 const PORTRAIT = { width: 1080, height: 1920 };
 const LANDSCAPE = { width: 1920, height: 1080 };
 
@@ -377,6 +377,32 @@ async function run(browser) {
       const differ = ACTIVE.filter((id) => JSON.stringify(pos[`portrait:${id}`]) !== JSON.stringify(pos[`landscape:${id}`]));
       assert(differ.length === ACTIVE.length, `same layout for ${ACTIVE.filter((x) => !differ.includes(x))}`);
       return `alert headline portrait ${pos['portrait:ebola-drc-zh']} vs landscape ${pos['landscape:ebola-drc-zh']}`;
+    });
+    await check('short source line on the wall screen: below the brand bar text in both orientations, not in exports (#61)', async () => {
+      const out = [];
+      for (const [orient, vp] of [['portrait', PORTRAIT], ['landscape', LANDSCAPE]]) {
+        const { context, page } = await newPage(browser, { viewport: vp });
+        for (const id of ACTIVE) {
+          await load(page, { orient, only: id, play: 0 });
+          const r = await page.evaluate(() => {
+            const d = document.querySelector('[data-testid="slide-disclaimer"]');
+            const b = d.getBoundingClientRect();
+            const box = document.getElementById('stage').getBoundingClientRect();
+            // brand bar text and the seal: the note must not cover them
+            const hit = [...document.querySelectorAll('.slide.is-active .brand :is(.brand-seal, .brand-zh, .brand-en, .brand-url, .brand-hl-zh, .brand-hl-en, .brand-tel)')]
+              .map((e) => [e.className, e.getBoundingClientRect()])
+              .filter(([, r]) => r.width && r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom).map(([c]) => c);
+            return { text: d.textContent, vis: getComputedStyle(d).display !== 'none' && b.width > 0, inside: b.left >= box.left && b.right <= box.right && b.bottom <= box.bottom + 1, hit };
+          });
+          assert(r.vis && r.inside && /疾管署/.test(r.text) && !/非官方/.test(r.text) && !r.hit.length, `${orient} ${id}: ${JSON.stringify(r)}`);
+        }
+        await load(page, { orient, only: ACTIVE[0], still: 1 });
+        const still = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="slide-disclaimer"]')).display);
+        assert(still === 'none', `${orient}: shown in still/export mode`);
+        out.push(orient);
+        await context.close();
+      }
+      return `${out.join(' + ')}: ${ACTIVE.length} slides clear`;
     });
     await check('orient=auto picks landscape on a wide screen and portrait on a tall one', async () => {
       const { context, page } = await newPage(browser, { viewport: { width: 1600, height: 900 } });
