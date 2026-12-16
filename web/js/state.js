@@ -70,7 +70,23 @@ export function warnPartial(iso) {
   const l = Number(warningOf(iso)?.max_level);
   return Number.isInteger(l) && l > warnLevel(iso) && l <= 4 ? l : 0;
 }
+/**
+ * The regional MOFA warnings rated above the whole-country level (every rated area when there is no national
+ * level, e.g. PS 加薩走廊), highest first. Areas at or below the national level add nothing and are left out.
+ */
+export function warnAreasAbove(iso) {
+  const areas = warningOf(iso)?.areas;
+  const base = warnLevel(iso);
+  return (Array.isArray(areas) ? areas : [])
+    .filter((a) => { const l = Number(a?.level); return Number.isInteger(l) && l > base && l <= 4; })
+    .sort((a, b) => b.level - a.level);
+}
 export const mofaMode = () => state.layer === 'mofa' && !!state.data.warnings;
+
+/** alerts.json is loaded: levelOf() 0 then means "no notice". False after a failed load: levels are unknown, not 0. */
+export const levelsKnown = () => !!state.data.alerts?.countries;
+/** Taiwan CDC's own page of travel health notice levels (shown when alerts.json could not be read). */
+export const CDC_LEVELS_URL = 'https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09';
 
 export function alertsOf(iso) {
   return state.data.alerts?.countries?.[iso]?.alerts || [];

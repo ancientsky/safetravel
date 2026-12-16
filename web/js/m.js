@@ -4,17 +4,21 @@
 //   public   travellers: popular destinations, MOFA / MAC travel warning summary, link to the full trip check
 // Data: alerts.json + countries.json at start; warnings.json, epidemics-recent.json, arrivals.json and the place
 // index (places.js) only when a view needs them. Every data string is escaped (esc) before it reaches innerHTML.
-import { state, levelOf, groupAlerts, warnLevel, warningOf } from './state.js';
+import {
+  state, levelOf, groupAlerts, warnLevel, warningOf, warnAreasAbove, levelsKnown, CDC_LEVELS_URL,
+} from './state.js';
 import {
   setLang, getLang, isEn, t, applyStatic, bindData, countryName, countryAltName, diseaseName, levelShort, levelFull,
-  levelInstruction, badge, wbadge, wLevelFull, fmtDay, pick,
+  levelInstruction, badge, wbadge, wLevelShort, wLevelFull, fmtDay, pick,
 } from './i18n.js';
 import { $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, syncUrlLang } from './util.js';
 import {
   loadPlaces, findPlaces, placeName, COUNTRY_ALIASES, popRank, placeRank,
 } from './places.js';
 import { bindTextSize } from './textsize.js';
-import { bestTime, flightKey, inCheckpoints } from './arrivals.js';
+import {
+  bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm,
+} from './arrivals.js';
 import { autoReload } from './autoreload.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
@@ -51,9 +55,20 @@ function getJSON(file, { fresh = false } = {}) {
 }
 let arrivals = null; // data/arrivals.json
 let recent = null; // data/epidemics-recent.json
+let warningsFailedAt = 0; // a failed warnings.json shows "could not be loaded" and is retried a minute later, not in a loop
 function needWarnings() {
-  if (state.data.warnings || cache.has('warnings.json')) return;
-  getJSON('warnings.json').then((w) => { state.data.warnings = w; rerender(); }, () => {});
+  if (state.data.warnings || cache.has('warnings.json') || Date.now() - warningsFailedAt < 60_000) return;
+  getJSON('warnings.json').then((w) => { state.data.warnings = w; warningsFailedAt = 0; rerender(); }, () => { warningsFailedAt = Date.now(); rerender(); });
+}
+/** alerts.json failed at start: levels are unknown (not "none"); retried every minute and from the notice's button. */
+function retryAlerts() {
+  if (levelsKnown() || cache.has('alerts.json')) return;
+  getJSON('alerts.json').then((a) => {
+    if (!a?.countries) return;
+    state.data.alerts = a;
+    countryIndex = null; // search names come from alerts.json too
+    rerender();
+  }, () => {});
 }
 function needRecent() {
   if (recent || cache.has('epidemics-recent.json')) return;
@@ -70,7 +85,7 @@ function needArrivals(force = false) {
 // ---------------------------------------------------------------- small renderers
 const lvlBadge = (iso, cls = '') => {
   const l = levelOf(iso);
-  return l ? badge(l, levelShort(l), cls) : `<span class="badge ${esc(cls)}">${esc(t('m_no_level'))}</span>`;
+  return l ? badge(l, levelShort(l), cls) : `<span class="badge ${esc(cls)}">${esc(t(levelsKnown() ? 'm_no_level' : 'm_level_unknown'))}</span>`;
 };
 const chip = (iso, extra = '') => `<button type="button" class="m-chip" data-iso="${esc(iso)}"><i class="dot lvl-${levelOf(iso)}" aria-hidden="true"></i>${
   esc(countryName(iso))}${extra}</button>`;
@@ -80,12 +95,25 @@ const statusText = (f) => {
   return st === 'other' ? ((isEn() ? f.status_en : f.status_zh) || t('arr_status_other')) : t(`arr_status_${st}`);
 };
 
+/** Levels unknown (alerts.json failed): say so, link Taiwan CDC's own list and offer a retry — never "none". */
+const levelsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="status" data-testid="levels-failed"><p>${esc(t('m_levels_failed'))}</p><p class="m-fail-act"><a href="${
+  esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a><button type="button" class="m-link-btn" data-retry-alerts>${esc(t('m_retry'))}</button></p></div>`;
+/** Data time of arrivals.json; out of date (the board's rule, arrivals.js) in the warning colour. */
+function flightStamp(now) {
+  const s = arrivalsStale(arrivals, now);
+  if (s.ageMin == null) return '';
+  return s.stale
+    ? `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale">${esc(t('arr_stale_bar', { time: dayHm(s.gen, now), ago: t('arr_ago', { n: s.ageMin }) }))}</p>`
+    : `<p class="f-stamp">${esc(t('m_updated', { n: s.ageMin }))}</p>`;
+}
+
 function flightRow(f, now) {
   const iso = ISO2.test(f.country || '') ? f.country : '';
   const tm = bestTime(f);
   const st = STATUSES.has(f.status) ? f.status : 'other';
   const mins = Math.round((tm - now) / 60000);
-  const rel = mins >= 0 && st !== 'arrived' ? t('arr_in', { n: mins }) : t('arr_ago', { n: -mins });
+  // a cancelled flight has no countdown: its time is the timetable's, it is not "in 10 min" nor "arrived"
+  const rel = st === 'cancelled' ? t('arr_status_cancelled') : mins >= 0 && st !== 'arrived' ? t('arr_in', { n: mins }) : t('arr_ago', { n: -mins });
   const city = (isEn() ? f.from_en : f.from_zh) || f.from_en || f.from || '';
   const gate = String(f.gate || '').trim();
   const belt = st !== 'cancelled' && typeof f.carousel === 'string' && /^[0-9A-Z-]{1,4}$/.test(f.carousel) ? f.carousel : '';
@@ -128,11 +156,17 @@ function airportFlights(code = app.fcfg.airport) {
 /** "A · B" style label of the chosen checkpoints, or '' for all. */
 const cpText = (code) => chosenCps(code).join('·');
 const saveFcfg = () => storageSet(FCFG_KEY, JSON.stringify(app.fcfg));
+/** Flights in ±win minutes: arriving, arrived and (apart, never counted as either) cancelled. A risk filter while the
+ *  levels are unknown is paused, not "nothing is risky". */
 function windowed(list, now, win = app.fcfg.win, risk = app.fcfg.risk) {
-  const rows = list.filter((f) => (!win || Math.abs(bestTime(f) - now) <= win * 60000) && (!risk || levelOf(f.country) >= 2));
-  const up = rows.filter((f) => f.status !== 'arrived' && bestTime(f) >= now).sort((a, b) => bestTime(a) - bestTime(b));
-  const past = rows.filter((f) => !(f.status !== 'arrived' && bestTime(f) >= now)).sort((a, b) => bestTime(b) - bestTime(a));
-  return { up, past };
+  const lvlRisk = risk && levelsKnown();
+  const rows = list.filter((f) => (!win || Math.abs(bestTime(f) - now) <= win * 60000) && (!lvlRisk || levelOf(f.country) >= 2));
+  const live = rows.filter((f) => !isCancelled(f));
+  const isUp = (f) => f.status !== 'arrived' && bestTime(f) >= now;
+  const up = live.filter(isUp).sort((a, b) => bestTime(a) - bestTime(b));
+  const past = live.filter((f) => !isUp(f)).sort((a, b) => bestTime(b) - bestTime(a));
+  const cancelled = rows.filter(isCancelled).sort((a, b) => bestTime(a) - bestTime(b));
+  return { up, past, cancelled };
 }
 
 // ---------------------------------------------------------------- views
@@ -148,21 +182,26 @@ function renderHome() {
     needArrivals();
     let body;
     if (!arrivals) body = `<p class="m-empty">${esc(t('arr_loading'))}</p>`;
+    else if (!levelsKnown()) body = `<p class="m-empty m-fail" role="status" data-testid="risky-unknown">${esc(t('m_risky_unknown'))}</p>`;
     else {
       const { up } = windowed(airportFlights('TPE'), now, 60, true);
-      body = up.length ? `<ol class="f-list">${up.slice(0, 6).map((f) => flightRow(f, now)).join('')}</ol>`
-        : `<p class="m-empty">${esc(arrivals.failed ? t('arr_error') : t('m_no_risky'))}</p>`;
+      const stale = arrivalsStale(arrivals, now).stale; // an old snapshot is no evidence that nothing risky is coming
+      body = `${flightStamp(now)}${up.length ? `<ol class="f-list">${up.slice(0, 6).map((f) => flightRow(f, now)).join('')}</ol>`
+        : `<p class="m-empty">${esc(arrivals.failed ? t('arr_error') : stale ? t('m_flights_stale_none') : t('m_no_risky'))}</p>`}`;
     }
     const cp = cpText('TPE');
     parts.push(sec(t('m_sec_risky'), body, { sub: cp ? t('m_sec_risky_sub_cp', { cp }) : t('m_sec_risky_sub'), more: `<button type="button" class="m-link-btn more" data-go="flights">${esc(t('m_all_flights'))} →</button>` }));
   } else {
     parts.push(sec(t('m_sec_popular'), `<div class="m-chips">${POPULAR.filter((iso) => c[iso] || state.data.countries?.[iso]).map((iso) => chip(iso)).join('')}</div>`));
   }
-  parts.push(sec(t('m_sec_l3'), l3.length ? `<div class="m-chips">${l3.map((iso) => chip(iso)).join('')}</div>` : `<p class="m-empty">${esc(t('m_none'))}</p>`, { sub: t('m_count', { n: l3.length }) }));
-  parts.push(sec(t('m_sec_l2'), l2.length ? `<div class="m-chips">${l2.map((iso) => chip(iso)).join('')}</div>` : `<p class="m-empty">${esc(t('m_none'))}</p>`, { sub: t('m_count', { n: l2.length }) }));
+  if (!levelsKnown()) parts.push(sec(t('m_sec_levels'), levelsFailed()));
+  else {
+    parts.push(sec(t('m_sec_l3'), l3.length ? `<div class="m-chips">${l3.map((iso) => chip(iso)).join('')}</div>` : `<p class="m-empty">${esc(t('m_none'))}</p>`, { sub: t('m_count', { n: l3.length }) }));
+    parts.push(sec(t('m_sec_l2'), l2.length ? `<div class="m-chips">${l2.map((iso) => chip(iso)).join('')}</div>` : `<p class="m-empty">${esc(t('m_none'))}</p>`, { sub: t('m_count', { n: l2.length }) }));
+  }
   needRecent();
   const items = (recent?.items || []).slice(0, 3);
-  parts.push(sec(t('m_sec_news'), recent ? (items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(t('m_none'))}</p>`)
+  parts.push(sec(t('m_sec_news'), recent ? (items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(recent.failed ? t('m_load_failed') : t('m_none'))}</p>`)
     : `<p class="m-empty">${esc(t('m_loading'))}</p>`, { more: `<button type="button" class="m-link-btn more" data-go="news">${esc(t('m_all_news'))} →</button>` }));
   node.innerHTML = parts.join('');
 }
@@ -176,23 +215,56 @@ function renderCard() {
   const now = Date.now();
   const lvl = levelOf(iso);
   const groups = groupAlerts(iso);
-  const cdc = `<div class="c-block">
-      <h3>${esc(t('m_cdc_title'))}</h3>
-      <div class="c-level">${lvlBadge(iso)}${lvl ? `<span>${esc(levelFull(lvl))}</span>` : ''}</div>
+  const areaName = (r) => (isEn() ? r.area_en || r.area_zh : r.area_zh || r.area_en) || '';
+  const listSep = isEn() ? ', ' : '、';
+  /** Where a disease row applies: 全境, the area names, or "a, b, c … N areas" (#40). */
+  const scope = (g) => {
+    const names = g.areas.map(areaName).filter(Boolean);
+    const areas = names.length > 3 ? `${names.slice(0, 3).join(listSep)} … ${t('panel_areas', { n: names.length })}` : names.join(listSep);
+    return [g.national ? t('panel_area_whole') : '', areas].filter(Boolean).join(isEn() ? '; ' : '；');
+  };
+  // the country's level is its highest row: say so when no nationwide row reaches it (CN: provinces L2, nationwide L1)
+  const partial = lvl > 0 && !groups.some((g) => g.level === lvl && g.national);
+  const baseLvl = Math.max(0, ...groups.filter((g) => g.national).map((g) => g.level));
+  let cdcBody;
+  if (!levelsKnown()) cdcBody = levelsFailed('c-text');
+  else {
+    cdcBody = `<div class="c-level">${lvlBadge(iso)}${lvl ? `<span>${esc(levelFull(lvl))}</span>` : ''}${
+      partial ? `<span class="c-scope" data-testid="cdc-partial">${esc(t('m_cdc_partial'))}</span>` : ''}</div>
+      ${partial && baseLvl ? `<p class="m-note">${esc(t('m_cdc_base', { l: levelShort(baseLvl) }))}</p>` : ''}
       ${lvl ? `<p class="c-instr">${esc(levelInstruction(lvl))}</p>` : `<p class="c-text">${esc(t('m_no_advisory'))}</p>`}
       ${groups.length ? `<ul class="c-list">${groups.map((g) => `<li>${badge(g.level, `L${levelNum(g.level)}`, 'badge-sm')}<span class="d-name">${esc(diseaseName(g.disease))}</span>${
-        g.effective ? `<span class="d-date">${esc(t('m_effective', { date: fmtDay(g.effective) }))}</span>` : ''}</li>`).join('')}</ul>` : ''}
+        g.effective ? `<span class="d-date">${esc(t('m_effective', { date: fmtDay(g.effective) }))}</span>` : ''}${
+        scope(g) ? `<span class="d-area">${esc(scope(g))}</span>` : ''}</li>`).join('')}</ul>` : ''}`;
+  }
+  const cdc = `<div class="c-block">
+      <h3>${esc(t('m_cdc_title'))}</h3>
+      ${cdcBody}
     </div>`;
   let mofa;
-  if (!state.data.warnings) mofa = `<p class="c-text">${esc(t('m_loading'))}</p>`;
+  if (!state.data.warnings) mofa = `<p class="c-text">${esc(t(warningsFailedAt ? 'm_load_failed' : 'm_loading'))}</p>`;
   else {
     const w = warningOf(iso);
     const wl = warnLevel(iso);
+    const mac = w?.source === 'mac';
     const url = w ? safeUrl(w.url, MOFA_HOSTS) : '';
     const summary = w ? (isEn() ? w.summary_en || w.summary_zh : w.summary_zh) : '';
-    mofa = `<div class="c-level">${wbadge(wl)}<span>${esc(wLevelFull(wl, w?.source === 'mac'))}</span></div>${
+    // regional warnings above the national level (TH 2 → 3, PH 1 → 3 民答那峨; PS: areas only, 加薩走廊 4) (#40)
+    const above = warnAreasAbove(iso);
+    const national = w?.level != null;
+    const areaRow = (a) => {
+      const href = safeUrl(a.url, MOFA_HOSTS);
+      const name = esc(areaName(a));
+      return `<li>${wbadge(a.level, wLevelShort(a.level), 'badge-sm')}<span class="d-name"${isEn() && !a.area_en ? ' lang="zh-Hant"' : ''}>${
+        href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${name} ↗</a>` : name}</span></li>`;
+    };
+    const head = !national && above.length
+      ? `<p class="c-text">${esc(t('m_wl_areas_only'))}</p>`
+      : `<div class="c-level">${wbadge(wl)}<span>${esc(wLevelFull(wl, mac))}</span>${
+        above.length ? `<span class="c-scope" data-testid="wl-higher">${esc(t('m_wl_higher'))} ${wbadge(above[0].level, wLevelShort(above[0].level), 'badge-sm')}</span>` : ''}</div>`;
+    mofa = `${head}${above.length ? `<ul class="c-list c-wareas" data-testid="wl-areas">${above.map(areaRow).join('')}</ul>` : ''}${
       summary && app.role === 'public' ? `<p class="c-text">${esc(truncate(summary, 260))}</p>` : ''}${
-      url ? `<p class="m-note"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(w?.source === 'mac' ? t('m_mac_link') : t('m_mofa_link'))} ↗</a>${w?.date ? ` · ${esc(fmtDay(w.date))}` : ''}</p>` : ''}`;
+      url ? `<p class="m-note"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(mac ? t('m_mac_link') : t('m_mofa_link'))} ↗</a>${w?.date ? ` · ${esc(fmtDay(w.date))}` : ''}</p>` : ''}`;
   }
   const mofaBlock = `<div class="c-block"><h3>${esc(t('m_mofa_title'))}</h3>${mofa}</div>`;
   let flights = '';
@@ -202,15 +274,17 @@ function renderCard() {
     if (!arrivals) body = `<p class="c-text">${esc(t('arr_loading'))}</p>`;
     else {
       const list = (arrivals.flights || []).filter((f) => f.country === iso && Number.isFinite(bestTime(f)));
-      const { up, past } = windowed(list, now, 0, false);
-      const rows = [...up, ...past].slice(0, 10);
-      body = rows.length ? `<ol class="f-list">${rows.map((f) => flightRow(f, now)).join('')}</ol>` : `<p class="c-text">${esc(t('m_no_flights_from'))}</p>`;
+      const { up, past, cancelled } = windowed(list, now, 0, false);
+      const rows = [...up, ...past, ...cancelled].slice(0, 10);
+      const stale = arrivalsStale(arrivals, now).stale;
+      body = `${flightStamp(now)}${rows.length ? `<ol class="f-list">${rows.map((f) => flightRow(f, now)).join('')}</ol>`
+        : `<p class="c-text">${esc(arrivals.failed ? t('arr_error') : stale ? t('m_flights_stale_none') : t('m_no_flights_from'))}</p>`}`;
     }
     flights = `<div class="c-block"><h3>${esc(t('m_flights_from'))}<small class="f-stamp">${esc(t('arr_window_next_all'))} · ${esc(t('arr_window_past_all'))}</small></h3>${body}</div>`;
   }
   const items = (recent?.items || []).filter((it) => Array.isArray(it.countries) && it.countries.includes(iso)).slice(0, 5);
   const news = `<div class="c-block"><h3>${esc(t('m_news_country'))}</h3>${!recent ? `<p class="c-text">${esc(t('m_loading'))}</p>`
-    : items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="c-text">${esc(t('m_news_none'))}</p>`}</div>`;
+    : items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="c-text">${esc(recent.failed ? t('m_load_failed') : t('m_news_none'))}</p>`}</div>`;
   const actions = `<div class="c-actions">
       <a class="m-btn" href="./#/country/${esc(iso)}">${esc(t('m_on_map'))}</a>
       <a class="m-btn" href="trip.html#${esc(iso)}">${esc(t('m_trip_full'))}</a>
@@ -231,11 +305,12 @@ function renderFlights() {
   const now = Date.now();
   const airports = Object.keys(arrivals.airports || {});
   if (airports.length && !airports.includes(app.fcfg.airport)) app.fcfg.airport = airports.includes('TPE') ? 'TPE' : airports[0];
-  const { up, past } = windowed(airportFlights(), now);
+  const { up, past, cancelled } = windowed(airportFlights(), now);
   const risky = windowed(airportFlights(), now, app.fcfg.win, false);
+  const known = levelsKnown();
   const nRisk = [...risky.up, ...risky.past].filter((f) => levelOf(f.country) >= 2).length;
-  const gen = Date.parse(arrivals.tdx_updated || arrivals.generated_at || '');
-  const ago = Number.isFinite(gen) ? Math.max(0, Math.round((now - gen) / 60000)) : null;
+  const fresh = arrivalsStale(arrivals, now); // the board's rule: older than 2× the refresh interval + 5 min
+  const ago = fresh.ageMin;
   const opts = (airports.length ? airports : [app.fcfg.airport]).map((code) => {
     const a = arrivals.airports?.[code];
     const name = a ? (isEn() ? a.name_en : a.name_zh) : code;
@@ -244,20 +319,24 @@ function renderFlights() {
   const cps = chosenCps();
   const cpBtns = checkpointsOf(app.fcfg.airport).map((c) => `<button type="button" data-fcp="${esc(c.id)}" aria-pressed="${cps.includes(c.id)}" aria-label="${esc(t('arr_cp_aria', { id: c.id, term: c.terminal }))}">${esc(t('arr_cp_label', { id: c.id, term: c.terminal }))}</button>`).join('');
   const cpRow = cpBtns ? `<div class="seg f-cps" role="group" aria-label="${esc(t('m_cp_label'))}" data-testid="m-checkpoints"><button type="button" data-fcp="" aria-pressed="${!cps.length}">${esc(t('arr_cp_all'))}</button>${cpBtns}</div>` : '';
-  const list = (rows) => (rows.length ? `<ol class="f-list">${rows.map((f) => flightRow(f, now)).join('')}</ol>` : `<p class="m-empty">${esc(app.fcfg.risk ? t('arr_empty_risk') : t('arr_empty'))}</p>`);
+  const list = (rows) => (rows.length ? `<ol class="f-list">${rows.map((f) => flightRow(f, now)).join('')}</ol>`
+    : `<p class="m-empty">${esc(fresh.stale ? t('m_flights_stale_none') : app.fcfg.risk && known ? t('arr_empty_risk') : t('arr_empty'))}</p>`);
   const winText = (dir) => (app.fcfg.win ? t(`arr_window_${dir}`, { n: app.fcfg.win }) : t(`arr_window_${dir}_all`));
   node.innerHTML = `
     <div class="f-tools">
       <label><span class="sr-only">${esc(t('arr_airport'))}</span><select data-fairport>${opts}</select></label>
       <div class="seg" role="group" aria-label="${esc(t('arr_win_label'))}">${WINDOWS.map((w) => `<button type="button" data-fwin="${w}" aria-pressed="${app.fcfg.win === w}">${
         esc(w ? t('arr_win_btn', { n: w }) : t('arr_win_all'))}</button>`).join('')}</div>
-      <button type="button" class="f-risk" data-frisk aria-pressed="${app.fcfg.risk === true}">${esc(app.fcfg.risk ? t('arr_risk_on', { n: nRisk }) : t('arr_risk', { n: nRisk }))}</button>
+      ${known ? `<button type="button" class="f-risk" data-frisk aria-pressed="${app.fcfg.risk === true}">${esc(app.fcfg.risk ? t('arr_risk_on', { n: nRisk }) : t('arr_risk', { n: nRisk }))}</button>` : ''}
       ${cpRow}
     </div>
     ${cps.length ? `<p class="f-cpnote">${esc(t('m_cp_note'))}</p>` : ''}
-    <p class="f-stamp${ago != null && ago > 25 ? ' is-stale' : ''}">${ago == null ? '' : esc(t('m_updated', { n: ago }))} · <a href="arrivals.html?arr=${esc(app.fcfg.airport)}${cps.length ? `-${esc(cps.join(''))}` : ''}&amp;win=${app.fcfg.win || 'all'}">${esc(t('m_full_board'))} ↗</a></p>
+    ${known ? '' : levelsFailed()}
+    <p class="f-stamp${fresh.stale ? ' is-stale' : ''}"${fresh.stale ? ' role="status" data-testid="m-flights-stale"' : ''}>${ago == null ? '' : esc(fresh.stale
+    ? t('arr_stale_bar', { time: dayHm(fresh.gen, now), ago: t('arr_ago', { n: ago }) }) : t('m_updated', { n: ago }))} · <a href="arrivals.html?arr=${esc(app.fcfg.airport)}${cps.length ? `-${esc(cps.join(''))}` : ''}&amp;win=${app.fcfg.win || 'all'}">${esc(t('m_full_board'))} ↗</a></p>
     <h3 class="f-head">${esc(t('arr_upcoming'))} · ${esc(winText('next'))} · ${up.length}</h3>${list(up)}
-    <h3 class="f-head">${esc(t('arr_arrived'))} · ${esc(winText('past'))} · ${past.length}</h3>${list(past)}`;
+    <h3 class="f-head">${esc(t('arr_arrived'))} · ${esc(winText('past'))} · ${past.length}</h3>${list(past)}${
+    cancelled.length ? `<h3 class="f-head f-head-cx">${esc(t('arr_cancelled'))} · ${cancelled.length}</h3><ol class="f-list">${cancelled.map((f) => flightRow(f, now)).join('')}</ol>` : ''}`;
 }
 
 function renderNews() {
@@ -450,6 +529,7 @@ async function main() {
   $('#m-main').addEventListener('click', (e) => {
     const back = e.target.closest('[data-back]');
     if (back) { if (steps > 0) { steps--; history.back(); } else go('#/'); return; }
+    if (e.target.closest('[data-retry-alerts]')) { retryAlerts(); return; }
     const more = e.target.closest('[data-go]');
     if (more) { go(`#/${more.dataset.go}`); return; }
     const w = e.target.closest('[data-fwin]');
@@ -515,13 +595,14 @@ async function main() {
     applyTheme(next);
   });
 
-  // officers: arrivals refresh every minute while the page is visible
+  // officers: arrivals refresh every minute while the page is visible; levels that failed to load are retried (#41)
   setInterval(() => {
+    if (!document.hidden) retryAlerts();
     if (document.hidden || app.role !== 'officer') return;
     if (app.view === 'flights' || app.view === 'home' || app.view === 'card') needArrivals(true);
   }, 60_000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && app.role === 'officer' && arrivals) needArrivals(true); });
-  autoReload({ idleMs: 5 * 60_000 });
+  autoReload({ data: true, idleMs: 5 * 60_000 }); // new site code or new advisory data (meta.json, twice a day)
   window.__safetravel = { app, state };
   document.body.dataset.ready = '1';
 }

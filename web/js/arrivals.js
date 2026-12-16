@@ -2,7 +2,9 @@
 // the whole published window on request) at the
 // chosen Taiwan airport / checkpoint, with the origin country's advisory level, plus a map layer of their routes.
 // Data: data/arrivals.json (docs/ARRIVALS.md), published every 10 min (30 min at night) outside git.
-import { state, emit, levelOf, groupAlerts } from './state.js';
+import {
+  state, emit, levelOf, groupAlerts, levelsKnown, CDC_LEVELS_URL,
+} from './state.js';
 import {
   t, isEn, countryName, diseaseName, badge, levelShort,
 } from './i18n.js';
@@ -33,7 +35,7 @@ const HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-
 const hm = (ms) => (Number.isFinite(ms) ? HM.format(ms) : '—');
 const MD = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit' });
 /** "07:03", or "11-09 07:03" when that moment is not today (Taipei). */
-const dayHm = (ms, now) => (!Number.isFinite(ms) ? '—' : MD.format(ms) === MD.format(now) ? hm(ms) : `${MD.format(ms)} ${hm(ms)}`);
+export const dayHm = (ms, now) => (!Number.isFinite(ms) ? '—' : MD.format(ms) === MD.format(now) ? hm(ms) : `${MD.format(ms)} ${hm(ms)}`);
 const ts = (s) => (s ? Date.parse(s) : NaN);
 
 function readJSON(key) {
@@ -67,6 +69,22 @@ export function inCheckpoints(f, cps, checkpoints) {
   return !terms.length || !f.terminal || terms.includes(String(f.terminal));
 }
 export const bestTime = (f) => ts(f.status === 'cancelled' ? f.scheduled : (f.actual || f.estimated || f.scheduled));
+/** A cancelled flight never arrives: it is kept out of "arriving", the level 2+ counts and any countdown. */
+export const isCancelled = (f) => f?.status === 'cancelled';
+
+/**
+ * Is arrivals.json out of date? Older than twice its own refresh interval (refresh_minutes.day, or .night before
+ * 05:00 Taipei; 10 min when missing) plus 5 minutes. One rule for the board and m.html.
+ * @returns {{ stale: boolean, ageMin: number|null, gen: number }} gen = the data time (ms), NaN when unknown
+ */
+export function arrivalsStale(data, now = Date.now()) {
+  const gen = ts(data?.tdx_updated || data?.generated_at);
+  if (!Number.isFinite(gen)) return { stale: false, ageMin: null, gen };
+  const ageMin = Math.max(0, Math.round((now - gen) / 60000));
+  const hour = Number(hm(now).slice(0, 2));
+  const every = Number((hour < 5 ? data.refresh_minutes?.night : data.refresh_minutes?.day)) || 10;
+  return { stale: ageMin > every * 2 + 5, ageMin, gen };
+}
 
 /**
  * The board. `standalone` (arrivals.html): always open, fills its page, no map layer / dock / drag / close.
@@ -111,6 +129,30 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
   staleBar.setAttribute('role', 'status');
   staleBar.hidden = true;
   head.after(staleBar);
+  // origin levels unknown (alerts.json failed): say so instead of a board where no flight looks risky
+  const levelsBar = document.createElement('p');
+  levelsBar.className = 'arr-stale-bar arr-levels-bar';
+  levelsBar.dataset.testid = 'arrivals-levels-failed';
+  levelsBar.setAttribute('role', 'status');
+  levelsBar.hidden = true;
+  levelsBar.dataset.key = '';
+  staleBar.after(levelsBar);
+  function renderLevelsBar() {
+    const known = levelsKnown();
+    root.classList.toggle('levels-unknown', !known);
+    const key = known ? '' : (isEn() ? 'en' : 'zh');
+    if (levelsBar.dataset.key === key) return; // rebuilt only when it appears, goes or changes language
+    levelsBar.dataset.key = key;
+    levelsBar.hidden = known;
+    levelsBar.textContent = '';
+    if (known) return;
+    const a = document.createElement('a');
+    a.href = CDC_LEVELS_URL;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = `${t('m_cdc_official')} ↗`;
+    levelsBar.append(`${t('arr_levels_failed')} `, a);
+  }
   function renderL2(n) {
     l2Btn.hidden = n == null;
     root.classList.toggle('has-l2', n != null);
@@ -296,20 +338,24 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
   function visible(now = Date.now()) {
     const up = [];
     const past = [];
+    const cancelled = [];
     const searching = !!query.trim();
+    const risk = cfg.risk && levelsKnown(); // unknown levels: the filter is paused, not "nothing is risky"
     for (const f of data?.flights || []) {
       // a search looks at every checkpoint and the whole published window (2 h back … 4 h ahead), not just ±60 min
       if (f.airport !== cfg.airport || (searching ? !matchesQuery(f) : !matchesCp(f))) continue;
       const tm = bestTime(f);
       if (!Number.isFinite(tm) || (!searching && cfg.win && Math.abs(tm - now) > cfg.win * 60000)) continue;
-      if (!searching && cfg.risk && levelOf(f.country) < 2) continue;
+      if (!searching && risk && levelOf(f.country) < 2) continue;
       const row = { f, tm };
-      if (f.status === 'arrived' || tm < now) past.push(row);
+      if (isCancelled(f)) cancelled.push(row);
+      else if (f.status === 'arrived' || tm < now) past.push(row);
       else up.push(row);
     }
     up.sort((a, b) => a.tm - b.tm);
     past.sort((a, b) => b.tm - a.tm);
-    return { up, past };
+    cancelled.sort((a, b) => a.tm - b.tm);
+    return { up, past, cancelled };
   }
 
   // ---------------------------------------------------------------- render
@@ -354,12 +400,8 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
     if (!data) staleBar.hidden = true;
     if (status === 'loading' && !data) { statusNode.textContent = t('arr_loading'); statusNode.className = 'arr-status'; return; }
     if (!data) { statusNode.textContent = ''; return; }
-    const gen = ts(data.tdx_updated || data.generated_at);
-    const mins = Math.max(0, Math.round((now - gen) / 60000));
-    const hour = Number(hm(now).slice(0, 2));
-    const every = (hour < 5 ? data.refresh_minutes?.night : data.refresh_minutes?.day) || 10;
-    const ago = t('arr_ago', { n: mins });
-    const stale = mins > every * 2 + 5;
+    const { stale, ageMin: mins, gen } = arrivalsStale(data, now);
+    const ago = t('arr_ago', { n: mins ?? NaN });
     statusNode.className = `arr-status${stale ? ' is-stale' : ''}`;
     root.classList.toggle('is-stale', stale);
     statusNode.textContent = stale ? t('arr_stale', { ago }) : t('arr_updated', { time: hm(gen), ago });
@@ -394,7 +436,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
     const lvl = iso ? levelOf(iso) : 0;
     const st = STATUSES.has(f.status) ? f.status : 'other';
     const mins = Math.round((tm - now) / 60000);
-    const rel = mins >= 0 && st !== 'arrived' ? t('arr_in', { n: mins }) : t('arr_ago', { n: -mins });
+    const rel = st === 'cancelled' ? t('arr_status_cancelled') : mins >= 0 && st !== 'arrived' ? t('arr_in', { n: mins }) : t('arr_ago', { n: -mins });
     const sched = ts(f.scheduled);
     const shifted = Number.isFinite(sched) && Math.abs(sched - tm) >= 60000 && st !== 'cancelled';
     const city = (isEn() ? f.from_en : f.from_zh) || f.from_en || f.from || '';
@@ -431,6 +473,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
     const now = Date.now();
     renderControls();
     renderStatus(now);
+    renderLevelsBar();
     if (!data) {
       const msg = status === 'none' ? t('arr_none') : status === 'error' ? t('arr_error') : t('arr_loading');
       body.innerHTML = `<p class="arr-empty">${esc(msg)}</p>`;
@@ -438,24 +481,29 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
       layer.update([]);
       return;
     }
-    const { up, past } = visible(now);
+    const { up, past, cancelled } = visible(now);
     const risky = [...up, ...past].filter(({ f }) => levelOf(f.country) >= 2).length;
     const winText = (dir) => (query.trim() ? t(`arr_window_${dir}_search`) : cfg.win ? t(`arr_window_${dir}`, { n: cfg.win }) : t(`arr_window_${dir}_all`));
     const section = (key, win, rows) => `<section class="arr-sec arr-sec-${key}">
         <h3><span>${esc(t(`arr_${key}`))}</span><small class="mono">${esc(winText(win))}</small><b class="mono">${rows.length}</b></h3>
         ${rows.length ? `<ol class="arr-list">${rows.map((r) => rowHtml(r, now)).join('')}</ol>` : ''}
       </section>`;
-    const empty = !up.length && !past.length;
+    const empty = !up.length && !past.length && !cancelled.length;
     const q = query.trim();
     root.classList.toggle('is-empty', empty); // a docked board with nothing to list shrinks to its content
     // nothing in this time window: one tap widens it to everything published (2 h back … 4 h ahead)
     const widen = empty && !q && cfg.win ? `<button type="button" class="btn arr-widen" data-widen data-testid="arrivals-widen">${esc(t('arr_widen'))}</button>` : '';
-    body.innerHTML = `${q ? `<p class="arr-found mono">${esc(t('arr_find_count', { q, n: up.length + past.length }))}</p>` : ''}<p class="arr-summary"><span>${esc(t('arr_count', { up: up.length, past: past.length }))}</span></p>${
-      empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : cfg.risk ? t('arr_empty_risk') : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
-      empty ? '' : section('upcoming', 'next', up) + section('arrived', 'past', past)}`;
+    // cancelled flights: their own list at the end (findable, never "arriving" or "arrived")
+    const cancelledSec = cancelled.length ? `<section class="arr-sec arr-sec-cancelled">
+        <h3><span>${esc(t('arr_cancelled'))}</span><b class="mono">${cancelled.length}</b></h3>
+        <ol class="arr-list">${cancelled.map((r) => rowHtml(r, now)).join('')}</ol>
+      </section>` : '';
+    body.innerHTML = `${q ? `<p class="arr-found mono">${esc(t('arr_find_count', { q, n: up.length + past.length + cancelled.length }))}</p>` : ''}<p class="arr-summary"><span>${esc(t('arr_count', { up: up.length, past: past.length }))}</span></p>${
+      empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : cfg.risk && levelsKnown() ? t('arr_empty_risk') : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
+      empty ? '' : section('upcoming', 'next', up) + section('arrived', 'past', past) + cancelledSec}`;
     fitChips();
-    renderL2(risky);
-    layer.update([...up, ...past]);
+    renderL2(levelsKnown() ? risky : null);
+    layer.update([...up, ...past, ...cancelled]);
   }
 
   // ---------------------------------------------------------------- map layer

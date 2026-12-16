@@ -537,4 +537,18 @@ export default {
   menu_dark: '深色',
   menu_light: '淺色',
   menu_tip: '地圖：單指點選國家看詳情，雙指移動、縮放；圖例上的等級可點選篩選。',
+  // #40 #41 #42 #50: quick check (m.html) and arrivals board — unknown levels, regional warnings, stale flights, cancellations
+  m_levels_failed: '疫情分級資料無法載入，目前無法判定各地的旅遊疫情建議等級（不代表沒有建議），請以疾管署網站為準。',
+  m_cdc_official: '疾管署國際旅遊疫情建議等級',
+  m_retry: '重試',
+  m_sec_levels: '第三級、第二級地區',
+  m_risky_unknown: '疫情分級資料無法載入，無法判定哪些班機來自第二級以上地區；請看全部航班。',
+  m_cdc_partial: '最高等級（部分地區）',
+  m_cdc_base: ({ l }) => `全境：${l}`,
+  m_wl_higher: '部分地區較高',
+  m_wl_areas_only: '未發布全國警示，僅部分地區：',
+  m_flights_stale_none: '航班資料已逾期，無法確認接下來的班機，請以機場公告為準。',
+  arr_levels_failed: '疫情分級資料無法載入，「第二級以上」篩選暫停，班機不顯示等級。分級請查疾管署網站：',
+  m_level_unknown: '等級不明',
+  arr_cancelled: '已取消',
 };

@@ -105,6 +105,12 @@ button { font: inherit; color: inherit; }
 .m-card + .m-card { margin-top: 10px; }
 .m-note { margin: 6px 0 0; font-size: .85em; color: var(--fg-mute); }
 .m-empty { padding: 14px; color: var(--fg-mute); text-align: center; }
+/* data that could not be loaded (#41): stands out from "none", with the official link and a retry */
+.m-fail { color: var(--fg); border: 1px solid var(--lvl2); border-radius: 12px; background: color-mix(in srgb, var(--lvl2) 10%, var(--card)); }
+.m-fail p { margin: 0; }
+.c-text.m-fail { padding: 10px 12px; }
+.m-fail-act { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 8px !important; }
+.c-text .m-fail-act { justify-content: flex-start; }
 .m-link-btn { border: 0; background: none; padding: 0; color: var(--link); font-weight: 600; cursor: pointer; text-decoration: underline; }
 
 /* badges */
@@ -146,6 +152,9 @@ button { font: inherit; color: inherit; }
 .c-list li:first-child { border-top: 0; }
 .c-list .d-name { font-weight: 700; }
 .c-list .d-date { margin-left: auto; font-size: .8em; color: var(--fg-mute); }
+.c-list .d-area { flex-basis: 100%; font-size: .85em; color: var(--fg-dim); } /* 全境 / the areas a row applies to (#40) */
+.c-scope { display: inline-flex; align-items: center; gap: 6px; font-size: .85em; font-weight: 700; color: var(--fg-dim); }
+.c-wareas li { border-top-style: solid; }
 .c-text { margin: 6px 0 0; color: var(--fg-dim); font-size: .92em; }
 .c-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .c-actions a { flex: 1 1 auto; text-align: center; }
@@ -184,6 +193,7 @@ button { font: inherit; color: inherit; }
 .f-stamp.is-stale { color: #a85400; font-weight: 700; } /* 4.9:1 on the light page; the fill orange was 2.9:1 */
 :root[data-theme="dark"] .f-stamp.is-stale { color: var(--lvl2); }
 .f-head { margin: 14px 0 6px; font-size: .9em; color: var(--fg-dim); }
+.f-stamp + .f-list { margin-top: 6px; }
 
 /* news */
 .n-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }

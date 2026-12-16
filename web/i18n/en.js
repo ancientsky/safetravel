@@ -540,4 +540,18 @@ export default {
   menu_dark: 'Dark',
   menu_light: 'Light',
   menu_tip: 'Map: tap a country for details, two fingers to pan and zoom; tap a level in the legend to filter.',
+  // #40 #41 #42 #50: quick check (m.html) and arrivals board — unknown levels, regional warnings, stale flights, cancellations
+  m_levels_failed: 'Advisory levels could not be loaded, so destination levels cannot be determined right now (this does not mean there is no notice). Check the Taiwan CDC website.',
+  m_cdc_official: 'Taiwan CDC travel health notice levels',
+  m_retry: 'Retry',
+  m_sec_levels: 'Level 3 and Level 2 destinations',
+  m_risky_unknown: 'Advisory levels could not be loaded, so flights from Level 2+ areas cannot be identified; see all flights.',
+  m_cdc_partial: 'Highest level (some areas)',
+  m_cdc_base: ({ l }) => `Nationwide: ${l}`,
+  m_wl_higher: 'Higher in some areas',
+  m_wl_areas_only: 'No nationwide warning; some areas only:',
+  m_flights_stale_none: 'The flight data is out of date, so upcoming flights cannot be confirmed. Check the airport\'s own displays.',
+  arr_levels_failed: 'Advisory levels could not be loaded: the Level 2+ filter is paused and flights show no level. Check levels on the Taiwan CDC website:',
+  m_level_unknown: 'Level unknown',
+  arr_cancelled: 'Cancelled',
 };
