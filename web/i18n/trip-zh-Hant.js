@@ -414,4 +414,7 @@ export default {
   more_all: '顯示全部（{n}）',
   more_less: '收合',
   to_top: '回到頁面頂端',
+  // destination card: one CDC report about several countries (#58)
+  card_epi_multi: '多國報導',
+  card_epi_multi_tip: '此公告涵蓋多個國家，摘要不一定是這個國家，請看疾管署原文',
 };

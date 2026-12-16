@@ -199,10 +199,14 @@ function epiSection(d, token) {
       const en = isEn();
       const head = clean(en ? it.headline_en || it.headline_zh : it.headline_zh || it.headline_en);
       const sum = clean(en ? it.summary_en || it.summary_zh : it.summary_zh || it.summary_en);
+      // one CDC report about several countries has one short summary, which may be about another of them
+      const many = new Set(it.countries.filter((c) => /^[A-Z]{2}$/.test(c))).size > 1;
+      const tip = t('card_epi_multi_tip');
       return h('li', { class: 'epi-item' },
         h('time', { datetime: fmtDay(it.date), text: fmtDay(it.date) }),
         h('div', {},
-          h('p', { class: 'epi-title', text: head }),
+          h('p', { class: 'epi-title' }, head, many ? [' ', h('span', { class: 'epi-multi', title: tip, 'data-testid': 'epi-multi' },
+            t('card_epi_multi'), h('span', { class: 'sr-only', text: `${en ? ': ' : '：'}${tip}` }))] : null),
           sum ? h('p', { class: 'epi-sum', text: sum }) : null,
           safeHref(it.url) ? extLink(it.url, t('card_epi_link')) : null));
     })));

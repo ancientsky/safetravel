@@ -549,6 +549,8 @@ h2 { font-size: clamp(22px, 3vw, 28px); font-weight: 800; }
 .epi-item time { color: var(--fg-mute); padding-top: 2px; }
 .epi-title { font-weight: 700; }
 .epi-sum { color: var(--fg-dim); font-size: calc(15px * var(--ts)); }
+.epi-multi { display: inline-block; margin-left: 4px; padding: 0 6px; border: 1px dashed var(--border-strong); border-radius: 4px;
+  color: var(--fg-dim); font-size: calc(13px * var(--ts)); font-weight: 600; vertical-align: 1px; cursor: help; }
 .epi-item .ext { font-size: calc(14px * var(--ts)); }
 .card-disc {
   padding: 12px 18px 14px; display: grid; gap: 4px; font-size: calc(13.5px * var(--ts)); color: var(--fg-mute);

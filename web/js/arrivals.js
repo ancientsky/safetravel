@@ -9,7 +9,7 @@ import {
 import {
   esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, AUTO_SCROLL_PX_S,
 } from './util.js';
-import { loadPlaces, airportMatches } from './places.js';
+import { loadPlaces, airportMatches, placesComplete } from './places.js';
 import { boardOrder } from './disease-routes.js';
 
 const d3 = window.d3;
@@ -580,7 +580,8 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
   const warmPlaces = () => {
     if (placesAsked) return;
     placesAsked = true;
-    loadPlaces().then(() => { if (query.trim()) render(); }).catch(() => {});
+    // a file that failed is asked for again on later use (places.js limits how often)
+    loadPlaces().then(() => { placesAsked = placesComplete(); if (query.trim()) render(); }).catch(() => { placesAsked = false; });
   };
   qInput?.addEventListener('focus', warmPlaces);
   qInput?.addEventListener('input', () => {
