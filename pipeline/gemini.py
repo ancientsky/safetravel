@@ -307,7 +307,7 @@ def _overview_inputs(conn, start: date) -> dict[str, dict]:
             items.append({"date": X._day(r["effective"]), "disease": r["disease"],
                           "summary": (t and t["summary_zh"]) or X.first_sentence(r["description"], r["headline"], 80)})
         out[iso] = {"iso": iso, "name_zh": geo.get(iso, {}).get("zh", iso), "name_en": geo.get(iso, {}).get("en", iso),
-                    "notice_count": len(rs), "notices": items, "_hash": X.overview_hash(r["id"] for r in rs),
+                    "notice_count": len(rs), "notices": items, "_hash": X.overview_hash(rs),
                     "_latest": X._ts(rs[0]["effective"])}
     return out
 

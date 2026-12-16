@@ -133,3 +133,19 @@ export function syncUrlLang(lang) {
     history.replaceState(history.state, '', u);
   } catch { /* ignore */ }
 }
+
+/**
+ * Taiwan CDC download state from meta.json (sources.alerts / sources.epidemics): `at` = the oldest last *successful*
+ * download (null when unknown), `failed` = the latest attempt failed or that download is over 26 h old.
+ * null for a meta.json written before these fields existed.
+ */
+export function cdcSourceState(meta, now = Date.now()) {
+  const srcs = ['alerts', 'epidemics'].map((k) => meta?.sources?.[k]).filter((s) => s && typeof s.ok === 'boolean');
+  if (!srcs.length) return null;
+  const times = srcs.map((s) => (s.fetched_at ? new Date(s.fetched_at).getTime() : NaN));
+  const known = times.filter(Number.isFinite);
+  const oldest = known.length === times.length ? Math.min(...known) : NaN;
+  const at = Number.isFinite(oldest) ? new Date(oldest).toISOString() : null;
+  const failed = srcs.some((s) => s.ok === false) || (at != null && (now - oldest) / 3.6e6 >= 26);
+  return { at, failed };
+}

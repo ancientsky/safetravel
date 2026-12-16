@@ -559,4 +559,8 @@ export default {
   arr_levels_failed: 'Advisory levels could not be loaded: the Level 2+ filter is paused and flights show no level. Check levels on the Taiwan CDC website:',
   m_level_unknown: 'Level unknown',
   arr_cancelled: 'Cancelled',
+  // #56: Taiwan CDC download failed or too old (meta.json sources.alerts / epidemics)
+  fresh_cdc_failed: 'Taiwan CDC data could not be refreshed; showing data from {time}',
+  fresh_cdc_failed_short: 'CDC refresh failed · {time}',
+  fresh_cdc_never: 'an unknown time',
 };

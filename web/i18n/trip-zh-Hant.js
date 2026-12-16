@@ -417,4 +417,8 @@ export default {
   // destination card: one CDC report about several countries (#58)
   card_epi_multi: '多國報導',
   card_epi_multi_tip: '此公告涵蓋多個國家，摘要不一定是這個國家，請看疾管署原文',
+  // #56, #46: Taiwan CDC download state; CSV columns
+  stamp_cdc_failed: ({ time }) => `疾管署資料更新失敗，顯示 ${time} 的資料`,
+  csv_cdc_national: '疾管署全國等級',
+  csv_cdc_time: '疾管署資料時間',
 };

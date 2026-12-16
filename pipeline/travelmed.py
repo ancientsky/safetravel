@@ -620,6 +620,14 @@ def english_problems(zh: str, en: str) -> tuple[str | None, list[str]]:
         return "Chinese characters in the English", []
     if re.search(r"<\s*/?\s*[a-zA-Z]", en) or "\n" in en:
         return "HTML or a line break in the English", []
+    return None, fact_notes(zh, en)
+
+
+def fact_notes(zh: str, en: str) -> list[str]:
+    """Months (3月 → March) and digit runs of the Chinese that do not reappear in the English: notes for a person or
+    the translation routine to check (a number written as a word in the English is fine). Also used for the
+    epidemic digest and travel-warning translations (import_translations.py --check)."""
+    zh, en = str(zh or ""), str(en or "")
     notes = []
     months = {int(m) for m in re.findall(r"(?<![個\d])(\d{1,2})(?=(?:、\d{1,2})*月)", zh)} | \
              {int(m) for m in re.findall(r"(\d{1,2})、(?=\d{1,2}月)", zh)}
@@ -631,7 +639,7 @@ def english_problems(zh: str, en: str) -> tuple[str | None, list[str]]:
     for n in dict.fromkeys(re.findall(r"\d+", rest)):
         if n not in nums:
             notes.append(f"number {n} not in the English")
-    return None, notes
+    return notes
 
 
 def import_english(items: list[dict], path: Path | None = None, details_dir: Path | None = None,

@@ -417,4 +417,8 @@ export default {
   // destination card: one CDC report about several countries (#58)
   card_epi_multi: 'Multi-country report',
   card_epi_multi_tip: 'This report covers several countries; the summary may be about another country. See the Taiwan CDC source.',
+  // #56, #46: Taiwan CDC download state; CSV columns (headers stay Chinese, like the others)
+  stamp_cdc_failed: ({ time }) => `Taiwan CDC data could not be refreshed; showing data from ${time}`,
+  csv_cdc_national: '疾管署全國等級',
+  csv_cdc_time: '疾管署資料時間',
 };

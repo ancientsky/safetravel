@@ -556,4 +556,8 @@ export default {
   arr_levels_failed: '疫情分級資料無法載入，「第二級以上」篩選暫停，班機不顯示等級。分級請查疾管署網站：',
   m_level_unknown: '等級不明',
   arr_cancelled: '已取消',
+  // #56: Taiwan CDC download failed or too old (meta.json sources.alerts / epidemics)
+  fresh_cdc_failed: '疾管署資料更新失敗，顯示 {time} 的資料',
+  fresh_cdc_failed_short: '疾管署更新失敗 · {time}',
+  fresh_cdc_never: '時間不明',
 };

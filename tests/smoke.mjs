@@ -10,7 +10,7 @@
 // Exit code: 0 when every check passes, 1 otherwise (a summary is printed).
 
 import { chromium } from 'playwright';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 const BASE_URL = new URL(process.argv[2] || 'http://localhost:8080/').href;
@@ -2137,6 +2137,36 @@ async function run(browser) {
     assert(min.cls && min.st === 'min' && min.body === 'none', `collapse ${JSON.stringify(min)}`);
     await page.locator('#legend [data-legend-min]').click();
     return `${r0.rows} level rows, inbound-only default, collapse remembered`;
+  });
+
+  await check('Taiwan CDC download failed: the freshness pill warns with the time of the kept data (#56)', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
+    const old = '2026-01-02T03:04:00+08:00';
+    const now = new Date().toISOString();
+    const src = (ok, at) => ({ ...real.sources.alerts, fetched_at: at, ok, ...(ok ? {} : { reason: 'HTTP 503' }) });
+    // a fresh re-export (generated_at now) of a snapshot whose CDC download failed must not look fresh
+    const failed = { ...real, generated_at: now, sources: { ...real.sources, alerts: src(false, old), epidemics: src(false, old) } };
+    const fine = { ...real, generated_at: now, sources: { ...real.sources, alerts: src(true, now), epidemics: src(true, now) } };
+    const out = {};
+    for (const lang of ['zh', 'en', 'ok']) {
+      const meta = lang === 'ok' ? fine : failed;
+      const pf = await context.newPage();
+      const errs = [];
+      pf.on('pageerror', (e) => errs.push(e.message));
+      await pf.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+      await pf.goto(new URL(`?lang=${lang === 'en' ? 'en' : 'zh'}`, BASE_URL).href, { waitUntil: 'load' });
+      await pf.waitForFunction(() => document.querySelector('#freshness')?.dataset.cdc, null, { timeout: 15000 });
+      out[lang] = await pf.$eval('#freshness', (n) => ({ cls: n.className, text: n.textContent.trim(), title: n.title, cdc: n.dataset.cdc }));
+      await pf.close();
+      assert(!errs.length, `page error: ${errs[0]}`);
+    }
+    const { zh, en } = out;
+    assert(zh.cdc === 'failed' && /fresh-stale/.test(zh.cls), `zh state ${JSON.stringify(zh)}`);
+    assert(zh.text.includes('疾管署更新失敗') && /1月2日/.test(zh.text), `zh text "${zh.text}"`);
+    assert(zh.title.startsWith('疾管署資料更新失敗，顯示') && zh.title.endsWith('的資料'), `zh title "${zh.title}"`);
+    assert(en.title.startsWith('Taiwan CDC data could not be refreshed; showing data from') && /2 Jan/.test(en.title), `en title "${en.title}"`);
+    assert(out.ok.cdc === 'ok' && /fresh-live/.test(out.ok.cls), `fresh download ${JSON.stringify(out.ok)}`);
+    return `${zh.text} | ${en.text}`;
   });
 
   record('no console errors (incl. weather overlay)', consoleErrors.length === 0,

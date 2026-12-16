@@ -57,10 +57,16 @@ def check_meta(v: V, m):
     s = m["sources"]
     if v.keys(w + ".sources", s, ["alerts", "epidemics", "flights"]):
         for k in ("alerts", "epidemics"):
-            if v.keys(f"{w}.sources.{k}", s[k], ["url", "fetched_at", "rows"]):
-                v.typ(w, s[k]["url"], str, f"{k}.url")
-                v.pat(w, s[k]["fetched_at"], TS, f"{k}.fetched_at")
-                v.typ(w, s[k]["rows"], int, f"{k}.rows")
+            # ok / reason: optional so a meta.json exported before they existed still validates (deploys of code only)
+            if v.keys(f"{w}.sources.{k}", s[k], ["url", "fetched_at", "rows"], ["ok", "reason"]):
+                v.typ(w, s[k].get("url"), str, f"{k}.url")
+                if s[k].get("fetched_at") is not None:  # null: never fetched successfully
+                    v.pat(w, s[k]["fetched_at"], TS, f"{k}.fetched_at")
+                v.typ(w, s[k].get("rows"), int, f"{k}.rows")
+                if "ok" in s[k]:
+                    v.typ(w, s[k]["ok"], bool, f"{k}.ok")
+                    if s[k]["ok"] is False and not s[k].get("reason"):
+                        v.err(w, f"{k}.ok=false requires a reason")
         f = s["flights"]
         if v.keys(w + ".sources.flights", f, ["url", "fetched_at", "date", "ok"], ["reason"]):
             v.typ(w, f["url"], str, "flights.url")

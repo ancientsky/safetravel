@@ -1,6 +1,6 @@
 // trip.html — 出國前旅遊安全查詢: MOFA/MAC travel warnings and Taiwan CDC travel health notices,
 // side by side per destination (never merged into one score).
-import { $, storageGet, storageSet, reducedMotion } from './util.js';
+import { $, storageGet, storageSet, reducedMotion, cdcSourceState } from './util.js';
 import {
   initLang, setLang, isEn, t, applyStatic, bindLevels, fmtStamp, fmtDay, mofaShort, cdcShort,
 } from './trip-i18n.js';
@@ -28,6 +28,7 @@ const root = document.documentElement;
 
 const app = {
   model: buildModel({}),
+  meta: null,       // data/meta.json (CDC download state, #56); null when it did not load
   tab: 'mofa',
   map: null,
   wxmap: null,
@@ -85,15 +86,20 @@ function notice(key) {
 function renderStamps() {
   const W = app.model.warnings;
   const A = app.model.alerts;
+  // CDC: the last successful download from meta.json, not when alerts.json was re-exported (#56)
+  const cdc = cdcSourceState(app.meta);
+  const cdcAt = cdc ? fmtStamp(cdc.at) : (A ? fmtStamp(A.generated_at) : '');
   const items = [
     [t('stamp_mofa'), W ? fmtStamp(W.sources?.mofa?.fetched_at) || fmtStamp(W.generated_at) : ''],
-    [t('stamp_cdc'), A ? fmtStamp(A.generated_at) : ''],
+    [t('stamp_cdc'), cdcAt, A && cdc?.failed ? t('stamp_cdc_failed', { time: cdcAt || t('stamp_unknown') }) : ''],
     [t('stamp_mac'), fmtDay(W?.sources?.mac?.confirmed)],
   ];
   const wx = weather.stamp(); // null until weather.json has settled
   if (wx != null) items.push([t('stamp_cwa'), wx]);
-  $('#stamps').replaceChildren(...items.map(([k, v]) => h('div', {},
-    h('dt', { text: k }), h('dd', {}, v ? h('time', { text: v }) : t('stamp_unknown')))));
+  $('#stamps').replaceChildren(...items.map(([k, v, warn]) => h('div', {},
+    h('dt', { text: k }), warn
+      ? h('dd', { class: 'stamp-warn', 'data-testid': 'stamp-cdc-failed', text: warn })
+      : h('dd', {}, v ? h('time', { text: v }) : t('stamp_unknown')))));
 
   const mac = W?.sources?.mac;
   $('.foot-mac').replaceChildren(extLink(mac?.url || 'https://www.mac.gov.tw/', t('foot_mac'), ''));
@@ -316,16 +322,18 @@ async function main() {
   initPhoneNav();
   const wxData = loadWeather(); // non-critical, in parallel: weather.attach() renders it after the first paint
   wxData.catch(() => {});      // handled in attach(); avoid an "unhandled rejection" while the main data loads
-  const [w, a, c] = await Promise.allSettled([
+  const [w, a, c, m] = await Promise.allSettled([
     getJSON('data/warnings.json'), getJSON('data/alerts.json'), getJSON('data/countries.json'),
+    getJSON('data/meta.json'), // non-critical: CDC download state for the header stamp
   ]);
   const val = (r) => (r.status === 'fulfilled' && r.value && typeof r.value === 'object' ? r.value : null);
+  app.meta = val(m);
   const warnings = val(w);
   const alerts = val(a);
   if (!warnings) { console.warn('trip: warnings.json unavailable', w.reason); notice('notice_no_warnings'); }
   if (!alerts) { console.warn('trip: alerts.json unavailable', a.reason); notice('notice_no_alerts'); }
   if (!warnings && !alerts) notice('notice_failed');
-  app.model = buildModel({ warnings, alerts, countries: val(c) });
+  app.model = buildModel({ warnings, alerts, countries: val(c), meta: app.meta });
   bindLevels(warnings, alerts);
   search.setModel(app.model);
   weather.setModel(app.model);
