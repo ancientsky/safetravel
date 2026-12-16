@@ -1,0 +1,18 @@
+SafeTravel TW
+Copyright 2026 Taiwan Centers for Disease Control, Ministry of Health and Welfare
+(衛生福利部疾病管制署)
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party components and data that keep their own
+licences:
+- D3 (web/vendor) and topojson-client: ISC License.
+- web/data/airports.json is derived from OpenFlights airport data and
+  web/data/countries.json from world-countries (mledoze/countries); both are
+  made available under the Open Database License (ODbL) 1.0.
+- World map outlines: world-atlas, from Natural Earth (public domain).
+- Advisory, warning, weather and flight data: Taiwan CDC, MOFA Bureau of
+  Consular Affairs, Central Weather Administration and MOTC TDX under the
+  Open Government Data License (https://data.gov.tw/license); MAC ratings are
+  quoted from its announcements. Copyright in these data remains with the
+  respective agencies.
