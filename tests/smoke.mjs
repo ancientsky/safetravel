@@ -802,7 +802,8 @@ async function run(browser) {
     await pk.waitForTimeout(400);
     const help = { pages: ctx.pages().length, url: pk.url(), note: await note() };
     // 3) trip page: CSV export, print and a clinic's phone / website link
-    await pk.goto(new URL('trip.html#JP', BASE_URL).href, { waitUntil: 'load' });
+    // the CSV button sits on the "all destinations" tab (trip-views.js), so open that tab first
+    await pk.goto(new URL('trip.html?view=all#JP', BASE_URL).href, { waitUntil: 'load' });
     await pk.waitForSelector('[data-testid="export-csv"]', { timeout: 20000 });
     await pk.click('[data-testid="export-csv"]');
     await pk.waitForTimeout(500);

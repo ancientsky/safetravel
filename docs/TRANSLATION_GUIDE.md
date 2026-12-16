@@ -57,6 +57,13 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    Every `refused` line must be fixed. Every `check:` line names a month or number of the Chinese that is missing
    from the English: compare the two yourself and fix the English, unless the number is written as a word
    ("第3劑" → "third dose", "過去1年" → "the past year"). Re-run until only such accepted `check:` lines remain.
+   Digests and MOFA warnings get the same number/month comparison: run
+   `python pipeline/import_translations.py translations /tmp/pend/translations/out --check` and
+   `python pipeline/import_translations.py warnings /tmp/pend/warnings/out --check` (both write nothing; exit status 1
+   while anything is listed). Each `check:` line names a month or number of CDC's Chinese (CDC forms such as 8萬4,369,
+   1.6萬, 5成, 去(2025)年 are normalised first) that is missing from `headline_en` / `description_en` / `en`: compare by
+   hand and fix the English, unless the number is written as a word or the date is only rephrased (2023-24年 → 2023–24).
+   A normal import (without `--check`) still imports every valid item and only prints the list; it blocks nothing.
 6. **Import, export, verify**
    ```bash
    python pipeline/import_translations.py translations /tmp/pend/translations/out --model claude-haiku-routine

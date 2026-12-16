@@ -168,7 +168,10 @@ rows from 1000 px, rows open `trip.html#<ISO>`; it loads only alerts.json and co
   IATA · country with its **advisory level badge** and up to three advisory diseases (`web/js/disease-routes.js`:
   level 3 → 2 → 1; within level 2 and level 1, vector-borne and respiratory diseases first, then newest notice; global
   advisories left out; the third chip is hidden when it would wrap onto a second line); flight + codeshare count + aircraft;
-  **gate** (large) / terminal / checkpoint; status chip. Clicking a row opens that country's panel; hovering highlights
+  **gate** (large) / terminal / checkpoint; status chip. Cancelled flights go to a separate **已取消 / Cancelled** section
+  (no countdown, not in the L2+ count; `arrivals.isCancelled`). When alerts.json cannot be loaded the board shows a
+  notice with the CDC level page and pauses the L2+ filter (`arr_levels_failed`). The header of `arrivals.html` names
+  its sources (`board_disclaimer`). Clicking a row opens that country's panel; hovering highlights
   its route on the map.
 - **Map layer** (while the board is open): arcs from each origin airport to the selected airport, coloured by the
   origin country's level; planes for arriving flights positioned by remaining time; the regular TPE route

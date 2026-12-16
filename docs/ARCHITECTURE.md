@@ -172,6 +172,22 @@ map). Data and refresh: `docs/TRAVELMED.md`.
 - **Board disease chips** (`js/disease-routes.js`): up to three per row, level 3 → 2 → 1 with vector-borne and respiratory
   diseases first inside level 2 and level 1; `fitChips()` hides the third (`.arr-dz-x`) when it wraps, re-run on each
   render and when the list's width changes. Unit test: `tests/disease-routes.test.mjs` (CI, no browser).
+- **Data states on the board and the quick check**: `arrivals.arrivalsStale(data, now)` is the single flight-staleness
+  rule (age from `tdx_updated || generated_at` > `refresh_minutes.day` (`.night` before 05:00 Taipei; default 10) × 2
+  + 5 min), used by the board's status / banner and by m.html's home, card and flights tab. `state.levelsKnown()` is
+  false when alerts.json failed: the board shows `arr_levels_failed` and ignores the L2+ filter, m.html shows
+  `m_levels_failed` with the CDC level page (`state.CDC_LEVELS_URL`) and a retry, never "none" or "no risky flights";
+  both retry every minute. `arrivals.isCancelled()` keeps cancelled flights out of arriving / arrived, the L2+ counts
+  and the home's six slots (separate "Cancelled" section, still searchable). `state.warnAreasAbove(iso)` lists MOFA
+  areas above the national level (all rated areas when the national level is null). m.html and arrivals.html use
+  `autoReload({ data: true })`, keyed on `meta.json` `generated_at`, which only update-data.yml changes.
+- **m.html accessibility**: the bottom nav is a plain `<nav>` with `aria-current="page"`; the role chooser is a native
+  `<dialog>` (`showModal()`; the first-visit one cannot be cancelled; focus returns to the opener). `rerender()` restores
+  focus by the focused control's data key after the minute-by-minute rebuild; choosing a destination focuses the card
+  heading. `places.loadPlaces()` keeps the shards that loaded and re-requests a failed one at most every 4 s.
+- **Boot guard** (`js/boot-guard.js`): re-downloading a broken page's code has an 8 s overall deadline; on timeout, after
+  two recovery reloads or with session storage blocked it shows a bilingual notice linking the Taiwan CDC site and
+  m.html (no automatic reload). `<noscript>` on every page links the CDC site.
 
 ## `trip.html` layout
 

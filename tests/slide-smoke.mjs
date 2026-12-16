@@ -15,7 +15,11 @@ import path from 'node:path';
 const PAGE_URL = new URL(process.argv[2] || 'http://localhost:8080/slide.html').href;
 const SITE = new URL('./', PAGE_URL).href;
 const SHOTS_DIR = path.resolve(process.env.SHOTS_DIR || path.join('tests', 'shots'));
+// The checks below use the Ebola alert posters by name. Those carry an end date (`until`, #63), so the pages are served
+// a copy of the manifest without it: the suite keeps working after the posters expire. Real dates are still tested
+// with dates set below (report-en until 2020, report-zh from 2099).
 const MANIFEST = JSON.parse(readFileSync(new URL('../web/slides/slides.json', import.meta.url), 'utf8'));
+for (const s of MANIFEST.slides) if (s.id.startsWith('ebola-')) delete s.until;
 // + posters dropped in web/slides/auto/ (auto/index.json, python -m pipeline.slides_auto), shown after the manifest's
 const AUTO = (() => { try { return JSON.parse(readFileSync(new URL('../web/slides/auto/index.json', import.meta.url), 'utf8')).slides || []; } catch { return []; } })();
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
@@ -47,9 +51,8 @@ async function newPage(browser, opts = {}) {
   const page = await context.newPage();
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${m.text()} @ ${page.url()}`); });
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`));
-  if (opts.manifest) {
-    await page.route('**/slides/slides.json*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(opts.manifest) }));
-  }
+  const manifest = opts.manifest || MANIFEST;
+  await page.route('**/slides/slides.json*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(manifest) }));
   return { context, page };
 }
 async function load(page, q) {

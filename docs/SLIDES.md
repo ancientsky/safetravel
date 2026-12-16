@@ -176,6 +176,8 @@ python -m http.server -d web 8080         # 預覽 http://localhost:8080/slide.h
 
 檢查會擋下：未知樣板、缺欄位或多打錯的欄位名稱、重複 `id`、日期格式（YYYY-MM-DD）或不存在的日期、`from` 晚於 `until`、圖片路徑不在 `web/slides/assets/` 或檔案不存在、`hl` 不是 true/false、看起來像 HTML 的文字。以底線開頭的欄位（例如 `"_comment"`）會被忽略，可以拿來寫備註。所有 Pages 部署流程都會執行這個檢查，打錯字不會讓輪播壞掉上線。
 
+另外會**警告**（不擋部署）：仍在播放的 `alert` 樣板海報沒有 `until`。邊境暫行措施有期限，警示海報一定要設下架日，到期未續就自動停播；例如伊波拉警示海報設為 `"until": "2027-02-26"`（疾管署公告的延長日期），延長時改這個日期即可。
+
 ## 3. 播放設定
 
 | 設定 | 預設 | 說明 |
@@ -244,7 +246,7 @@ CHROMIUM_PATH=/opt/pw-browsers/chromium node scripts/export-slides.mjs http://lo
 
 `web/slide.html` is an auto-advancing, data-driven carousel of Taiwan CDC health-education posters for airport quarantine-station screens: live HTML text, short entrance animations (≤ ~1.5 s) then calm idle motion, portrait 1080×1920 by default plus a separate landscape 1920×1080 layout, scaled to fit any screen.
 
-- **Playlist**: `web/slides/slides.json`. Retire a poster with `"active": false` or an `until` date (Asia/Taipei, inclusive); schedule one with `from`. Open screens re-read the file every 5 minutes and re-check dates on every slide change.
+- **Playlist**: `web/slides/slides.json`. Retire a poster with `"active": false` or an `until` date (Asia/Taipei, inclusive); schedule one with `from`. An active `alert` poster without `until` gets a validation warning (temporary border measures expire; the Ebola alert runs until 2027-02-26). Open screens re-read the file every 5 minutes and re-check dates on every slide change.
 - **Auto-publish folder**: drop an image into `web/slides/auto/` (GitHub web: Add file → Upload files) and it plays after the manifest's posters, ordered by file name; delete it to retire it, prefix `_` to pause it. Settings ride in the file name, words separated by `_` or spaces: `上架YYYY-MM-DD`/`fromYYYY-MM-DD`, `下架YYYY-MM-DD`/`untilYYYY-MM-DD`, `10秒`/`10s`, `直式`/`橫式` (portrait/landscape versions of one poster), `中文`/`英文`/`雙語` (zh/en/bi), `加頁尾`/`brand`; a leading number only orders. `python -m pipeline.slides_auto` writes `web/slides/auto/index.json` (generated; run by the export workflow, which fails on a bad name, and by the Pages deploy with `--lenient`, which skips the bad file).
 - **Alert routes**: `"routes": [["FIH", "CDG", "TPE"], ["FIH", "AUH", "TPE"]]` draws real connecting itineraries (1–3 routes of 2–4 airports, shown as dots, one plane per route pausing at the hub; city names and codes only with `"route_labels": true`, off by default so places are not stigmatised); airports come from `web/slides/airports.json` (add missing ones there). Without `routes` a single arc country → Taiwan is drawn. `country_en` (the line under the country name) is shown in the same red as the country.
 - **Add a poster**: quickest is the `image` template (`src_landscape` optional) — drop the file into `web/slides/assets/` and add `{ "id", "template": "image", "active", "lang", "src": "slides/assets/<file>", "alt" }` (shown whole with a slow Ken Burns zoom). Or use a template — `alert`, `symptoms`, `report`, `germs` — with the fields in section 2 (highlights are segment arrays `[{"t": "…", "hl": true}]`, never HTML).
