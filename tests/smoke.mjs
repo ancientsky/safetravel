@@ -1360,6 +1360,154 @@ async function run(browser) {
     return 'C → C + gate-TBD T2; A+C; remembered; home names the checkpoints';
   });
 
+  // #41 #40 #42 #50: quick check and board when a source fails, regional warnings, an old snapshot, a cancelled flight
+  const mDoc = ({ ageMin = 0, flights }) => {
+    const now = Date.now();
+    const iso = (min) => new Date(now + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';
+    return {
+      generated_at: iso(-ageMin), source: 'tdx', endpoint: 'test', tdx_updated: iso(-ageMin), window: { from: iso(-120), to: iso(240) },
+      refresh_minutes: { day: 10, night: 30 }, quota: null,
+      airports: { TPE: { name_zh: '桃園', name_en: 'Taoyuan', lat: 25.08, lon: 121.23, flights: flights.length, checkpoints: [] } },
+      flights: flights.map(([id, flight, min, country, status = 'on_time']) => ({
+        id, airport: 'TPE', flight, airline: flight.slice(0, 2), codeshares: [], from: 'XXA', from_zh: `城${id}`, from_en: `City ${id}`, country,
+        lat: 20, lon: 110, terminal: '1', gate: 'A5', checkpoint: 'A', apron: '', scheduled: iso(min), estimated: status === 'cancelled' ? null : iso(min),
+        actual: null, status, status_zh: status === 'cancelled' ? '取消' : '準時', status_en: status === 'cancelled' ? 'CANCELLED' : 'ON TIME', aircraft: 'A321',
+      })),
+    };
+  };
+  const l2iso = await page.evaluate(() => Object.entries(window.__safetravel.state.data.alerts.countries).find(([k, v]) => v.max_level === 2 && k !== 'CN')?.[0]);
+
+  await check('m.html + arrivals.html: alerts.json failing means "levels unknown" (official link, retry), never "none" / "no risky flights"', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let failAlerts = true;
+    await pm.route('**/data/alerts.json*', (r) => (failAlerts ? r.fulfill({ status: 500, body: 'down' }) : r.continue()));
+    await pm.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(mDoc({ flights: [['a', 'BR 384', 20, l2iso]] })) }));
+    const out = {};
+    for (const role of ['officer', 'public']) {
+      await pm.goto(new URL(`m.html?role=${role}#/`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('#view-home [data-testid="levels-failed"]', { timeout: 10000 });
+      if (role === 'officer') await pm.waitForSelector('#view-home [data-testid="risky-unknown"]', { timeout: 10000 });
+      const home = await pm.locator('#view-home').textContent();
+      await pm.evaluate(() => { location.hash = '#/c/CN'; });
+      await pm.waitForSelector('[data-testid="country-card"][data-iso="CN"] [data-testid="levels-failed"]', { timeout: 10000 });
+      const card = await pm.locator('[data-testid="country-card"]').textContent();
+      const link = await pm.getAttribute('[data-testid="country-card"] [data-testid="levels-failed"] a', 'href');
+      out[role] = { home, card, link };
+    }
+    failAlerts = false;
+    await pm.click('[data-testid="country-card"] [data-retry-alerts]');
+    await pm.waitForSelector('[data-testid="country-card"] [data-testid="cdc-partial"]', { timeout: 10000 });
+    const after = await pm.locator('[data-testid="country-card"]').textContent();
+    // the standalone board: levels unknown → a notice, no L2+ button, a saved "L2+ only" choice does not empty the list
+    failAlerts = true;
+    await pm.evaluate(() => localStorage.setItem('safetravel.arrivals.cfg', JSON.stringify({ risk: true, win: 60 })));
+    await pm.goto(new URL('arrivals.html', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#arrivals .arr-row', { timeout: 15000 });
+    const board = await pm.evaluate(() => ({
+      bar: document.querySelector('[data-testid="arrivals-levels-failed"]')?.hidden === false ? document.querySelector('[data-testid="arrivals-levels-failed"]').textContent : '',
+      href: document.querySelector('[data-testid="arrivals-levels-failed"] a')?.href || '',
+      l2: document.querySelector('[data-testid="arrivals-l2"]')?.hidden,
+      rows: document.querySelectorAll('#arrivals .arr-row').length,
+      body: document.querySelector('#arrivals .arr-body').textContent,
+    }));
+    await ctx.close();
+    for (const role of ['officer', 'public']) {
+      const { home, card, link } = out[role];
+      assert(/疫情分級資料無法載入/.test(home) && !/目前沒有/.test(home.split('疫情快訊')[0]), `${role} home: ${home.slice(0, 160)}`);
+      assert(!/未來 60 分鐘沒有/.test(home), `${role} home says no risky flights`);
+      assert(/疫情分級資料無法載入/.test(card) && !/目前沒有針對此地/.test(card), `${role} card: ${card.slice(0, 160)}`);
+      assert(/^https:\/\/www\.cdc\.gov\.tw\/InternationalEpidemicLevel\//.test(link || ''), `CDC link ${link}`);
+    }
+    assert(/最高等級/.test(after) && !/疫情分級資料無法載入/.test(after), `after retry: ${after.slice(0, 160)}`);
+    assert(/分級資料無法載入/.test(board.bar) && /cdc\.gov\.tw/.test(board.href), `board notice "${board.bar}"`);
+    assert(board.l2 === true && board.rows === 1 && !/第二級以上地區的班機/.test(board.body), `board: ${JSON.stringify(board)}`);
+    assert(!errs.length, errs[0]);
+    return 'officer + traveller home/card: unknown + CDC link; retry → CN card back; board: notice, filter paused, 1 row';
+  });
+
+  await check('m.html card: MOFA areas above the national level (TH, PS areas only) and CDC scope (CN highest level is provincial), both languages', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    const card = async (iso) => {
+      await pm.evaluate((x) => { location.hash = `#/c/${x}`; }, iso);
+      await pm.waitForSelector(`[data-testid="country-card"][data-iso="${iso}"]`, { timeout: 10000 });
+      await pm.waitForFunction(() => !/載入中|Loading/.test(document.querySelector('[data-testid="country-card"]').textContent), null, { timeout: 10000 });
+      return pm.evaluate(() => {
+        const c = document.querySelector('[data-testid="country-card"]');
+        return {
+          text: c.textContent.replace(/\s+/g, ' '),
+          higher: c.querySelector('[data-testid="wl-higher"]')?.textContent || '',
+          areas: [...c.querySelectorAll('[data-testid="wl-areas"] li')].map((li) => li.textContent.trim()),
+          partial: c.querySelector('[data-testid="cdc-partial"]')?.textContent || '',
+          scopes: [...c.querySelectorAll('.d-area')].map((x) => x.textContent),
+        };
+      });
+    };
+    await pm.goto(new URL('m.html?role=public#/', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const th = await card('TH');
+    const ps = await card('PS');
+    const cn = await card('CN');
+    await pm.click('[data-testid="lang-toggle"]');
+    const psEn = await card('PS');
+    const cnEn = await card('CN');
+    await ctx.close();
+    assert(/部分地區較高/.test(th.higher) && th.areas.length >= 1 && /烏汶/.test(th.areas[0]), `TH ${JSON.stringify(th).slice(0, 200)}`);
+    assert(!/未發布旅遊警示分級/.test(ps.text) && ps.areas.some((a) => /加薩走廊/.test(a)), `PS ${ps.text.slice(0, 200)}`);
+    assert(psEn.areas.some((a) => /Gaza Strip/.test(a)) && /some areas only/.test(psEn.text), `PS en ${JSON.stringify(psEn.areas)}`);
+    assert(/最高等級/.test(cn.partial) && /全境：第一級/.test(cn.text), `CN ${cn.partial} ${cn.text.slice(0, 200)}`);
+    assert(cn.scopes.some((s) => /個地區/.test(s)) && cn.scopes.some((s) => s === '全境'), `CN scopes ${JSON.stringify(cn.scopes)}`);
+    assert(/Highest level/.test(cnEn.partial) && cnEn.scopes.some((s) => /Nationwide/.test(s)), `CN en ${cnEn.partial} ${JSON.stringify(cnEn.scopes)}`);
+    assert(!errs.length, errs[0]);
+    return `TH higher ${th.areas.length} area(s); PS areas only (${ps.areas.length}); CN "${cn.partial}"`;
+  });
+
+  await check('m.html + board: an old flight snapshot is marked out of date (not "no risky flights"); a cancelled flight is never "arriving" or counted', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let doc = mDoc({ ageMin: 360, flights: [['cx', 'CI 909', 10, l2iso, 'cancelled']] });
+    await pm.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }));
+    await pm.goto(new URL('m.html?role=officer#/', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#view-home [data-testid="m-flights-stale"]', { timeout: 10000 });
+    const home = await pm.locator('#view-home').textContent();
+    const homeRows = await pm.locator('#view-home .f-row').count();
+    await pm.evaluate((x) => { location.hash = `#/c/${x}`; }, l2iso);
+    await pm.waitForSelector('[data-testid="country-card"] [data-testid="m-flights-stale"]', { timeout: 10000 });
+    const cardRel = await pm.locator('[data-testid="country-card"] .f-row[data-fid="cx"] .f-time small').textContent();
+    // fresh data: the flights tab lists the cancelled flight apart, without a countdown, and the L2+ count leaves it out
+    doc = mDoc({ flights: [['cx', 'CI 909', 10, l2iso, 'cancelled'], ['ok', 'BR 101', 15, l2iso]] });
+    await pm.evaluate(() => { location.hash = '#/flights'; document.dispatchEvent(new Event('visibilitychange')); }); // refetches arrivals.json
+    await pm.waitForFunction(() => document.querySelectorAll('#view-flights .f-row').length === 2 && !document.querySelector('#view-flights [data-testid="m-flights-stale"]'), null, { timeout: 10000 });
+    const fl = await pm.evaluate(() => {
+      const heads = [...document.querySelectorAll('#view-flights .f-head')].map((h) => h.textContent);
+      const first = document.querySelector('#view-flights .f-list .f-row');
+      return { heads, first: first?.dataset.fid, risk: document.querySelector('[data-frisk]').textContent };
+    });
+    await pm.goto(new URL('arrivals.html', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#arrivals .arr-row', { timeout: 15000 });
+    const board = await pm.evaluate(() => ({
+      up: [...document.querySelectorAll('#arrivals .arr-sec-upcoming .arr-row')].map((r) => r.dataset.id),
+      past: [...document.querySelectorAll('#arrivals .arr-sec-arrived .arr-row')].map((r) => r.dataset.id),
+      cx: [...document.querySelectorAll('#arrivals .arr-sec-cancelled .arr-row')].map((r) => r.dataset.id),
+      rel: document.querySelector('#arrivals .arr-row[data-id="cx"] .arr-rel')?.textContent,
+      l2: document.querySelector('[data-testid="arrivals-l2"] b')?.textContent,
+    }));
+    await ctx.close();
+    assert(/航班資料停在/.test(home) && /已逾期/.test(home) && !/未來 60 分鐘沒有/.test(home) && homeRows === 0, `home ${home.slice(0, 200)} rows ${homeRows}`);
+    assert(cardRel === '取消', `card countdown "${cardRel}"`);
+    assert(fl.first === 'ok' && fl.heads.some((h) => /已取消 · 1/.test(h)) && fl.heads.some((h) => /即將抵達 .* · 1$/.test(h)) && /1/.test(fl.risk), `flights ${JSON.stringify(fl)}`);
+    assert(board.up.join() === 'ok' && !board.past.length && board.cx.join() === 'cx' && board.rel === '取消' && board.l2 === '1', `board ${JSON.stringify(board)}`);
+    assert(!errs.length, errs[0]);
+    return 'stale: home says out of date, card row "取消"; fresh: cancelled listed apart, L2+ count 1, board same';
+  });
+
   await check('airport routes: Taoyuan by default; menu switches add 松山/高雄 (stored, at least one stays), ?hubs= pins, the board follows', async () => {
     const ctx = await page.context().browser().newContext({ viewport: { width: 1440, height: 900 } });
     const ph = await ctx.newPage();

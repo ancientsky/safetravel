@@ -1303,6 +1303,7 @@ body.arr-open .flights-canvas { opacity: .35; }
   font-size: .9em; letter-spacing: .08em; color: var(--cyan);
 }
 .arr-sec-arrived h3 { color: var(--fg-dim); }
+.arr-sec-cancelled h3 { color: var(--fg-dim); } /* cancelled flights (#50): listed apart, rows keep their red 取消 tag */
 .arr-sec h3 small { font-size: .78em; color: var(--fg-mute); font-weight: 400; }
 .arr-sec h3 b { margin-left: auto; font-size: .95em; }
 .arr-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
@@ -2176,6 +2177,7 @@ pattern.pat path { fill: none; stroke: var(--pat-ink); stroke-width: 1.5; stroke
   background: var(--lvl2); border-bottom: 1px solid var(--border);
 }
 .arr-stale-bar::before { content: "⚠ "; }
+.arr-stale-bar a { color: inherit; text-decoration: underline; } /* the CDC link on the "levels unknown" bar (#41) */
 /* English labels ("Before you go") are long: they sit above their line instead of squeezing it */
 :root[lang="en"] .pb-list { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 :root[lang="en"] .pb-list li b { margin-top: 5px; }

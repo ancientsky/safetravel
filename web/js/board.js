@@ -44,7 +44,7 @@ async function main() {
   syncTop();
   const textSize = bindTextSize($('[data-testid="textsize-toggle"]'), { t });
 
-  // origin levels and names; the board still works (no levels) if they fail
+  // origin levels and names; the board still works if they fail, and then says the levels are unknown (#41)
   const [alerts, countries] = await Promise.all([getJSON('alerts.json').catch(() => null), getJSON('countries.json').catch(() => null)]);
   state.data.alerts = alerts;
   state.data.countries = countries;
@@ -58,6 +58,17 @@ async function main() {
   });
   board.init();
   window.__safetravel = { state, arrivals: board.debug };
+  // levels unknown: try alerts.json again every minute (with the board's own poll) until it loads
+  const retryAlerts = setInterval(() => {
+    if (state.data.alerts) { clearInterval(retryAlerts); return; }
+    if (document.hidden) return;
+    getJSON('alerts.json').then((a) => {
+      if (!a?.countries || state.data.alerts) return;
+      state.data.alerts = a;
+      clearInterval(retryAlerts);
+      board.refresh();
+    }, () => {});
+  }, 60_000);
 
   $('[data-testid="lang-toggle"]').addEventListener('click', () => {
     setLang(getLang() === 'en' ? 'zh-Hant' : 'en');
@@ -75,7 +86,8 @@ async function main() {
     storageSet(THEME_KEY, next);
     applyTheme(next);
   });
-  autoReload({ idleMs: 60_000 }); // kiosks: pick up new site code at a quiet moment
+  // kiosks: pick up new site code, or new advisory data (meta.json, twice a day), at a quiet moment
+  autoReload({ data: true, idleMs: 60_000 });
   document.body.dataset.ready = '1';
 }
 
