@@ -774,9 +774,10 @@ async function run(page, context) {
     return `TH: 3 drugs, mefloquine marked resistant, → ${th.href}; KE (en) → ${ke.href}; JP, KR: none`;
   });
 
-  await check('travel prescription in the card: vaccines, traveller-group notes on demand, emergency tel links', async () => {
+  await check('travel prescription in the card: vaccines, traveller-group notes on demand (never stored), emergency tel links', async () => {
     const pr = await context.newPage();
-    await pr.addInitScript(() => { try { localStorage.removeItem('safetravel.trip.groups'); } catch {} });
+    // picks stored by an older version (or a previous visitor) are not restored, and are removed (#59)
+    await pr.addInitScript(() => { try { localStorage.setItem('safetravel.trip.groups', '["pregnancy","chronic"]'); } catch {} });
     await pr.goto(`${PAGE_URL.split('#')[0]}#TH`, { waitUntil: 'load' });
     await pr.waitForSelector('[data-testid="med"] [data-testid="med-vax"]', { timeout: 15000 });
     const names = await pr.$$eval('[data-testid="med-vax"] .med-vax-name', (els) => els.map((e) => e.textContent));
@@ -785,10 +786,15 @@ async function run(page, context) {
     await yf.locator('summary').click();
     const hiddenNote = await yf.locator('.med-ln[data-g="pregnancy"]').first().isVisible();
     assert(!hiddenNote, 'pregnancy note visible before the group was picked');
+    const pressed = () => pr.$$eval('[data-testid^="med-group-"]', (bs) => bs.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.g));
+    assert(!(await pressed()).length, `old stored picks restored: ${await pressed()}`);
     await pr.click('[data-testid="med-group-pregnancy"]');
     assert(await yf.locator('.med-ln[data-g="pregnancy"]').first().isVisible(), 'pregnancy note did not appear');
-    const stored = await pr.evaluate(() => localStorage.getItem('safetravel.trip.groups'));
-    assert(stored && stored.includes('pregnancy'), `group not remembered (${stored})`);
+    const stored = await pr.evaluate(() => Object.keys(localStorage).filter((k) => /group/i.test(k) || /pregnancy/.test(localStorage.getItem(k) || '')));
+    assert(!stored.length, `health picks written to storage: ${stored}`);
+    await pr.reload({ waitUntil: 'load' });
+    await pr.waitForSelector('[data-testid="med-group-pregnancy"]', { timeout: 15000 });
+    assert(!(await pressed()).length, `picks survived a reload: ${await pressed()}`);
     const tel = await pr.$$eval('[data-testid="med"] a.med-tel', (as) => as.map((a) => a.getAttribute('href')));
     assert(tel.includes('tel:+66816664006') && tel.includes('tel:0800085095'), `tel links: ${tel.join(' ')}`);
     const chips = await pr.$$eval('.med-dis-vector .med-chips li', (els) => els.map((e) => e.textContent));
@@ -866,6 +872,10 @@ async function run(page, context) {
     await pr.waitForSelector('[data-testid="med-find-clinic"]', { timeout: 15000 });
     await pr.click('[data-testid="med-find-clinic"]');
     await pr.waitForFunction(() => document.activeElement?.id === 'cl-h', null, { timeout: 5000 });
+    // the "now" filter and card label only claim the published session, and the note asks to check holidays (#44)
+    const nowChip = await pr.$eval('[data-testid="cl-now"]', (b) => b.textContent);
+    const note = await pr.evaluate(() => document.querySelector('#clinics')?.textContent || '');
+    assert(nowChip === '本時段有門診（依公告）' && !/現在有門診/.test(note) && /國定假日請先確認/.test(note), `now chip “${nowChip}”`);
     await pr.close();
     return `${all} clinics, 臺北市 ${tp}, M痘 ${mp}`;
   });

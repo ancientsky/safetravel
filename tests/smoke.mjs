@@ -270,6 +270,55 @@ async function run(browser) {
     return `${arcs} arcs`;
   });
 
+  // 10b. Outbreak route watch: the outbreak's own source/date sits on its own line, apart from the route source;
+  // a set past its review_by day is tagged "needs review" and its reason is not shown as current on the map/legend (#51)
+  await check('outbreak route watch: outbreak source line, missing source, needs-review after review_by', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 800 } });
+    const pw = await ctx.newPage();
+    const errs = [];
+    pw.on('pageerror', (e) => errs.push(e.message));
+    await pw.route('**/data/watch.json*', async (r) => {
+      const res = await r.fetch();
+      const d = await res.json();
+      for (const s of d.sets) {
+        if (s.id === 'irkutsk') s.review_by = '2026-01-01'; // review date passed
+        else { s.review_by = '2999-12-31'; delete s.outbreak_url; s.outbreak_source_zh = ''; s.outbreak_source_en = ''; }
+      }
+      await r.fulfill({ response: res, json: d });
+    });
+    const u = new URL(BASE_URL);
+    u.search = '?watch=irkutsk,kinshasa';
+    await pw.goto(u.href, { waitUntil: 'load' });
+    await pw.waitForFunction(() => document.querySelectorAll('.watch-layer:not([hidden]) .wt-hub').length === 2, null, { timeout: 30000, polling: 250 });
+    await pw.locator('[data-testid="menu-toggle"]').click();
+    await pw.locator('#phone-menu [data-proxy="watch-toggle"]').click();
+    await pw.waitForSelector('[data-testid="watch-menu"] .wt-osrc', { timeout: 8000 });
+    const got = await pw.evaluate(() => {
+      const subs = [...document.querySelectorAll('.wt-hub-sub')].map((e) => ({ t: e.textContent, stale: e.classList.contains('is-stale') }));
+      const sets = [...document.querySelectorAll('[data-testid="watch-menu"] .wt-set')].map((sec) => ({
+        id: sec.querySelector('.wt-switch')?.dataset.set,
+        review: sec.querySelector('.wt-review')?.textContent || '',
+        osrc: sec.querySelector('.wt-osrc')?.textContent || '',
+        olink: sec.querySelector('.wt-osrc a')?.href || '',
+        rsrc: [...sec.querySelectorAll('.wt-src:not(.wt-osrc)')].map((e) => e.textContent).join('|'),
+      }));
+      const legend = [...document.querySelectorAll('#legend .lg-watch small')].map((e) => e.textContent);
+      return { subs, sets, legend };
+    });
+    await ctx.close();
+    const ikt = got.sets.find((s) => s.id === 'irkutsk') || {};
+    const fih = got.sets.find((s) => s.id === 'kinshasa') || {};
+    const j = JSON.stringify(got);
+    assert(ikt.review === '待複核' && /who\.int\/.*DON620/.test(ikt.olink) && /疫情來源：.*2026-10-10/.test(ikt.osrc), `irkutsk menu ${j}`);
+    assert(!/FlightConnections/.test(ikt.osrc) && /航線來源：FlightConnections/.test(ikt.rsrc), `route vs outbreak source ${j}`);
+    assert(!fih.review && /疫情來源未附/.test(fih.osrc) && !fih.olink, `kinshasa menu ${j}`);
+    assert(got.subs.some((s) => s.t === '疫情資訊待複核' && s.stale) && got.subs.some((s) => /伊波拉/.test(s.t) && !s.stale), `hub labels ${j}`);
+    assert(!got.subs.some((s) => /鼠疫|肺炎/.test(s.t)), `stale reason still on the map ${j}`);
+    assert(got.legend.includes('疫情資訊待複核') && !got.legend.some((t) => /肺炎/.test(t)), `legend ${j}`);
+    assert(!errs.length, errs[0]);
+    return 'stale reason tagged; sources split';
+  });
+
   // 11. Map layer switch: MOFA/MAC travel warnings re-colour the map and add a panel section
   await check('travel-warning layer switch (MOFA/MAC)', async () => {
     const mofa = page.locator('[data-testid="layer-switch"] .seg-mofa');
@@ -1091,6 +1140,74 @@ async function run(browser) {
     assert(url.endsWith(`trip.html#${l2}`), `row opened ${url}`);
     assert(!errs.length, errs[0]);
     return `windows 2/1/3 rows, L2+ filter keeps ${l2}, row → trip.html`;
+  });
+
+  await check('arrivals.html and the map name SafeTravel TW, not TW-CDC; the board header carries a short sources line (#61)', async () => {
+    const out = [];
+    for (const [w, h, lang] of [[1280, 800, 'zh'], [1920, 1080, 'en'], [1080, 1920, 'zh'], [390, 844, 'en']]) {
+      const ctx = await page.context().browser().newContext({ viewport: { width: w, height: h } });
+      const pr = await ctx.newPage();
+      await pr.goto(new URL(`arrivals.html?lang=${lang}`, BASE_URL).href, { waitUntil: 'load' });
+      await pr.waitForFunction(() => document.documentElement.hasAttribute('data-booted') && !document.documentElement.classList.contains('i18n-pending'), null, { timeout: 15000 });
+      await pr.waitForTimeout(300);
+      const r = await pr.evaluate(() => {
+        const d = document.querySelector('[data-testid="board-disclaimer"]');
+        const b = d.getBoundingClientRect();
+        const head = document.querySelector('.board-head').getBoundingClientRect();
+        return { text: d.textContent, kicker: document.querySelector('.board-head .brand-kicker').textContent, vis: b.width > 0 && b.height > 0 && getComputedStyle(d).visibility === 'visible',
+          inHead: b.top >= head.top && b.bottom <= head.bottom + 1, lines: Math.round(b.height / parseFloat(getComputedStyle(d).lineHeight)),
+          boardTop: document.querySelector('#arrivals').getBoundingClientRect().top, headBottom: head.bottom, over: document.documentElement.scrollWidth > innerWidth };
+      });
+      await ctx.close();
+      const want = lang === 'en' ? /^Sources: Taiwan CDC, MOFA, MOTC TDX · Official announcements prevail$/ : /^資料來源：疾管署、外交部、交通部 TDX・以各機關最新公告為準$/;
+      assert(want.test(r.text) && r.kicker === 'SafeTravel TW // INBOUND BOARD', `${w}x${h} ${lang}: ${JSON.stringify(r)}`);
+      assert(r.vis && r.inHead && r.lines <= (w < 760 ? 2 : 1) && r.boardTop >= r.headBottom - 1 && !r.over, `${w}x${h} ${lang} layout: ${JSON.stringify(r)}`);
+      out.push(`${w}x${h}`);
+    }
+    const kicker = await page.evaluate(() => document.querySelector('[data-i18n="brand_kicker"]')?.textContent || '');
+    assert(kicker === 'SafeTravel TW // GLOBAL HEALTH RADAR', `map kicker “${kicker}”`);
+    return `${out.join(', ')}: in the header (one line; two on phones), board below it`;
+  });
+
+  await check('boot guard: a hung re-download ends in a readable fallback with official links, without reloading (#60)', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 } });
+    const pr = await ctx.newPage();
+    let loads = 0;
+    pr.on('load', () => { loads += 1; });
+    let calls = 0;
+    // the entry module fails to link (as with a half-updated cache); its re-download then hangs
+    await pr.route('**/js/m.js*', (r) => {
+      calls += 1;
+      if (calls === 1) r.fulfill({ contentType: 'text/javascript', body: 'import { noSuchExport } from "./util.js"; noSuchExport();' });
+      // later requests: never answered
+    });
+    const t0 = Date.now();
+    await pr.goto(new URL('m.html', BASE_URL).href, { waitUntil: 'load' });
+    await pr.waitForSelector('[data-testid="boot-fallback"]', { timeout: 20000 });
+    const secs = (Date.now() - t0) / 1000;
+    const fb = await pr.evaluate(() => {
+      const b = document.querySelector('[data-testid="boot-fallback"]');
+      const r = b.getBoundingClientRect();
+      return { role: b.getAttribute('role'), links: [...b.querySelectorAll('a')].map((a) => a.getAttribute('href')), text: b.textContent,
+        cover: r.width >= innerWidth - 1 && r.height >= innerHeight - 1, tries: sessionStorage.getItem('safetravel.recover') };
+    });
+    await pr.waitForTimeout(1500);
+    assert(fb.role === 'alert' && fb.links.includes('https://www.cdc.gov.tw/') && fb.links.includes('m.html') && fb.cover, `fallback ${JSON.stringify(fb)}`);
+    assert(/無法載入/.test(fb.text) && /could not load/.test(fb.text), `text: ${fb.text}`);
+    assert(loads === 1 && calls >= 2 && fb.tries === '1', `loads ${loads}, m.js requests ${calls}, tries ${fb.tries}`);
+    assert(secs > 8 && secs < 15, `fallback after ${secs.toFixed(1)} s`);
+    // after two recoveries the guard stops reloading and shows the fallback straight away
+    const p2 = await ctx.newPage();
+    await p2.addInitScript(() => { try { sessionStorage.setItem('safetravel.recover', '2'); } catch {} });
+    await p2.route('**/js/m.js*', (r) => r.fulfill({ contentType: 'text/javascript', body: 'import { noSuchExport } from "./util.js";' }));
+    let loads2 = 0;
+    p2.on('load', () => { loads2 += 1; });
+    await p2.goto(new URL('m.html', BASE_URL).href, { waitUntil: 'load' });
+    await p2.waitForSelector('[data-testid="boot-fallback"]', { timeout: 6000 });
+    await p2.waitForTimeout(800);
+    await ctx.close();
+    assert(loads2 === 1, `reloaded ${loads2 - 1} time(s) after the second try`);
+    return `fallback after ${secs.toFixed(1)} s, no reload; after 2 tries: fallback at once`;
   });
 
   await check('m.html quick check: role chooser, traveller search → card, officer flights tab and flight search', async () => {

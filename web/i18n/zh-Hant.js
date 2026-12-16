@@ -5,7 +5,7 @@ export default {
   title: '全球旅遊疫情情報板',
   title_short: '旅遊疫情情報板',
   subtitle: 'SafeTravel TW · 疾管署旅遊疫情建議 × 桃園機場即時航線',
-  brand_kicker: 'TW-CDC // GLOBAL HEALTH RADAR',
+  brand_kicker: 'SafeTravel TW // GLOBAL HEALTH RADAR',
   skip_to_search: '跳至搜尋',
   clock_label: '台北時間',
   sound_label: '音效',
@@ -209,7 +209,7 @@ export default {
 
   // ---- inbound flights board (quarantine stations) ----
   board_title: '入境航班看板',
-  board_kicker: 'TW-CDC // INBOUND BOARD',
+  board_kicker: 'SafeTravel TW // INBOUND BOARD',
   board_back: '情報板',
   board_back_title: '回到全球旅遊疫情情報板（地圖）',
   arr_page_link: '全螢幕看板',
@@ -307,7 +307,7 @@ export default {
   watch_noted: '已通報病例的航點',
   watch_idle: '清單中列出、但目前每月無定期班次',
   watch_tip_idle: '目前每月無定期班次（季節性或暫停）',
-  watch_source: '資料來源：',
+  watch_source: '航線來源：',
   watch_fit: '聚焦地圖',
   watch_tip_flights: ({ hub }) => `自 ${hub} 每月直飛`,
   watch_tip_tpe: '此航點與桃園有直航',
@@ -560,4 +560,12 @@ export default {
   fresh_cdc_failed: '疾管署資料更新失敗，顯示 {time} 的資料',
   fresh_cdc_failed_short: '疾管署更新失敗 · {time}',
   fresh_cdc_never: '時間不明',
+  // outbreak route watch: outbreak source and review date (#51)
+  watch_outbreak_source: '疫情來源：',
+  watch_outbreak_none: '疫情來源未附',
+  watch_review_by: ({ d }) => `複核期限 ${d}`,
+  watch_review_tag: '待複核',
+  watch_review_due: '疫情資訊待複核',
+  // arrivals.html: short source line in the header, always visible on the board (#61)
+  board_disclaimer: '資料來源：疾管署、外交部、交通部 TDX・以各機關最新公告為準',
 };

@@ -2,15 +2,16 @@
 // Vaccines and preventive medicine with CDC's own explanation, local diseases by route of transmission with the advice,
 // care during the trip (the Taiwan mission's emergency line) and after return. Notes for six kinds of traveller
 // (infants, pregnancy, chronic illness, immunocompromised, long stays, aid workers) appear when the traveller picks
-// them. Text only (textContent); CDC's page text is Chinese, labelled as such in the English UI.
+// them; those picks describe a health situation, so they stay in memory for this page view only (never stored: shared
+// PCs and kiosks). Text only (textContent); CDC's page text is Chinese, labelled as such in the English UI.
 import { h, extLink } from './trip-dom.js';
 import { t, isEn } from './trip-i18n.js';
 import { loadTravelmed, loadTravelmedDetail, telHref } from './trip-data.js';
-import { storageGet, storageSet, clean } from './util.js';
+import { clean } from './util.js';
 import { DRUGS, SOURCE_URL as MALARIA_URL, SOURCE_DATE as MALARIA_DATE } from './malaria-calc.js';
 
 export const GROUPS = ['infants', 'pregnancy', 'chronic', 'immuno', 'longstay', 'aid'];
-const GROUP_KEY = 'safetravel.trip.groups';
+const GROUP_KEY = 'safetravel.trip.groups'; // where older versions stored the picks: removed on load
 const ZH = 'zh-Hant';
 const PAGE_URL = 'https://www.cdc.gov.tw/Internationaltravel/Index/ZkNLTkRxQ0NyQmc5Rk50dmZZZlI2Zz09';
 // disease group (CSV 次類別) → advice group (CSV 主類別) shown on the same card
@@ -26,13 +27,8 @@ const ICONS = {
   pill: 'M10.5 20.5a5 5 0 0 1-7-7l7-7a5 5 0 0 1 7 7zM7 10l7 7M17 3.5a3.5 3.5 0 0 1 3.5 3.5',
 };
 
-let groups = new Set(readGroups());
-function readGroups() {
-  try {
-    const v = JSON.parse(storageGet(GROUP_KEY) || '[]');
-    return Array.isArray(v) ? v.filter((g) => GROUPS.includes(g)) : [];
-  } catch { return []; }
-}
+const groups = new Set(); // this page view only (#59)
+try { localStorage.removeItem(GROUP_KEY); } catch { /* storage blocked */ }
 
 const icon = (k) => {
   const ns = 'http://www.w3.org/2000/svg';
@@ -117,7 +113,6 @@ function groupBar(sec, page) {
     }, h('span', { text: t(`med_g_${g}`) }), n ? h('span', { class: 'med-gbtn-n', text: String(n) }) : null);
     b.addEventListener('click', () => {
       if (groups.has(g)) groups.delete(g); else groups.add(g);
-      storageSet(GROUP_KEY, JSON.stringify([...groups]));
       b.setAttribute('aria-pressed', String(groups.has(g)));
       applyGroups(sec);
     });

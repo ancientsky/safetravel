@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for the scripts that decide what gets published (.github/scripts/): deployable-ref.sh, live-commit.sh and
 # check-data-commit.sh. Builds a throw-away git repository and a throw-away "published site" (a local web server that
-# serves version.json), then plays the situations the workflows meet.
+# serves version.json), then plays the situations the workflows meet. Also the intranet mirror's monitoring probe
+# (scripts/mirror/safetravel-sync.sh --check) on a throw-away state directory.
 #
 #   bash tests/deploy-scripts.test.sh        needs bash, git, curl, python3; no network
 set -euo pipefail
@@ -140,6 +141,34 @@ git -C "$O" rm -q .github/scripts/extra.sh
 C9=$(commit "remove the added script")
 expect "a file a data commit added, removed again: passes" "$(check "$C7" "$C9")" "pass"
 expect "…and is refused while it is there" "$(check "$C7" "$B8")" "refused"
+
+echo "== safetravel-sync.sh --check (mirror monitoring)"
+M=$W/mirror
+mkdir -p "$M/state" "$M/releases/r1/data" "$M/www"
+ln -s ../releases/r1 "$M/www/safetravel"
+iso_ago() { python3 -c 'import datetime, sys; print((datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))) - datetime.timedelta(minutes=int(sys.argv[1]))).isoformat(timespec="seconds"))' "$1"; }
+gen() { printf '{"generated_at": "%s", "flights": []}\n' "$(iso_ago "$2")" > "$M/releases/r1/data/$1"; }
+mcheck() { # prints "<exit code> <first word>" and keeps the full line in $W/log
+  local rc=0
+  SAFETRAVEL_CONF=/dev/null BASE=$M bash "$ROOT/scripts/mirror/safetravel-sync.sh" --check >"$W/log" 2>&1 || rc=$?
+  echo "$rc $(cut -d' ' -f1 "$W/log")"
+}
+touch "$M/state/last_success"; gen meta.json 60; gen arrivals.json 5
+expect "site and arrivals fresh: OK" "$(mcheck)" "0 OK"
+if grep -q 'arrivals 5 min old' "$W/log"; then ok "…and it reports the arrivals age"; else no "arrivals age" "$(cat "$W/log")"; fi
+gen arrivals.json 180
+expect "site fresh, arrivals 3 h old (download failing, old copy kept): WARNING" "$(mcheck)" "1 WARNING"
+if grep -q 'arrivals board stale' "$W/log"; then ok "…naming the arrivals board"; else no "stale text" "$(cat "$W/log")"; fi
+rm "$M/releases/r1/data/arrivals.json"
+expect "site fresh, arrivals.json missing: WARNING" "$(mcheck)" "1 WARNING"
+echo 'not json' > "$M/releases/r1/data/arrivals.json"
+expect "site fresh, arrivals.json unreadable: WARNING" "$(mcheck)" "1 WARNING"
+rm "$M/releases/r1/data/arrivals.json"
+expect "ARR_WARN_MIN=0 turns the arrivals check off" "$(ARR_WARN_MIN=0 mcheck)" "0 OK"
+gen arrivals.json 2
+expect "arrivals recovered: OK again" "$(mcheck)" "0 OK"
+gen arrivals.json 180; touch -d '3 hours ago' "$M/state/last_success"
+expect "sync itself 3 h old and arrivals stale: still CRITICAL" "$(mcheck)" "2 CRITICAL"
 
 echo
 echo "deploy scripts: $((pass + fail)) checks, $pass passed, $fail failed"

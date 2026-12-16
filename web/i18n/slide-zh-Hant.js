@@ -62,4 +62,6 @@ export default {
   empty_hint: '請確認 slides.json 中的 active、from／until，或本機的隱藏設定。',
   updated: '海報清單已更新',
   dl_pdf_print: 'PDF：按「列印／存成 PDF」，目的地選「另存為 PDF」，每張海報一頁（依目前的直式／橫式）。',
+  // short source line at the bottom of the screen (not in exports / print) (#61)
+  disclaimer_short: 'SafeTravel TW・海報來源：疾管署・以各機關最新公告為準',
 };

@@ -8,7 +8,8 @@ import { loadTravelmed, getJSON, telHref, webHref, mapsHref } from './trip-data.
 import { clean } from './util.js';
 import { createMore } from './trip-more.js';
 
-// session windows used for "open now" (CDC gives only 早 / 午 / 夜): 08:00-12:00, 13:30-17:30, 18:00-21:30
+// session windows used for "in session now" (CDC gives only 早 / 午 / 夜): 08:00-12:00, 13:30-17:30, 18:00-21:30.
+// Assumed windows, not the hospital's real hours (or holidays): the labels say "per published hours" (#44).
 const SLOTS = [[480, 720], [810, 1050], [1080, 1290]];
 const ZH = 'zh-Hant';
 const PHONE_FIRST = 6; // clinics listed on a phone before "show all" (trip-more.js)

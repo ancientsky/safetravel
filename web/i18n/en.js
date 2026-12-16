@@ -7,7 +7,7 @@ export default {
   title: 'Global Travel Health Radar',
   title_short: 'Health Radar',
   subtitle: 'SafeTravel TW · Taiwan CDC travel notices × live TPE routes',
-  brand_kicker: 'TW-CDC // GLOBAL HEALTH RADAR',
+  brand_kicker: 'SafeTravel TW // GLOBAL HEALTH RADAR',
   skip_to_search: 'Skip to search',
   clock_label: 'Taipei time',
   sound_label: 'Sound',
@@ -212,7 +212,7 @@ export default {
 
   // ---- inbound flights board (quarantine stations) ----
   board_title: 'Arrivals board',
-  board_kicker: 'TW-CDC // INBOUND BOARD',
+  board_kicker: 'SafeTravel TW // INBOUND BOARD',
   board_back: 'Map',
   board_back_title: 'Back to the Global Travel Health Radar map',
   arr_page_link: 'Full screen',
@@ -310,7 +310,7 @@ export default {
   watch_noted: 'Destinations with reported cases',
   watch_idle: 'Listed, but no scheduled flights this month',
   watch_tip_idle: 'No scheduled flights this month (seasonal or suspended)',
-  watch_source: 'Source: ',
+  watch_source: 'Route source: ',
   watch_fit: 'Focus map',
   watch_tip_flights: ({ hub }) => `Direct flights from ${hub} per month`,
   watch_tip_tpe: 'This airport also has direct flights to Taoyuan',
@@ -563,4 +563,12 @@ export default {
   fresh_cdc_failed: 'Taiwan CDC data could not be refreshed; showing data from {time}',
   fresh_cdc_failed_short: 'CDC refresh failed · {time}',
   fresh_cdc_never: 'an unknown time',
+  // outbreak route watch: outbreak source and review date (#51)
+  watch_outbreak_source: 'Outbreak source: ',
+  watch_outbreak_none: 'Outbreak source not given',
+  watch_review_by: ({ d }) => `review by ${d}`,
+  watch_review_tag: 'Needs review',
+  watch_review_due: 'Outbreak info needs review',
+  // arrivals.html: short source line in the header, always visible on the board (#61)
+  board_disclaimer: 'Sources: Taiwan CDC, MOFA, MOTC TDX · Official announcements prevail',
 };

@@ -46,6 +46,8 @@ HTTP_TIMEOUT=${HTTP_TIMEOUT:-60}
 WARN_AFTER_MIN=${WARN_AFTER_MIN:-30}      # --check: last successful sync older than this -> WARNING
 CRIT_AFTER_MIN=${CRIT_AFTER_MIN:-120}     #                                                 -> CRITICAL
 DATA_WARN_HOURS=${DATA_WARN_HOURS:-26}    # --check: data/meta.json older than this -> WARNING (upstream stalled)
+ARR_WARN_MIN=${ARR_WARN_MIN:-60}          # --check: data/arrivals.json older than this, missing or unreadable -> WARNING
+                                          #          (0 = do not check; e.g. a mirror without the arrivals board)
 
 REPO=$BASE/repo            # sparse, shallow git checkout (web/ only)
 RELEASES=$BASE/releases    # one directory per published version, unchanged files hard-linked
@@ -316,9 +318,15 @@ do_rollback() {
   log "to hold this version, stop the timer: systemctl stop safetravel-sync.timer"
 }
 
+generated_epoch() { # generated_epoch <json file>: its top-level generated_at as Unix seconds, or nothing
+  python3 -c 'import datetime, json, sys
+v = json.load(open(sys.argv[1], encoding="utf-8"))["generated_at"]
+print(int(datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()))' "$1" 2>/dev/null || true
+}
+
 do_check() {
   trap - ERR
-  local now age code=0 msg=() gen_s hours
+  local now age code=0 msg=() gen_s hours arr_s arr_min
   now=$(date +%s)
   if [ ! -f "$STATE/last_success" ]; then
     echo "CRITICAL - SafeTravel mirror has never synced successfully"; exit 2
@@ -328,14 +336,26 @@ do_check() {
   elif [ "$age" -ge "$WARN_AFTER_MIN" ]; then code=1; msg+=("last successful sync ${age} min ago")
   else msg+=("synced ${age} min ago"); fi
   # generated_at is ISO 8601 with an offset ("2026-11-03T11:54:19+08:00"): parsed in python3, not with "date -d"
-  gen_s=$(python3 -c 'import datetime, json, sys
-print(int(datetime.datetime.fromisoformat(json.load(open(sys.argv[1], encoding="utf-8"))["generated_at"]).timestamp()))' "$LIVE/data/meta.json" 2>/dev/null || true)
+  gen_s=$(generated_epoch "$LIVE/data/meta.json")
   if [ -n "$gen_s" ]; then
     hours=$(( (now - gen_s) / 3600 ))
     msg+=("data ${hours} h old")
     if [ "$hours" -ge "$DATA_WARN_HOURS" ] && [ "$code" -lt 1 ]; then code=1; msg+=("(upstream update stalled?)"); fi
   else
     [ "$code" -lt 1 ] && code=1; msg+=("data/meta.json unreadable")
+  fi
+  # the arrivals snapshot has its own clock: a failed download keeps the previous copy (fetch_arrivals) and the sync
+  # still succeeds, and a stalled GitHub workflow serves an old file. The quarantine board is only "live" while fresh.
+  if [ "$ARR_WARN_MIN" -gt 0 ] 2>/dev/null; then
+    arr_s=$(generated_epoch "$LIVE/data/arrivals.json")
+    if [ -n "$arr_s" ]; then
+      arr_min=$(( (now - arr_s) / 60 ))
+      [ "$arr_min" -ge 0 ] || arr_min=0
+      msg+=("arrivals ${arr_min} min old")
+      if [ "$arr_min" -ge "$ARR_WARN_MIN" ]; then [ "$code" -lt 1 ] && code=1; msg+=("(arrivals board stale: check the airport's own flight information)"); fi
+    else
+      [ "$code" -lt 1 ] && code=1; msg+=("data/arrivals.json missing or unreadable")
+    fi
   fi
   msg+=("release $(basename "$(readlink -f "$LIVE" 2>/dev/null)")")
   local label=OK; [ "$code" = 1 ] && label=WARNING; [ "$code" = 2 ] && label=CRITICAL
@@ -381,6 +401,7 @@ do_selftest() {
     && ok "pruning keeps the newest releases and the live one" || no "pruning left: $n"
   # status file and the monitoring probe (dates are parsed in python3)
   mkdir -p "$LIVE/data"; printf '{"generated_at": "%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" > "$LIVE/data/meta.json"
+  cp "$LIVE/data/meta.json" "$LIVE/data/arrivals.json"
   write_status ok selftest; touch "$STATE/last_success"
   json_ok "$STATE/status.json" last_success && ok "status.json written and readable" || no "status.json"
   v=$( ( do_check ) 2>&1 ); case "$v" in OK\ -*|WARNING\ -*data*h\ old*) ok "--check answers: ${v:0:80}" ;; *) no "--check answered: $v" ;; esac

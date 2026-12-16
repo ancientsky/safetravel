@@ -2,7 +2,8 @@
 
     python -m pipeline watch            (also runs at the end of `python -m pipeline export`)
 
-Input:  data/manual/watch/<id>.json (hub, titles, reason, source, country map, coordinate overrides)
+Input:  data/manual/watch/<id>.json (hub, titles, reason, route source, outbreak source + review date, country map,
+        coordinate overrides)
         + the routes CSV it names (Country, City_Airport|City, IATA|Code, Monthly_Flights|Flights_Per_Month[, City_zh]);
         optional "notes" {IATA: {zh, en}} flag destinations (e.g. a reported exported case).
 Output: web/data/watch.json (contract in docs/DATA_CONTRACT.md). Coordinates come from web/data/airports.json,
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from pathlib import Path
 
 from . import common as C
@@ -20,7 +22,12 @@ WATCH_DIR = C.ROOT / "data" / "manual" / "watch"
 # accepted spellings of the CSV columns (lists are pasted from different sources)
 COLS = {"iata": ("IATA", "Code"), "city": ("City_Airport", "City"), "monthly": ("Monthly_Flights", "Flights_Per_Month"),
         "country": ("Country",), "city_zh": ("City_zh",)}
-TEXT_KEYS = ("title_zh", "title_en", "reason_zh", "reason_en", "source_zh", "source_en", "hub_zh", "hub_en")
+TEXT_KEYS = ("title_zh", "title_en", "reason_zh", "reason_en", "source_zh", "source_en", "hub_zh", "hub_en",
+             "outbreak_source_zh", "outbreak_source_en")
+# where the outbreak itself is verified (separate from the route list source) and when the reason must be re-checked;
+# both YYYY-MM-DD (Asia/Taipei calendar days). After review_by the page tags the reason "needs review".
+DATE_KEYS = ("outbreak_as_of", "review_by")
+DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _col(row: dict, key: str) -> str:
@@ -67,8 +74,19 @@ def build_set(spec: dict, base: Path, airports: dict) -> dict:
     if missing:
         C.log.warning("watch %s: no coordinates for %s (dropped)", spec["id"], ", ".join(missing))
     url = str(spec.get("source_url") or "")
+    ourl = str(spec.get("outbreak_url") or "")
+    days = {}
+    for k in DATE_KEYS:
+        v = str(spec.get(k) or "").strip()
+        if v and not DAY.match(v):
+            C.log.warning("watch %s: %s %r is not YYYY-MM-DD (ignored)", spec["id"], k, v)
+            v = ""
+        days[k] = v
+    if not days["review_by"]:
+        C.log.warning("watch %s: no review_by date", spec["id"])
     doc = {"id": spec["id"], **{k: C.nfkc(spec.get(k, "")) for k in TEXT_KEYS}, "as_of": spec.get("as_of", ""),
            **({"source_url": url} if url.startswith("https://") else {}),
+           **({"outbreak_url": ourl} if ourl.startswith("https://") else {}), **days,
            "hub": {"iata": hub, "country": spec.get("hub_country") or ap.get("country", ""),
                    "lat": round(float(hlat), 4), "lon": round(float(hlon), 4)},
            "routes": routes,

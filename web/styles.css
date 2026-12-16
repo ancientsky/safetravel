@@ -1518,6 +1518,14 @@ body.watch-on .flights-canvas { opacity: .4; }
   .watch-menu { left: 8px !important; right: 8px; width: auto !important; max-height: 70vh; }
 }
 .wt-src a { color: var(--fg-dim); }
+/* outbreak source on its own line (the route source sits beside "Focus map"); stale reasons after review_by (#51) */
+.wt-osrc { flex-basis: 100%; color: var(--fg-dim); }
+.wt-reason.is-stale { color: var(--fg-dim); font-weight: 400; }
+.wt-review {
+  font-style: normal; font-weight: 600; font-size: calc(10px * var(--ts)); padding: 0 5px; margin-right: 2px;
+  border: 1px solid var(--watch); border-radius: 3px; color: var(--watch);
+}
+.wt-hub-sub.is-stale { fill: var(--fg-dim); }
 
 /* ---------- MOFA / MAC travel-warning layer (grey · yellow · orange · red) ---------- */
 :root {
@@ -1927,6 +1935,16 @@ body.panel-open .wx-bar { transform: translateX(calc(-1 * (var(--panel-w) + var(
 /* the page header already says what this is: the board keeps only its window kicker */
 .arrivals.is-standalone #arr-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 1000px) { .board-head .brand-kicker { display: none; } }
+/* short "sources · official announcements prevail" line: between the title and the clock on wide screens, else on its own row (#61) */
+.board-disc {
+  flex: 1 1 0; min-width: 0; margin: 0; text-align: center;
+  font-size: calc(12px * var(--ts-hud)); line-height: 1.35; color: var(--fg-dim);
+}
+@media (max-width: 1499px) {
+  .board-head { flex-wrap: wrap; row-gap: 2px; }
+  .board-disc { order: 3; flex: 1 0 100%; text-align: left; }
+}
+@media (max-width: 760px) { .board-disc { font-size: calc(11px * var(--ts-hud)); } }
 @media (min-width: 1000px) { /* wide screens: two columns of rows */
   .board-page .arrivals.is-standalone .arr-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
 }

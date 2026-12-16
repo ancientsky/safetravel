@@ -100,6 +100,14 @@ body.idle, body.idle * { cursor: none !important; }
   color: #dcffe9; background: #050a07; font: 600 44px/1.4 var(--ui);
 }
 .stage-msg[hidden] { display: none; }
+/* short source line: bottom centre, in the strip under the brand bar's text; screen only (#61) */
+.stage-disc {
+  position: absolute; left: 50%; bottom: 3px; z-index: 9; translate: -50% 0; margin: 0; padding: 1px 12px;
+  max-width: calc(100% - 48px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font: 600 15px/1.3 var(--ui); color: #4b5565; background: rgba(255, 255, 255, .82); border-radius: 999px; pointer-events: none;
+}
+[data-orient="landscape"] .stage-disc { left: 160px; translate: none; } /* under the URL, clear of the hotline text */
+html.still .stage-disc { display: none; }
 .stage-msg span { font-size: 30px; font-weight: 400; color: #9cc3ad; }
 
 /* progress bar + dots: drawn on the canvas, hidden in print / export */
@@ -673,5 +681,5 @@ body.idle .ctl-open, body.ctl-on .ctl-open { opacity: 0; pointer-events: none; }
   [data-orient="landscape"] .slide { width: 1920px; height: 1080px; page: landscape; }
   .slide:last-child { break-after: auto; }
   .slide, .slide * { animation: none !important; transition: none !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .chrome, .ctl, .ctl-open, .stage-msg, .noscript { display: none !important; }
+  .chrome, .ctl, .ctl-open, .stage-msg, .stage-disc, .noscript { display: none !important; }
 }
