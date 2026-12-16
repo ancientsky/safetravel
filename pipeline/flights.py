@@ -108,11 +108,27 @@ _CJK = re.compile(r"[\u3400-\u9fff]")
 # and travellers call the place. TDX calls BKK 「蘇萬那普國際機場」; staff know it as Bangkok, so Bangkok's second
 # airport 廊曼 (DMK) carries the city name too. The old names stay
 # searchable through pipeline/airport_alias.json.
-PREFERRED_ZH = {"BKK": "曼谷", "DMK": "曼谷廊曼"}
+PREFERRED_ZH = {"BKK": "曼谷", "DMK": "曼谷廊曼", "IST": "伊斯坦堡"}  # TDX: 「伊斯坦堡新機場」 -> 伊斯坦堡新
 
 
 def preferred_zh(iata: str, zh: str) -> str:
     return PREFERRED_ZH.get((iata or "").upper(), zh)
+
+
+def garbled(s: str) -> bool:
+    """TDX replaces letters its database cannot store with '?' (İstanbul Havalimanı -> '?stanbul Havaliman?',
+    Brno-Tuřany -> 'Brno-Tu?any'); no real place name holds '?' or U+FFFD."""
+    return "?" in (s or "") or "\ufffd" in (s or "")
+
+
+def clean_name(s: str) -> str:
+    """The name, or '' when it is garbled: callers then fall back to airports.json / airport_zh.json."""
+    return "" if garbled(s) else (s or "")
+
+
+def tdx_name(iata: str, en: str, zh: str) -> tuple[str, str]:
+    """(en, zh) of a TDX airport name as shown on the site: garbled names dropped, PREFERRED_ZH applied."""
+    return clean_name(en), preferred_zh(iata, clean_name(zh))
 
 
 def zh_name(s: str) -> str:
@@ -472,14 +488,14 @@ def aggregate(recs: list[Rec], day: str, zh_fallback: dict | None = None, name_s
     zh: dict[str, Counter] = defaultdict(Counter)
     for rs in [recs] + (name_sources or []):
         for r in rs:
-            if r.city_en:
+            if r.city_en and not garbled(r.city_en):
                 en[r.iata][r.city_en] += 1
-            if zh_name(r.city_zh):
+            if zh_name(r.city_zh) and not garbled(r.city_zh):
                 zh[r.iata][r.city_zh] += 1
     routes = []
     for iata in sorted(set(dep) | set(arr)):
         al = op_airlines[iata] or any_airlines[iata]
-        nen, nzh = names.get(iata, ("", ""))
+        nen, nzh = tdx_name(iata, *names.get(iata, ("", "")))
         routes.append({
             "iata": iata,
             "departures": dep[iata], "arrivals": arr[iata],

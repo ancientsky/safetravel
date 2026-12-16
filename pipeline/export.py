@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import common as C
 from . import db
+from . import flights as F
 
 HUB = {"iata": "TPE", "name_en": "Taiwan Taoyuan International Airport", "name_zh": "臺灣桃園國際機場",
        "lat": 25.0777, "lon": 121.233}
@@ -307,8 +308,9 @@ def build_flights(conn, generated_at: str, previous: dict | None):
             unmatched += 1
             continue
         routes.append({
-            "iata": r["iata"], "city_en": r["city_en"] or ap.get("city") or r["iata"],
-            "city_zh": r["city_zh"] or r["city_en"] or ap.get("city") or r["iata"],
+            # rows stored before the garbled-name check may still hold TDX's '?stanbul Havaliman?'
+            "iata": r["iata"], "city_en": F.clean_name(r["city_en"]) or ap.get("city") or r["iata"],
+            "city_zh": F.preferred_zh(r["iata"], F.clean_name(r["city_zh"]) or F.clean_name(r["city_en"]) or ap.get("city") or r["iata"]),
             "country": ap.get("country", ""), "lat": ap["lat"], "lon": ap["lon"],
             "departures": r["departures"], "arrivals": r["arrivals"], "airlines": json.loads(r["airlines_json"] or "[]")})
     out = {
@@ -355,8 +357,8 @@ def build_hubs(conn, airports: dict, tpe_day: str) -> dict:
                 unmatched += 1
                 continue
             routes.append({
-                "iata": r["iata"], "city_en": r["city_en"] or a.get("city") or r["iata"],
-                "city_zh": r["city_zh"] or r["city_en"] or a.get("city") or r["iata"],
+                "iata": r["iata"], "city_en": F.clean_name(r["city_en"]) or a.get("city") or r["iata"],
+                "city_zh": F.preferred_zh(r["iata"], F.clean_name(r["city_zh"]) or F.clean_name(r["city_en"]) or a.get("city") or r["iata"]),
                 "country": a.get("country", ""), "lat": a["lat"], "lon": a["lon"],
                 "departures": r["departures"], "arrivals": r["arrivals"], "airlines": json.loads(r["airlines_json"] or "[]")})
         out[code] = {

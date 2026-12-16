@@ -146,5 +146,5 @@ def parse_airports(obj) -> dict[str, tuple[str, str, str]]:
         parts = [x.strip() for x in en.split(" / ")]
         if len(parts) > 1 and len({x.lower() for x in parts}) == 1:
             en = parts[0]  # "Fukushima / Fukushima" (city / airport with the same name)
-        out[iata] = (F.tidy_city(en), F.preferred_zh(iata, F.tidy_city(zh)), str(r.get("AirportNationality") or "").upper())
+        out[iata] = (*F.tdx_name(iata, F.tidy_city(en), F.tidy_city(zh)), str(r.get("AirportNationality") or "").upper())
     return out

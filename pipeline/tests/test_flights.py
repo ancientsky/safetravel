@@ -132,3 +132,20 @@ def test_bangkok_suvarnabhumi_is_shown_as_bangkok():
     assert F.preferred_zh("bkk", "蘇萬那普") == "曼谷" and F.preferred_zh("NRT", "東京成田") == "東京成田"
     recs = [F.Rec("A", "BKK", "CI834", "CI", "Bangkok", "蘇萬那普", DAY, "10:00")]
     assert F.aggregate(recs, DAY)[0]["city_zh"] == "曼谷"  # no TDX name cache: the FIDS row's name is replaced too
+
+
+def test_garbled_tdx_names_fall_back():
+    """TDX stores letters outside its character set as '?': İstanbul Havalimanı arrives as '?stanbul Havaliman?'."""
+    names = tdx.parse_airports([
+        {"AirportIATA": "IST", "AirportName": {"Zh_tw": "伊斯坦堡新機場", "En": "?stanbul Havaliman?"}},
+        {"AirportIATA": "BRQ", "AirportName": {"Zh_tw": "布林諾Tu?any機場", "En": "Brno-Tu?any Airport"}},
+        {"AirportIATA": "SZB", "AirportName": {"Zh_tw": "蘇丹阿都阿?沙機場", "En": "Sultan Abdul Aziz Shah Airport"}},
+    ])
+    assert names["IST"][:2] == ("", "伊斯坦堡") and names["BRQ"][:2] == ("", "")
+    assert names["SZB"][:2] == ("Sultan Abdul Aziz Shah", "")
+    assert F.garbled("Brno-Tu?any") and F.garbled("a�b") and not F.garbled("Istanbul")
+    # old cache rows and FIDS text: the English name comes from the FIDS rows only when they are clean
+    recs = [F.Rec("A", "IST", "TK24", "TK", "?stanbul", "伊斯坦堡", DAY, "05:00")]
+    r = F.aggregate(recs, DAY, names={"IST": ("?stanbul Havaliman?", "伊斯坦堡新")})[0]
+    assert r["city_en"] == "" and r["city_zh"] == "伊斯坦堡"
+

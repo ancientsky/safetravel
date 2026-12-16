@@ -340,7 +340,7 @@ def lookups(db_file: Path | None = None) -> tuple[dict, dict, dict]:
             con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
             try:
                 for iata, zh, en, country in con.execute("SELECT iata, zh, en, country FROM airports_tdx"):
-                    names[iata] = (en or "", F.preferred_zh(iata, zh or ""))
+                    names[iata] = F.tdx_name(iata, en or "", zh or "")
                     if country and not countries.get(iata):
                         countries[iata] = country
             finally:

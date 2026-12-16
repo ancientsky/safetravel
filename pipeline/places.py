@@ -36,7 +36,8 @@ def build_doc(conn, out_dir) -> dict:
     tdx = {}
     if conn is not None:
         for r in conn.execute("SELECT iata, zh, en, country FROM airports_tdx"):
-            tdx[r["iata"]] = (_clean(F.preferred_zh(r["iata"], r["zh"] or "")), _clean(r["en"]), (r["country"] or "").upper())
+            en, zh = F.tdx_name(r["iata"], r["en"] or "", r["zh"] or "")
+            tdx[r["iata"]] = (_clean(zh), _clean(en), (r["country"] or "").upper())
     zh_fb = C.load_json(C.ROOT / "pipeline" / "airport_zh.json", {}) or {}
     curated = {k: v for k, v in (C.load_json(C.ROOT / "pipeline" / "airport_alias.json", {}) or {}).items()
                if IATA.match(k) and isinstance(v, list)}
