@@ -537,4 +537,9 @@ export default {
   menu_dark: '深色',
   menu_light: '淺色',
   menu_tip: '地圖：單指點選國家看詳情，雙指移動、縮放；圖例上的等級可點選篩選。',
+  // m.html: one CDC report about several countries (#58)
+  m_news_multi: '多國報導',
+  m_news_multi_sep: '：',
+  m_news_multi_tip: '此公告涵蓋多個國家，摘要不一定是這個國家，請看疾管署原文',
+  m_news_multi_tip_all: '此公告涵蓋多個國家，摘要可能只談其中幾國，請看疾管署原文',
 };

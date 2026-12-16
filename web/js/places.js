@@ -7,6 +7,12 @@ const norm = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s
 const CJK = /[㐀-鿿]/;
 
 let loading = null;
+// The two files are kept once they arrive. A file that failed (a moment offline on a phone) is asked for again on a
+// later loadPlaces() call, at most every RETRY_MS, so the search recovers without a page reload.
+const RETRY_MS = 4000;
+let shards = { pl: null, ap: null };
+let incomplete = false;
+let retryAt = 0;
 let places = null; // [{ code, iso, zh, en, name, alias, kind: 'airport' | 'city', keys: [normalised strings] }]
 let airportsByCode = new Map();
 
@@ -18,9 +24,12 @@ async function getJSON(url) {
 
 /** Start loading the place index (idempotent); resolves when search can include places. */
 export function loadPlaces() {
-  if (!loading) {
-    loading = Promise.all([getJSON('data/places.json').catch(() => null), getJSON('data/airports.json').catch(() => null)])
+  if (!loading || (incomplete && Date.now() >= retryAt)) {
+    incomplete = false; // the request in flight is shared (no duplicate requests)
+    loading = Promise.all([shards.pl || getJSON('data/places.json').catch(() => null), shards.ap || getJSON('data/airports.json').catch(() => null)])
       .then(([pl, ap]) => {
+        shards = { pl, ap };
+        if (!pl || !ap) { incomplete = true; retryAt = Date.now() + RETRY_MS; }
         const byCode = new Map();
         const list = [];
         for (const p of pl?.places || []) {
@@ -53,6 +62,8 @@ export function loadPlaces() {
 }
 
 export const placesReady = () => !!places;
+/** Both place files loaded (false after a failed file, until a later loadPlaces() has fetched it). */
+export const placesComplete = () => !!places && !incomplete;
 
 /**
  * Does the airport with this IATA code answer to q (code, Chinese / English name, city, alias: "名古屋" or "Nagoya"

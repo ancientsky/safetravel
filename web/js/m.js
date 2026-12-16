@@ -100,13 +100,20 @@ function flightRow(f, now) {
     </li>`;
 }
 
-function newsItem(it) {
+/** One outbreak news item; `sel` is the country of the card it is shown on (a string), when there is one. */
+function newsItem(it, sel) {
   const h = pick(it, 'headline');
   const s = pick(it, 'summary');
   const url = safeUrl(it.url);
-  const isos = (Array.isArray(it.countries) ? it.countries : []).filter((c) => ISO2.test(c)).slice(0, 4);
+  const iso = typeof sel === 'string' && ISO2.test(sel) ? sel : ''; // .map(newsItem) passes the index here
+  const all = [...new Set((Array.isArray(it.countries) ? it.countries : []).filter((c) => ISO2.test(c)))];
+  // the card's own country first, so it is never cut off by the four-tag limit
+  const isos = (all.includes(iso) ? [iso, ...all.filter((c) => c !== iso)] : all).slice(0, 4);
+  // one CDC report about several countries has one short summary, which may be about another of them
+  const tip = all.length > 1 ? t(iso ? 'm_news_multi_tip' : 'm_news_multi_tip_all') : '';
+  const multi = tip ? `<span class="n-multi" title="${esc(tip)}" data-testid="news-multi">${esc(t('m_news_multi'))}<span class="sr-only">${esc(t('m_news_multi_sep'))}${esc(tip)}</span></span>` : '';
   return `<li class="n-item">
-      <div class="n-meta"><span class="mono">${esc(fmtDay(it.date))}</span>${it.ai ? `<span class="n-ai">${esc(t('m_ai'))}</span>` : ''}<span>${esc(pick(it, 'disease').text)}</span></div>
+      <div class="n-meta"><span class="mono">${esc(fmtDay(it.date))}</span>${it.ai ? `<span class="n-ai">${esc(t('m_ai'))}</span>` : ''}<span>${esc(pick(it, 'disease').text)}</span>${multi}</div>
       <h3>${esc(h.text)}</h3>
       <p>${esc(truncate(s.text, 220))}</p>
       <div class="n-foot">${isos.map((c) => chip(c)).join('')}${url ? `<a class="m-chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(t('m_source'))} ↗</a>` : ''}</div>
@@ -210,7 +217,7 @@ function renderCard() {
   }
   const items = (recent?.items || []).filter((it) => Array.isArray(it.countries) && it.countries.includes(iso)).slice(0, 5);
   const news = `<div class="c-block"><h3>${esc(t('m_news_country'))}</h3>${!recent ? `<p class="c-text">${esc(t('m_loading'))}</p>`
-    : items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="c-text">${esc(t('m_news_none'))}</p>`}</div>`;
+    : items.length ? `<ul class="n-list">${items.map((it) => newsItem(it, iso)).join('')}</ul>` : `<p class="c-text">${esc(t('m_news_none'))}</p>`}</div>`;
   const actions = `<div class="c-actions">
       <a class="m-btn" href="./#/country/${esc(iso)}">${esc(t('m_on_map'))}</a>
       <a class="m-btn" href="trip.html#${esc(iso)}">${esc(t('m_trip_full'))}</a>
@@ -273,16 +280,50 @@ function renderNews() {
     ${items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(recent.failed ? t('m_load_failed') : t('m_none'))}</p>`}`;
 }
 
-function rerender() {
+function rerender(key = focusKey()) {
   if (!app.role) return;
   if (app.view === 'card') renderCard();
   else if (app.view === 'flights') renderFlights();
   else if (app.view === 'news') renderNews();
   else renderHome();
+  restoreFocus(key);
+}
+
+// ---------------------------------------------------------------- keyboard focus across re-renders
+// Views are rebuilt with innerHTML (officers: every minute when the flights refresh), which would drop the keyboard
+// focus to <body>. Remember which control had it, by its data attribute, and put it back on the new copy.
+const FOCUS_ATTRS = ['data-fid', 'data-fwin', 'data-fcp', 'data-frisk', 'data-fairport', 'data-nrisk', 'data-go', 'data-back', 'data-iso', 'href'];
+function focusKey() {
+  const el = document.activeElement;
+  const view = el?.closest?.('#m-main [data-view]');
+  if (!view) return null;
+  if (el.matches('.c-head h2')) return { heading: true };
+  const a = FOCUS_ATTRS.find((x) => el.hasAttribute(x));
+  if (!a) return { sel: '' };
+  const sel = `[${a}="${CSS.escape(el.getAttribute(a))}"]`;
+  return { sel, i: [...view.querySelectorAll(sel)].indexOf(el) };
+}
+function focusCardHeading() {
+  const h = $('#view-card .c-head h2');
+  if (!h || app.view !== 'card') return false;
+  h.tabIndex = -1;
+  h.focus({ preventScroll: true });
+  return true;
+}
+function restoreFocus(key) {
+  if (!key) return;
+  const cur = document.activeElement;
+  if (cur && cur !== document.body && cur.isConnected) return; // still on a live control
+  if (key.heading && focusCardHeading()) return;
+  const all = key.sel ? [...$(`#view-${app.view}`).querySelectorAll(key.sel)] : [];
+  const el = all[Math.min(Math.max(key.i, 0), all.length - 1)];
+  (el || $('#m-main')).focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- routing: #/c/XX · #/flights · #/news · (home)
 function route() {
+  const key = focusKey();
+  const prev = app.view;
   const h = location.hash;
   let m;
   if ((m = /^#\/c\/([A-Z]{2})$/.exec(h))) { app.view = 'card'; app.iso = m[1]; }
@@ -291,8 +332,12 @@ function route() {
   else app.view = 'home';
   for (const v of ['home', 'card', 'flights', 'news']) $(`#view-${v}`).hidden = app.view !== v;
   const tab = app.view === 'card' ? 'home' : app.view;
-  document.querySelectorAll('.m-tab[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
-  rerender();
+  document.querySelectorAll('.m-tab[data-tab]').forEach((b) => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  rerender(prev === app.view ? key : null);
+  // a destination was chosen (search, list row, country chip): the keyboard / screen reader goes to its heading;
+  // focus left behind in a view that was just hidden goes to <main> rather than to <body>
+  if (!(app.focusCard && focusCardHeading()) && key && prev !== app.view) $('#m-main').focus({ preventScroll: true });
+  app.focusCard = false;
   if (app.view === 'card') document.title = `${countryName(app.iso)} · ${t('m_title')}`;
   else document.title = `${t('m_title')} · SafeTravel TW`;
 }
@@ -315,10 +360,30 @@ function setRole(role, { save = true } = {}) {
   if (app.role !== 'officer' && location.hash === '#/flights') go('');
   else route();
 }
+// a native modal <dialog>: the page behind it is inert. On the first visit (no role yet) it cannot be dismissed;
+// later it returns the focus to the role button that opened it.
+let roleOpener = null;
 function openRoleDialog() {
   const d = $('#role-dialog');
-  d.hidden = false;
+  if (d.open) return;
+  roleOpener = app.role ? $('[data-testid="role-toggle"]') : null;
+  d.showModal();
   (d.querySelector('[aria-pressed="true"]') || d.querySelector('.role-opt')).focus();
+}
+function bindRoleDialog() {
+  const d = $('#role-dialog');
+  d.addEventListener('cancel', (e) => { if (!app.role) e.preventDefault(); }); // Esc on the first visit
+  d.addEventListener('close', () => {
+    if (!app.role) { openRoleDialog(); return; } // closed anyway (a repeated Esc is not always cancelable): reopen
+    const to = roleOpener?.isConnected ? roleOpener : $('#m-q');
+    roleOpener = null;
+    to.focus({ preventScroll: true });
+  });
+  d.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-role]');
+    if (b) { setRole(b.dataset.role); d.close(); return; }
+    if (e.target === d && app.role) d.close(); // the backdrop
+  });
 }
 
 // ---------------------------------------------------------------- search
@@ -399,6 +464,7 @@ function choose(i) {
   app.results = [];
   renderResults();
   $('#m-q').blur();
+  app.focusCard = true; // the keyboard / screen reader continues on the card's heading
   go(`#/c/${r.iso}`);
 }
 
@@ -430,6 +496,7 @@ async function main() {
   state.data.alerts = alerts;
   state.data.countries = countriesJson;
 
+  bindRoleDialog();
   const qRole = new URLSearchParams(location.search).get('role');
   const stored = storageGet(ROLE_KEY);
   if (qRole === 'officer' || qRole === 'public') setRole(qRole);
@@ -437,12 +504,6 @@ async function main() {
   else { app.role = null; openRoleDialog(); }
 
   window.addEventListener('hashchange', route);
-  $('#role-dialog').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-role]');
-    if (b) { $('#role-dialog').hidden = true; setRole(b.dataset.role); $('#m-q').focus({ preventScroll: true }); return; }
-    if (e.target === $('#role-dialog') && app.role) $('#role-dialog').hidden = true;
-  });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#role-dialog').hidden && app.role) $('#role-dialog').hidden = true; });
   $('[data-testid="role-toggle"]').addEventListener('click', openRoleDialog);
   document.querySelectorAll('.m-tab[data-tab]').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab === 'home' ? '#/' : `#/${b.dataset.tab}`)));
 
@@ -453,8 +514,8 @@ async function main() {
     const more = e.target.closest('[data-go]');
     if (more) { go(`#/${more.dataset.go}`); return; }
     const w = e.target.closest('[data-fwin]');
-    if (w) { app.fcfg.win = Number(w.dataset.fwin); saveFcfg(); renderFlights(); return; }
-    if (e.target.closest('[data-frisk]')) { app.fcfg.risk = !app.fcfg.risk; saveFcfg(); renderFlights(); return; }
+    if (w) { app.fcfg.win = Number(w.dataset.fwin); saveFcfg(); rerender(); return; }
+    if (e.target.closest('[data-frisk]')) { app.fcfg.risk = !app.fcfg.risk; saveFcfg(); rerender(); return; }
     const cp = e.target.closest('[data-fcp]');
     if (cp) { // several checkpoints can be on at once; 「全部」 clears the choice
       const id = cp.dataset.fcp;
@@ -462,21 +523,21 @@ async function main() {
       if (!id) cur.clear(); else if (cur.has(id)) cur.delete(id); else cur.add(id);
       app.fcfg.cps = [...cur].sort();
       saveFcfg();
-      renderFlights();
+      rerender();
       $('[data-testid="m-checkpoints"] [aria-pressed="true"]')?.focus({ preventScroll: true });
       return;
     }
     const nr = e.target.closest('[data-nrisk]');
-    if (nr) { app.newsRisk = nr.dataset.nrisk === '1'; renderNews(); return; }
+    if (nr) { app.newsRisk = nr.dataset.nrisk === '1'; rerender(); return; }
     if (e.target.closest('a')) return;
     const row = e.target.closest('[data-iso]');
-    if (row && ISO2.test(row.dataset.iso)) { app.hotFlight = row.dataset.fid || ''; go(`#/c/${row.dataset.iso}`); }
+    if (row && ISO2.test(row.dataset.iso)) { app.hotFlight = row.dataset.fid || ''; app.focusCard = true; go(`#/c/${row.dataset.iso}`); }
   });
   $('#m-main').addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.f-row[data-iso]')) { e.preventDefault(); e.target.click(); }
   });
   $('#m-main').addEventListener('change', (e) => {
-    if (e.target.matches('[data-fairport]')) { app.fcfg.airport = e.target.value; app.fcfg.cps = []; saveFcfg(); renderFlights(); }
+    if (e.target.matches('[data-fairport]')) { app.fcfg.airport = e.target.value; app.fcfg.cps = []; saveFcfg(); rerender(); }
   });
 
   const input = $('#m-q');

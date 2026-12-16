@@ -414,4 +414,7 @@ export default {
   more_all: 'Show all ({n})',
   more_less: 'Show fewer',
   to_top: 'Back to top',
+  // destination card: one CDC report about several countries (#58)
+  card_epi_multi: 'Multi-country report',
+  card_epi_multi_tip: 'This report covers several countries; the summary may be about another country. See the Taiwan CDC source.',
 };

@@ -540,4 +540,9 @@ export default {
   menu_dark: 'Dark',
   menu_light: 'Light',
   menu_tip: 'Map: tap a country for details, two fingers to pan and zoom; tap a level in the legend to filter.',
+  // m.html: one CDC report about several countries (#58)
+  m_news_multi: 'Multi-country report',
+  m_news_multi_sep: ': ',
+  m_news_multi_tip: 'This report covers several countries; the summary may be about another country. See the Taiwan CDC source.',
+  m_news_multi_tip_all: 'This report covers several countries; the summary may cover only some of them. See the Taiwan CDC source.',
 };
