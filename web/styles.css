@@ -1260,6 +1260,11 @@ body.arr-open .flights-canvas { opacity: .35; }
 .arr-cp-btn[hidden] { display: none; }
 .arr-cp-k { font-weight: 400; color: var(--fg-dim); font-size: .9em; }
 .arr-cp-btn.is-on { border-color: var(--cyan); color: var(--cyan); }
+/* a drop-down chevron drawn with borders, not a ▾ character: some TV browsers (LG webOS) have no font with ▾ and show a hollow box */
+.chev {
+  display: inline-block; flex: none; width: .4em; height: .4em; margin: 0 .15em 0 .1em;
+  border: solid currentColor; border-width: 0 .13em .13em 0; transform: translateY(-.12em) rotate(45deg);
+}
 .arr-cp-pop {
   position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 190px; display: grid; gap: 2px; padding: 6px;
   background: var(--bg); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow);

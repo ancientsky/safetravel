@@ -106,6 +106,11 @@ html[data-theme="light"] .osk {
 .osk-space { flex: 3.2 1 0; font-size: calc(var(--osk-fs) * 0.6); color: var(--osk-fg-dim); }
 .osk-mode { flex: 1.3 1 0; color: var(--osk-accent); }
 .osk-enter { flex: 1.5 1 0; color: var(--osk-accent); border-color: var(--osk-accent); }
+/* "done ⌄" / "hide ⌄": the chevron is drawn with borders (LG webOS has no font with ▾ and shows a hollow box) */
+.osk-down::after {
+  content: ""; display: inline-block; width: .4em; height: .4em; margin-left: .45em;
+  border: solid currentColor; border-width: 0 .13em .13em 0; transform: translateY(-.15em) rotate(45deg);
+}
 .osk-bksp { font-size: calc(var(--osk-fs) * 0.9); }
 /* number pad (age, weight, price): a narrow 3-column block, centred */
 .osk.osk-is-num { left: 50%; right: auto; width: min(420px, 100vw); transform: translateX(-50%); }

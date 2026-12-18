@@ -451,7 +451,7 @@ function init() {
       const rows = NUM_ROWS.map((row) => `<div class="osk-row">${row.map((k) => (k === 'bksp'
         ? key('bksp', '⌫', 'osk-fn osk-bksp') : key(k, k))).join('')}</div>`).join('');
       root.innerHTML = `<div class="osk-keys osk-num">${rows}<div class="osk-row osk-bottom">
-        ${key('clear', tx('clear'), 'osk-fn')}${key('enter', `${tx('done')} ▾`, 'osk-fn osk-enter')}</div></div>`;
+        ${key('clear', tx('clear'), 'osk-fn')}${key('enter', tx('done'), 'osk-fn osk-enter osk-down')}</div></div>`;
       return;
     }
     const rows = (mode === 'zh' ? ZH_ROWS : EN_ROWS).map((row) => `<div class="osk-row">${row.map((k) => {
@@ -466,7 +466,7 @@ function init() {
       ${key('bksp', '⌫', 'osk-fn osk-bksp')}
       ${key('clear', tx('clear'), 'osk-fn')}
       ${key('enter', tx('enter'), 'osk-fn osk-enter')}
-      ${key('hide', `${tx('hide')} ▾`, 'osk-fn osk-hide')}
+      ${key('hide', tx('hide'), 'osk-fn osk-hide osk-down')}
     </div>`;
     const comp = mode === 'zh' && (composing() || reading)
       ? `<span class="osk-comp" aria-live="polite">${esc(composing() ? sylText() : reading)}</span>` : '';

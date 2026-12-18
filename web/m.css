@@ -70,7 +70,11 @@ button { font: inherit; color: inherit; }
 }
 .m-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .m-role { border-color: var(--accent); color: var(--accent); }
-.m-role .caret { font-size: .8em; }
+/* chevron drawn with borders (no ▾ character: LG webOS has no font for it and shows a hollow box) */
+.m-role .caret {
+  display: inline-block; flex: none; width: .38em; height: .38em; margin: 0 .1em 0 .35em;
+  border: solid currentColor; border-width: 0 .12em .12em 0; transform: translateY(-.12em) rotate(45deg);
+}
 :root[data-theme="dark"] .i-sun, :root[data-theme="light"] .i-moon { display: none; }
 @media (max-width: 420px) { .m-hide-sm { display: none !important; } }
 
