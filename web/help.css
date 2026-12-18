@@ -54,3 +54,8 @@
   .help td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; font-size: .8em; color: var(--fg-mute); }
   .help table.params td:first-child { white-space: normal; }
 }
+
+/* small inline pictures of on-screen controls (drawn as SVG: TV browsers such as LG webOS lack fonts for ⌄ ⠿) */
+.hi { display: inline-block; width: 1.1em; height: 1.1em; vertical-align: -.2em; fill: none; stroke: currentColor;
+  stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.hi-dots { fill: currentColor; stroke: none; }
