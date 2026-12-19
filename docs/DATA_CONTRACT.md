@@ -120,7 +120,7 @@ Rules:
   gap, or printed once more than before; rows stored before download tracking use `first_seen`); (3) then CDC's CSV
   order in the latest file (`seen_pos`, top = newer; else the lower `alerts_raw.id`). **The level never decides.** A
   latest row of 解除 (lifted) drops the key. A row an earlier tracked file listed and the latest file no longer lists
-  was withdrawn by CDC: it stays in `alerts_raw` and in `alerts-report` (`withdrawn`) but never decides (#56); the
+  was withdrawn by CDC: it stays in `alerts_raw` and in `alerts-report` (`withdrawn`) but never decides (#56);
   an `epidemics` notice whose id the latest file no longer lists (inside the file's date range) is removed at load
   and leaves every export (#55; more than 20 notices, or 5 %, missing at once is treated as a broken file and nothing
   is removed). Each distinct CSV loaded is one `alert_loads` row; loading the same file
@@ -130,6 +130,17 @@ Rules:
   export logs them and `pipeline validate` prints a WARNING, never a violation) are not in this file; see them with
   `python -m pipeline alerts-report [--iso ISO] [--disease DISEASE] [--conflicts] [--out FILE]`. The `warnings.json`
   `changes.cdc` list uses the same order, one change per key and day.
+- Maintainer resolution (#62): when CDC lists two or more levels for one key at the same time, the file order cannot
+  be trusted; a maintainer checks the CDC level page and records the level it shows in
+  `data/manual/alert_resolutions.json` (`resolutions[]`: `disease` exactly as in the CSV, `iso` alpha-2, optional
+  `area_detail` for a sub-national key, `effective` YYYY-MM-DD Taipei day of the tied rows, `level` 0–3, `source_url`
+  https on a cdc.gov.tw host, `source_text`, `verified_by`, `verified_at` YYYY-MM-DD not after `common.record_day()`).
+  It applies only while it still describes the tie: the key's newest row in effect falls on `effective`, two or more
+  rows at that time differ in level, and one has `level`; that row is chosen (`basis: "maintainer_resolution"`,
+  `ambiguous: false`; alerts-report shows the record). A newer row, a tie that no longer exists (a withdrawn row) or no
+  row with that level makes it stale: ignored, a WARNING in `pipeline validate` and `stale_resolutions` in
+  alerts-report, never a violation. A malformed or duplicate entry is a validate violation and is ignored. Current
+  records: M痘 DE and ES, 2025-03-05, level 1 (checked 2026-12-20).
 - `name_en` is the CSV `areaDesc_EN` cleaned (e.g. `Congo,Democratic Republic of the` → `Democratic Republic of the Congo` via `data/manual/country_names.json` override when present).
 - `area_en` for sub-national rows comes from Gemini or `data/manual/areas.json`; fall back to `area_zh`.
 - `diseases` contains every disease name appearing in `alerts.json` **and** `epidemics.json`.

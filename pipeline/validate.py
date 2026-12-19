@@ -1204,6 +1204,17 @@ def rollback_warnings(meta) -> list[str]:
     return out
 
 
+def resolution_warnings(conn=None) -> list[str]:
+    """Maintainer resolutions (alert_resolutions.json, #62) that no longer describe CDC's data. Never a violation."""
+    from . import common as C
+    from . import db, export
+    if conn is None:
+        if not C.db_path().exists():
+            return []
+        conn = db.connect()
+    return export.resolution_warnings(conn)
+
+
 def alert_order_warnings(conn=None) -> list[str]:
     """CDC advisory keys whose current level rests on an ambiguous order (#62): the two newest rows share a timestamp,
     differ in level, and only CDC's CSV order or a date-only stamp tells them apart. Reported (never a violation: the
@@ -1238,6 +1249,9 @@ def validate_dir(d: Path) -> list[str]:
         check_epidemics(v, data["epidemics"], data.get("alerts"))
     if "flights" in data:
         check_flights(v, data["flights"])
+    from . import export as _X  # data/manual/alert_resolutions.json (#62): a malformed record is a violation
+    for prob in _X.alert_resolutions()[1]:
+        v.err(_X.RESOLUTIONS_FILE, prob)
     wn = d / "warnings.json"
     if wn.exists():
         try:

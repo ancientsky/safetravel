@@ -244,15 +244,16 @@ def _alerts(conn):
 
 def test_same_timestamp_resolves_by_csv_row_order_not_level(conn):
     # one load inserts in CSV order, newest first: the row with the lower id is the newer one
-    _alert(conn, "DE", "M痘", 1, "2025-03-05T00:00:00+08:00")
-    _alert(conn, "DE", "M痘", 2, "2025-03-05T00:00:00+08:00")
-    _alert(conn, "ES", "M痘", 2, "2025-03-05T00:00:00+08:00")
-    _alert(conn, "ES", "M痘", 1, "2025-03-05T00:00:00+08:00")
+    # (FR / IT: DE and ES M痘 on this day carry a maintainer resolution, data/manual/alert_resolutions.json)
+    _alert(conn, "FR", "M痘", 1, "2025-03-05T00:00:00+08:00")
+    _alert(conn, "FR", "M痘", 2, "2025-03-05T00:00:00+08:00")
+    _alert(conn, "IT", "M痘", 2, "2025-03-05T00:00:00+08:00")
+    _alert(conn, "IT", "M痘", 1, "2025-03-05T00:00:00+08:00")
     c = _alerts(conn)["countries"]
-    assert c["DE"]["max_level"] == 1 and c["ES"]["max_level"] == 2
+    assert c["FR"]["max_level"] == 1 and c["IT"]["max_level"] == 2
     # a row first seen in a later load is newer than any row of earlier loads, whatever its id
-    _alert(conn, "ES", "M痘", 0, "2025-03-05T00:00:00+08:00", first_seen="2026-11-01T12:00:00+08:00")
-    assert "ES" not in _alerts(conn)["countries"]
+    _alert(conn, "IT", "M痘", 0, "2025-03-05T00:00:00+08:00", first_seen="2026-11-01T12:00:00+08:00")
+    assert "IT" not in _alerts(conn)["countries"]
 
 
 def test_global_advisory_not_reapplied_where_cdc_lifted_it(conn):
@@ -284,9 +285,10 @@ def test_territory_coded_with_neighbour_iso_maps_by_name(conn):
 
 
 def test_real_fixture_de_es_mpox(loaded):
-    # CDC's CSV lists the 2025-03-05 L2 row of DE / ES above the L1 row of the same timestamp
+    # CDC's CSV lists the 2025-03-05 L2 row of DE / ES above the L1 row of the same timestamp; the CDC site shows L1
+    # (maintainer check in data/manual/alert_resolutions.json, #62)
     c = _alerts(loaded)["countries"]
-    assert c["DE"]["max_level"] == 2 and c["ES"]["max_level"] == 2
+    assert c["DE"]["max_level"] == 1 and c["ES"]["max_level"] == 1
 
 
 # ------------------------------------------------------------------ #53 translation number checks
