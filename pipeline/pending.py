@@ -47,18 +47,25 @@ travelmed/out/lines.json : JSON list, one object per input item in the same orde
 
 
 def pending_translations(conn) -> list[dict]:
+    """Digests without a published translation: never translated, or held back by the fact check (#53), so the
+    routine translates those again (the item records the reasons under "held")."""
+    held = X.held_translations(conn)
     rows = conn.execute(
-        "SELECT e.content_hash, e.id, e.effective, e.headline, e.description, e.disease, e.area_zh, e.area_en"
-        " FROM epidemics e LEFT JOIN translations t ON t.content_hash = e.content_hash"
-        " WHERE t.content_hash IS NULL ORDER BY e.effective DESC"
+        "SELECT e.content_hash, e.id, e.effective, e.headline, e.description, e.disease, e.area_zh, e.area_en,"
+        " t.content_hash AS t_hash FROM epidemics e LEFT JOIN translations t ON t.content_hash = e.content_hash"
+        " ORDER BY e.effective DESC"
     ).fetchall()
+    rows = [r for r in rows if r["t_hash"] is None or r["content_hash"] in held]
     seen, out = set(), []
     for r in rows:
         if r["content_hash"] in seen:
             continue
         seen.add(r["content_hash"])
-        out.append({"hash": r["content_hash"], "id": r["id"], "date": X._day(r["effective"]), "headline": r["headline"],
-                    "description": r["description"], "disease": r["disease"], "area_zh": r["area_zh"], "area_en": r["area_en"]})
+        it = {"hash": r["content_hash"], "id": r["id"], "date": X._day(r["effective"]), "headline": r["headline"],
+              "description": r["description"], "disease": r["disease"], "area_zh": r["area_zh"], "area_en": r["area_en"]}
+        if r["content_hash"] in held:
+            it["held"] = ["; ".join(ns) for _f, ns in held[r["content_hash"]]]
+        out.append(it)
     return out
 
 

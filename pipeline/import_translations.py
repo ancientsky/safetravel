@@ -49,7 +49,9 @@ sys.path.insert(0, str(ROOT))
 from pipeline import common as C  # noqa: E402
 from pipeline import db  # noqa: E402
 from pipeline import export as X  # noqa: E402
-from pipeline.factcheck import number_notes, polarity_notes, risk_notes, summary_notes  # noqa: E402,F401
+from pipeline.factcheck import (  # noqa: E402,F401
+    attribution_notes, contact_notes, digest_checks, number_notes, obligation_notes, polarity_notes, risk_notes,
+    summary_notes, unit_notes)
 
 TPE = timezone(timedelta(hours=8))
 CJK = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff]")
@@ -66,14 +68,10 @@ def translation_checks(conn: sqlite3.Connection, items: list[dict]) -> list[dict
         if not r:
             continue
         src = f"{r[1] or ''} {r[2] or ''}"
-        for field, notes in (("headline_en", risk_notes(r[1], it.get("headline_en"))),
-                             ("description_en", risk_notes(r[2] or r[1], it.get("description_en"))),
-                             ("summary_en", summary_notes(src, it.get("summary_en"), "en")),
-                             ("summary_zh", summary_notes(src, it.get("summary_zh"), "zh"))):
-            if notes:
-                zh = r[1] if field == "headline_en" else (r[2] or r[1]) if field == "description_en" else src
-                out.append({"hash": it["hash"], "id": r[0], "field": field, "zh": zh, "en": str(it.get(field) or ""),
-                            "notes": notes})
+        for field, notes in digest_checks(r[1], r[2], it):
+            zh = r[1] if field == "headline_en" else (r[2] or r[1]) if field == "description_en" else src
+            out.append({"hash": it["hash"], "id": r[0], "field": field, "zh": zh, "en": str(it.get(field) or ""),
+                        "notes": notes})
     return out
 
 
@@ -126,9 +124,11 @@ def load_items(path: Path) -> list[dict]:
 
 
 def import_translations(conn: sqlite3.Connection, items: list[dict], model: str,
-                        accept=()) -> tuple[int, int, list[dict]]:
-    """-> (imported, skipped as invalid, checks that blocked an item). Blocked items are not written (#53)."""
-    todo, blocked, _ = split_blocked(items, translation_checks(conn, items), accept)
+                        accept=(), reviewer: str = "") -> tuple[int, int, list[dict]]:
+    """-> (imported, skipped as invalid, checks that blocked an item). Blocked items are not written (#53); an item
+    accepted with --accept is written and its review recorded (translation_reviews: who, when, the notes), so the
+    exporter publishes exactly that text."""
+    todo, blocked, accepted = split_blocked(items, translation_checks(conn, items), accept)
     known = {r[0] for r in conn.execute("SELECT content_hash FROM epidemics")}
     now = C.iso_ts()
     ok = skipped = 0
@@ -147,16 +147,60 @@ def import_translations(conn: sqlite3.Connection, items: list[dict], model: str,
         )
         ok += 1
     conn.commit()
+    trans = db.get_translations(conn)
+    for h in dict.fromkeys(c["hash"] for c in accepted):
+        if h in trans:
+            notes = "; ".join(n for c in accepted if c["hash"] == h for n in c["notes"])
+            db.put_review(conn, "digest", h, X.translation_text_hash(trans[h]), reviewer or "manual (--accept)", notes)
     return ok, skipped, blocked
 
 
 def import_warnings(conn: sqlite3.Connection, items: list[dict], model: str,
-                    accept=()) -> tuple[int, int, list[dict]]:
-    """MOFA travel-warning texts -> mofa_translations, high-risk mismatches blocked like import_translations."""
+                    accept=(), reviewer: str = "") -> tuple[int, int, list[dict]]:
+    """MOFA travel-warning texts -> mofa_translations, high-risk mismatches blocked like import_translations; an
+    accepted item's review is recorded (mofa.apply_translations then publishes exactly that text)."""
     from pipeline import mofa
-    todo, blocked, _ = split_blocked(items, warning_checks(items), accept)
+    todo, blocked, accepted = split_blocked(items, warning_checks(items), accept)
     ok, skipped = mofa.import_translations(conn, todo, model)
+    for c in accepted:
+        db.put_review(conn, "warning", c["hash"], C.sha1(C.nfkc(c["en"])), reviewer or "manual (--accept)",
+                      "; ".join(c["notes"]))
     return ok, skipped, blocked
+
+
+def held_items(conn: sqlite3.Connection) -> list[dict]:
+    """Stored translations the exporter holds back (failing a fact check, not reviewed): digests and travel warnings."""
+    from pipeline import mofa
+    out = []
+    held = X.held_translations(conn)
+    rows = {r[0]: r for r in conn.execute("SELECT content_hash, id, headline FROM epidemics")}
+    for h, checks in held.items():
+        r = rows.get(h)
+        for field, notes in checks:
+            out.append({"kind": "digest", "hash": h, "id": r[1] if r else "", "field": field,
+                        "zh": (r[2] if r else "") or "", "notes": notes})
+    for h, (zh, en, notes) in mofa.held_translations(conn).items():
+        out.append({"kind": "warning", "hash": h, "id": "", "field": "en", "zh": zh, "en": en, "notes": notes})
+    return out
+
+
+def review(conn: sqlite3.Connection, accept=(), reviewer: str = "") -> tuple[list[dict], list[str]]:
+    """-> (held items still held, keys accepted now). Accepting records a review for the stored text as it is."""
+    from pipeline import mofa
+    accept = {str(a).strip() for a in accept or () if str(a).strip()}
+    done = []
+    if accept:
+        trans = db.get_translations(conn)
+        for it in held_items(conn):
+            if it["hash"] in accept or (it["id"] and it["id"] in accept):
+                if it["kind"] == "digest":
+                    db.put_review(conn, "digest", it["hash"], X.translation_text_hash(trans[it["hash"]]),
+                                  reviewer or "manual (review)", "; ".join(it["notes"]))
+                else:
+                    db.put_review(conn, "warning", it["hash"], C.sha1(C.nfkc(it["en"])), reviewer or "manual (review)",
+                                  "; ".join(it["notes"]))
+                done.append(it["hash"])
+    return held_items(conn), list(dict.fromkeys(done))
 
 
 def import_overviews(conn: sqlite3.Connection, data: dict, model: str,
@@ -172,7 +216,7 @@ def import_overviews(conn: sqlite3.Connection, data: dict, model: str,
     so nothing is imported (every country is listed)."""
     conn.row_factory = sqlite3.Row
     rows_by_iso = X.rows_by_country(X.epidemic_rows(conn, C.window_start()))
-    trans = db.get_translations(conn)
+    trans = X.published_translations(conn)
     geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     now = C.today().isoformat()
     ok = skipped = 0
@@ -222,8 +266,8 @@ def _print_blocked(blocked: list[dict], accepted: list[dict], check: bool) -> No
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("kind", choices=["translations", "overviews", "diseases", "warnings", "travelmed"])
-    ap.add_argument("path")
+    ap.add_argument("kind", choices=["translations", "overviews", "diseases", "warnings", "travelmed", "review"])
+    ap.add_argument("path", nargs="?", help="input file or directory (not used by review)")
     ap.add_argument("--model", default="batch-import")
     ap.add_argument("--db", default=str(ROOT / "data" / "safetravel.db"))
     ap.add_argument("--check", action="store_true",
@@ -233,7 +277,19 @@ def main() -> None:
     ap.add_argument("--accept", action="append", default=[], metavar="KEY",
                     help="translations / warnings / travelmed: import this blocked item anyway after checking it by hand "
                          "(the key printed on its 'blocked:' line: content hash, epidemic id or tm-...); repeatable")
+    ap.add_argument("--reviewer", default="", help="who checked the items accepted with --accept (recorded)")
     a = ap.parse_args()
+    if a.kind == "review":
+        conn = db.connect(a.db)
+        left, done = review(conn, a.accept, a.reviewer)
+        for h in done:
+            print(f"accepted by hand: {h}")
+        for it in left:
+            print(f"held: {it['hash']} {it['kind']} {it['id']} {it['field']}: {str(it['zh'])[:60]} | {'; '.join(it['notes'])}")
+        print(f"review: {len({i['hash'] for i in left})} translations held back (Chinese shown), accepted now {len(done)}")
+        return
+    if not a.path:
+        ap.error("path is required")
     if a.kind == "travelmed":
         from pipeline import travelmed
         items = json.loads(Path(a.path).read_text(encoding="utf-8"))
@@ -259,10 +315,11 @@ def main() -> None:
             print(f"{a.kind}: would import {len(todo)} items, blocked {n_blocked}")
             raise SystemExit(1 if blocked else 0)
         if a.kind == "translations":
-            ok, skipped, _ = import_translations(conn, items, a.model, a.accept)
+            conn = db.connect(a.db)  # creates translation_reviews on databases older than the table
+            ok, skipped, _ = import_translations(conn, items, a.model, a.accept, a.reviewer)
         else:
             conn = db.connect(a.db)  # creates mofa_translations on databases older than the table
-            ok, skipped, _ = import_warnings(conn, items, a.model, a.accept)
+            ok, skipped, _ = import_warnings(conn, items, a.model, a.accept, a.reviewer)
         print(f"{a.kind}: imported {ok}, skipped {skipped}, blocked {n_blocked}")
         return
     if a.kind == "diseases":

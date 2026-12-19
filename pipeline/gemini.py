@@ -209,7 +209,7 @@ def _str(v) -> str:
 
 # ------------------------------------------------------------- translation
 def _pending_items(conn, start: date) -> list:
-    done = set(db.get_translations(conn))
+    done = set(X.published_translations(conn))  # a translation held back by the fact check is offered again (#53)
     rows = X.epidemic_rows(conn, start)  # newest first
     return [r for r in rows if r["content_hash"] not in done
             and db.ai_failure_count(conn, "translate", r["content_hash"]) < MAX_FAILURES_PER_KEY]
@@ -263,11 +263,9 @@ def _translate_batch(conn, client, rows: list, stats: dict, depth: int = 0) -> N
                 or (r["description"] and not _str(o.get("description_en")))):
             missing.append(r)
             continue
-        # high-risk facts (#53): a lost or changed number, month, negation or direction keeps the item pending
-        risk = (factcheck.risk_notes(r["headline"], o.get("headline_en"))
-                + factcheck.risk_notes(r["description"] or r["headline"], o.get("description_en") or o.get("headline_en"))
-                + factcheck.summary_notes(f"{r['headline'] or ''} {r['description'] or ''}", o.get("summary_en"), "en")
-                + factcheck.summary_notes(f"{r['headline'] or ''} {r['description'] or ''}", o.get("summary_zh"), "zh"))
+        # high-risk facts (#53): a lost or changed number, month, unit, contact detail, negation, direction,
+        # obligation / prohibition or place / number attribution keeps the item pending (the Chinese is shown)
+        risk = [n for _f, ns in factcheck.digest_checks(r["headline"], r["description"], o) for n in ns]
         if risk:
             C.log.warning("translate: %s blocked: %s", r["id"], "; ".join(risk)[:200])
             db.ai_failure_add(conn, "translate", r["content_hash"], "high-risk check: " + "; ".join(risk))
@@ -304,7 +302,7 @@ def _overview_inputs(conn, start: date) -> dict[str, dict]:
     """Per country: the payload the model receives (export.overview_payload) and its fingerprint (`_hash`), taken
     together so the fingerprint stored with the overview is that of what the model saw (#55)."""
     rows = X.epidemic_rows(conn, start)
-    trans = db.get_translations(conn)
+    trans = X.published_translations(conn)
     geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     by_c = X.rows_by_country(rows)
     out = {}

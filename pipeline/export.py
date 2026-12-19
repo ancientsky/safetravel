@@ -335,6 +335,48 @@ def _translation_hash(t: dict | None) -> str:
     return C.sha1(*(str(t.get(k) or "") for k in ("headline_en", "summary_zh", "summary_en", "description_en")))[:16]
 
 
+_check_cache: dict[tuple, list] = {}
+
+
+def translation_text_hash(t: dict | None) -> str:
+    """Hash of a stored digest translation's text (what a review in translation_reviews accepts)."""
+    return _translation_hash(t)
+
+
+def held_translations(conn, trans: dict | None = None) -> dict[str, list]:
+    """{content_hash: [(field, notes)]} for stored digest translations that fail the high-risk fact checks
+    (factcheck.digest_checks: numbers, months, units, contact details, polarity, obligation / prohibition, place /
+    number attribution) and that no person accepted (translation_reviews, kind "digest", for that exact text).
+    Such a translation is not published: the export shows CDC's Chinese (ai: false), the overview payload uses the
+    Chinese, and `pending` offers the item for translation again (#53, Chinese original first). A translation that
+    got in before a rule existed, or by hand, is caught here too."""
+    from . import factcheck
+    trans = db.get_translations(conn) if trans is None else trans
+    if not trans:
+        return {}
+    ok = db.reviewed(conn, "digest")
+    out = {}
+    for r in conn.execute("SELECT content_hash, headline, description FROM epidemics"):
+        t = trans.get(r["content_hash"])
+        if not t:
+            continue
+        th = _translation_hash(t)
+        k = (r["content_hash"], th)
+        if k not in _check_cache:
+            _check_cache[k] = factcheck.digest_checks(r["headline"], r["description"], t)
+        if _check_cache[k] and k not in ok:
+            out[r["content_hash"]] = _check_cache[k]
+    return out
+
+
+def published_translations(conn) -> dict:
+    """db.get_translations without the held ones (held_translations): what the site, the overview payload and the
+    overview fingerprint use."""
+    trans = db.get_translations(conn)
+    held = held_translations(conn, trans)
+    return {k: v for k, v in trans.items() if k not in held}
+
+
 def overview_fingerprint_v2(rows, trans: dict) -> str:
     """Previous fingerprint (stored as "v2:..."): every row as id + content_hash + a hash of its translation."""
     return "v2:" + C.sha1(*sorted(f"{r['id']}:{r['content_hash']}:{_translation_hash(trans.get(r['content_hash']))}"
@@ -416,7 +458,11 @@ def rows_by_country(rows) -> dict[str, list]:
 
 def build_epidemics(conn, generated_at: str, names: Names, start: date | None = None) -> dict:
     start = start or C.window_start()
-    trans = db.get_translations(conn)
+    all_trans = db.get_translations(conn)
+    held = held_translations(conn, all_trans)
+    if held:
+        C.log.warning("translations held back by the fact check (Chinese shown until fixed or reviewed): %d", len(held))
+    trans = {k: v for k, v in all_trans.items() if k not in held}
     items = []
     erows = epidemic_rows(conn, start)
     for r in erows:
