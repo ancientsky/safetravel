@@ -1631,10 +1631,15 @@ async function run(browser) {
       return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth + 1 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('.sr-only') ? el.textContent : ''; };
     return lis.slice(0, 2).map((li) => ({
       h: li.querySelector('.epi-title').textContent, tag: seenF(li.querySelector('[data-testid="epi-multi-note"]')), src: !!li.querySelector('a[href*="cdc.gov.tw"]') })); });
+    // the reminder is read once it has settled on screen (a card that is still being laid out reads as "not visible");
+    // a reminder that never shows still fails the assertions below
+    const settled = () => pm.waitForFunction(() => { const n = document.querySelector('[data-testid="country-card"] .n-item [data-testid="news-multi-note"]'); if (!n) return false;
+      const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth + 1; }, null, { timeout: 4000 }).catch(() => {});
     await pm.setViewportSize({ width: 320, height: 640 });
     await pm.goto(new URL('m.html?role=public#/c/VN', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('[data-testid="country-card"] .n-item', { timeout: 10000 });
     await pm.locator('[data-testid="country-card"] .n-item').first().scrollIntoViewIfNeeded();
+    await settled();
     const vn320 = await mItems();
     await pm.goto(new URL('trip.html?lang=en#VN', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('#card .epi-list:not([aria-busy]) .epi-item', { timeout: 10000 });
@@ -1643,12 +1648,15 @@ async function run(browser) {
     await pm.setViewportSize({ width: 390, height: 844 });
     await pm.goto(new URL('m.html?role=public#/c/VN', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('[data-testid="country-card"] .n-item', { timeout: 10000 });
+    await settled();
     const vn = await mItems();
     await pm.goto(new URL('m.html?role=public#/c/US', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('[data-testid="country-card"] .n-item', { timeout: 10000 });
+    await settled();
     const us = await mItems();
     await pm.click('[data-testid="lang-toggle"]');
     await pm.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 3000 });
+    await settled();
     const usEn = await mItems();
     await pm.goto(new URL('trip.html?lang=zh-Hant#VN', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('#card .epi-list:not([aria-busy]) .epi-item', { timeout: 10000 });
