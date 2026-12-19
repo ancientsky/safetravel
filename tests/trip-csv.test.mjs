@@ -2,7 +2,7 @@
 // background levels apart, source times and "why not obtained". No browser: node tests/trip-csv.test.mjs
 import assert from 'node:assert/strict';
 import { buildModel } from '../web/js/trip-data.js';
-import { csvRows, csvText, CSV_COLUMNS, CSV_SCHEMA, cdcFreshness, isoTaipei } from '../web/js/trip-csv.js';
+import { csvRows, csvText, csvFileName, CSV_COLUMNS, CSV_SCHEMA, cdcFreshness, isoTaipei } from '../web/js/trip-csv.js';
 
 const LEVELS = { 1: { zh: '第一級：注意（Watch）', en: 'Level 1: Watch' }, 2: { zh: '第二級：警示（Alert）', en: 'Level 2: Alert' }, 3: { zh: '第三級：警告（Warning）', en: 'Level 3: Warning' } };
 const g = { disease: '新冠併發重症', level: 1, effective: '2023-11-01', area_zh: '', area_en: '', iso_sub: '', global: true };
@@ -102,6 +102,39 @@ assert.deepEqual([nometa.US.cdc_fetched_at, nometa.US.cdc_freshness, nometa.US.c
 assert.deepEqual(cdcFreshness({ sources: {} }).reason, 'fetch_time_unknown');
 assert.equal(isoTaipei('2026-12-19T08:46:27Z'), '2026-12-19T16:46:27+08:00');
 assert.equal(isoTaipei('garbage'), '');
+// #46/#56 round 4: an OLD snapshot is never labelled current. The last download succeeded (ok:true) but long ago (the
+// update job stopped, or the page was opened hours ago and exports now): judged at export time with the same 26 h as
+// the page stamp (util.cdcSourceState), so the file says stale / fetch_too_old, and the file name says so too.
+const at = (h) => new Date(Date.parse('2026-12-19T16:46:17+08:00') + h * 3600e3).getTime();
+const runAt = (o, now) => {
+  const m = buildModel({ warnings: o.warnings, alerts: o.alerts, countries: {}, meta: o.meta, state: o.state });
+  const rows = csvRows(m.list, { warnings: m.warnings, alerts: m.alerts, meta: m.meta, state: m.state, now });
+  return Object.fromEntries(rows.map((r) => [r[1], Object.fromEntries(CSV_COLUMNS.map((c, i) => [c, String(r[i])]))]));
+};
+const F = ['cdc_freshness', 'cdc_reason', 'cdc_fetched_at'];
+const fresh2h = runAt({ warnings, alerts, meta, state: {} }, at(2)).US;
+assert.deepEqual(F.map((k) => fresh2h[k]), ['current', '', '2026-12-19T16:46:17+08:00'], 'a recent download is current');
+const old3d = runAt({ warnings, alerts, meta, state: {} }, at(72));
+assert.deepEqual(F.map((k) => old3d.US[k]), ['stale', 'fetch_too_old', '2026-12-19T16:46:17+08:00'], 'ok:true but 3 days old is stale');
+assert.deepEqual(F.map((k) => old3d.NZ[k]), ['stale', 'fetch_too_old', '2026-12-19T16:46:17+08:00'], 'true-zero rows too');
+assert.match(old3d.US.cdc_status_zh, /超過 26 小時/);
+assert.match(old3d.US.cdc_status_en, /more than 26 hours/);
+assert.equal(runAt({ warnings, alerts, meta, state: {} }, at(25.9)).US.cdc_freshness, 'current');
+assert.equal(runAt({ warnings, alerts, meta, state: {} }, at(26)).US.cdc_freshness, 'stale');
+// degraded:true (the published snapshot is not a successful download of the latest attempt) is never current
+const deg = runAt({ warnings, alerts, meta: { sources: { alerts: { ...meta.sources.alerts, degraded: true } } }, state: {} }, at(1)).US;
+assert.deepEqual([deg.cdc_freshness, deg.cdc_reason], ['stale', 'refresh_failed']);
+// a rolled-back download (#56, error rolled_back) is a failed refresh like any other
+const rb = runAt({ warnings, alerts, meta: { sources: { alerts: { ...meta.sources.alerts, ok: false, error: 'rolled_back', degraded: true } } }, state: {} }, at(1)).US;
+assert.deepEqual([rb.cdc_freshness, rb.cdc_reason], ['stale', 'refresh_failed']);
+// default `now` is the export moment (Date.now()), not the page-load moment
+assert.equal(cdcFreshness(meta, at(30)).freshness, 'stale');
+assert.equal(cdcFreshness({ sources: { alerts: { ...meta.sources.alerts, fetched_at: new Date().toISOString() } } }).freshness, 'current');
+// file name: the export day, and a marker when the CDC part is not current
+assert.equal(csvFileName('safetravel-destinations', meta, at(2)), 'safetravel-destinations-2026-12-19.csv');
+assert.equal(csvFileName('safetravel-destinations', meta, at(72)), 'safetravel-destinations-2026-12-22-cdc-stale.csv');
+assert.equal(csvFileName('safetravel-destinations', null, at(2)), 'safetravel-destinations-2026-12-19-cdc-unknown.csv');
+
 // no cell depends on the page language: the module has no language input, and running twice gives the same bytes
 assert.equal(run({ warnings, alerts, meta, state: {} }).text, ok.text);
 // formula guard still applies

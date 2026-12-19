@@ -67,6 +67,42 @@ def count_rows(path: Path) -> int | None:
         return None
 
 
+def newest_effective(raw: bytes | None) -> datetime | None:
+    """The latest `effective` time in a CDC CSV (Asia/Taipei; a date-only stamp counts as midnight); None when the file
+    has no readable `effective`."""
+    if not raw:
+        return None
+    try:
+        rows = csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""))
+        best = None
+        for r in rows:
+            v = C.nfkc(r.get("effective"))
+            if not v:
+                continue
+            try:
+                t = datetime.fromisoformat(v)
+            except ValueError:
+                continue
+            t = t.astimezone(C.TAIPEI) if t.tzinfo else t.replace(tzinfo=C.TAIPEI)
+            best = t if best is None or t > best else best
+        return best
+    except (UnicodeDecodeError, csv.Error):
+        return None
+
+
+def rollback_problem(new: bytes, old: bytes | None) -> str | None:
+    """A download whose newest `effective` is older than the snapshot we hold is an older copy of the file (a stale
+    cache or mirror answering 200), not an update (#56): it must not replace the newer snapshot or be published as
+    the latest. SAFETRAVEL_ACCEPT_ROLLBACK=1 accepts it once a maintainer has checked that CDC withdrew those rows."""
+    if old is None or os.environ.get("SAFETRAVEL_ACCEPT_ROLLBACK"):
+        return None
+    n, o = newest_effective(new), newest_effective(old)
+    if n is not None and o is not None and n < o:
+        return (f"content older than the snapshot we hold (newest effective {n.isoformat()} < "
+                f"{o.isoformat()}); keeping the newer snapshot")
+    return None
+
+
 def fetch_csv(name: str, url: str, dest: Path, expected_cols: list[str], session=None) -> dict:
     status = {"name": name, "url": url, "ok": False, "changed": False, "rows": None, "reason": None, "fetched_at": None}
     prev_rows = count_rows(dest) if dest.exists() else None
@@ -82,6 +118,11 @@ def fetch_csv(name: str, url: str, dest: Path, expected_cols: list[str], session
         C.log.warning("%s: %s; keeping previous file", name, status["reason"])
         return status
     old = dest.read_bytes() if dest.exists() else None
+    problem = rollback_problem(r.content, old)
+    if problem:
+        status["reason"] = f"rejected download: {problem}"
+        C.log.warning("%s: %s", name, status["reason"])
+        return status
     status.update(ok=True, rows=rows, fetched_at=C.iso_ts(), changed=(old != r.content))
     if status["changed"]:
         dest.parent.mkdir(parents=True, exist_ok=True)

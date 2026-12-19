@@ -1135,6 +1135,22 @@ def check_published(v: V, d: Path, meta: dict) -> None:
             v.err(w, f"data/{n}{'/' if p.is_dir() else ''} is published but not listed (rebuild: python -m pipeline static)")
 
 
+def alert_order_warnings(conn=None) -> list[str]:
+    """CDC advisory keys whose current level rests on an ambiguous order (#62): the two newest rows share a timestamp,
+    differ in level, and only CDC's CSV order or a date-only stamp tells them apart. Reported (never a violation: the
+    data is CDC's own); compare them with the CDC site. Empty when there is no database."""
+    from . import common as C
+    from . import db, export
+    if conn is None:
+        if not C.db_path().exists():
+            return []
+        conn = db.connect()
+    return [f"CDC advisory order ambiguous: {k['key'][0]} {k['iso'] or k['key'][1]}"
+            f"{' ' + k['key'][2] if k['key'][2] else ''} -> level {C.LEVEL_OF[k['chosen']['severity_level']]} "
+            f"({k['basis']}{', date-only stamp' if k['date_only_tie'] else ''}); see alerts-report --conflicts"
+            for k in export.resolve_alerts(conn) if k["ambiguous"]]
+
+
 def validate_dir(d: Path) -> list[str]:
     d = Path(d)
     v = V()

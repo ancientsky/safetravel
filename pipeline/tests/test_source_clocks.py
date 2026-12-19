@@ -132,7 +132,8 @@ def test_flights_without_any_data_do_not_use_the_export_time(conn):
 @pytest.mark.parametrize("reason,code", [
     ("download failed: HTTP 503 for x", "download_failed"), ("rejected download: header mismatch", "rejected"),
     ("rejected download: far fewer rows than before (10 vs 100)", "shrunk"), ("crash: ValueError: x", "crash"),
-    ("CWA_API_KEY not set", "not_configured"), (None, "unknown")])
+    ("CWA_API_KEY not set", "not_configured"), (None, "unknown"),
+    ("rejected download: content older than the snapshot we hold (newest effective a < b)", "rolled_back")])
 def test_error_codes(reason, code):
     assert export.error_code(reason) == code
 
@@ -173,3 +174,55 @@ def test_published_files_are_idempotent_with_clocks(conn, bodies, monkeypatch):
     before = {n: (d / n).read_bytes() for n in ("static.html", "static-brief.html", "sources.json")}
     published.write(d)
     assert before == {n: (d / n).read_bytes() for n in before}
+
+
+def _rolled_back(body: bytes, days: int = 20) -> bytes:
+    """The same CSV as CDC served it some time ago: rows whose `effective` is in the last `days` days removed (the row
+    count stays above the shrink guard), nothing else changed."""
+    import csv
+    import io
+    from datetime import timedelta
+    text = body.decode("utf-8-sig")
+    rows = list(csv.DictReader(io.StringIO(text, newline="")))
+    cut = (max(export._ts(r["effective"]) for r in rows) - timedelta(days=days)).isoformat()
+    keep = [r for r in rows if export._ts(r["effective"]).isoformat() <= cut]
+    assert 0.8 * len(rows) < len(keep) < len(rows)
+    out = io.StringIO(newline="")
+    w = csv.DictWriter(out, fieldnames=list(rows[0]), quoting=csv.QUOTE_ALL, lineterminator="\r\n")
+    w.writeheader()
+    w.writerows(keep)
+    return ("\ufeff" + out.getvalue()).encode("utf-8")
+
+
+def test_success_with_older_content_is_a_rollback_not_an_update(conn, bodies, monkeypatch):
+    """#56 round 4: CDC answers 200 but serves an OLDER copy of the CSV (a stale cache or mirror; its newest
+    `effective` is older than the snapshot we hold). That is not "latest": the download is rejected, the previous
+    snapshot stays on disk and every output marks the data as reused, exactly like a failed update."""
+    good = dict(bodies)
+    _run(conn, monkeypatch, T2, good)
+    raw = C.raw_dir()
+    snap = {f: (raw / f).read_bytes() for f in ("TCDCTravelAlertAll.csv", "TCDCIntlEpid.csv")}
+    old = {"alerts": _rolled_back(bodies["alerts"], 60), "epidemics": _rolled_back(bodies["epidemics"], 3)}
+    meta, d = _run(conn, monkeypatch, T3, old)
+    for k in ("alerts", "epidemics"):
+        a = meta["sources"][k]
+        assert (a["ok"], a["degraded"], a["fetched_at"], a["attempted_at"], a["error"]) == (False, True, T2, T3, "rolled_back"), (k, a)
+        assert "older than the snapshot" in a["reason"]
+        assert k in meta["degraded"]
+    assert {f: (raw / f).read_bytes() for f in snap} == snap, "the newer snapshot on disk is kept"
+    static = (d / "static.html").read_text(encoding="utf-8")
+    assert "疾管署：沿用 10/8 21:15 的資料（最近一次更新失敗）" in static
+    src = json.loads((d / "sources.json").read_text(encoding="utf-8"))
+    assert "cdc" in src["degraded"] and src["sources"]["cdc"]["ok"] is False
+    assert validate.validate_dir(d) == []
+    # the next good download clears it by itself
+    meta, d = _run(conn, monkeypatch, T4, good)
+    assert meta["sources"]["alerts"]["ok"] is True and meta["degraded"] == [k for k in meta["degraded"] if k not in ("alerts", "epidemics")]
+
+
+def test_rollback_guard_can_be_overridden(conn, bodies, monkeypatch):
+    """A maintainer who checked that CDC really withdrew its newest rows accepts the file once."""
+    _run(conn, monkeypatch, T2, dict(bodies))
+    monkeypatch.setenv("SAFETRAVEL_ACCEPT_ROLLBACK", "1")
+    meta, _ = _run(conn, monkeypatch, T3, {"alerts": _rolled_back(bodies["alerts"], 60), "epidemics": bodies["epidemics"]})
+    assert meta["sources"]["alerts"]["ok"] is True and meta["sources"]["alerts"]["changed_at"] == T3

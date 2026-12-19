@@ -37,9 +37,13 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
   last **successful** download, or `null` if there never was one — never the export time or a file's time, so a
   re-export after a failed fetch does not look fresh; `changed_at` (optional) the last successful download whose content
   differed; `period {from, to}` (optional) the dates the data itself covers. `ok` is false when the latest attempt
-  failed (or no download ever succeeded); `error` (a short code: `crash`, `shrunk`, `rejected`, `download_failed`,
-  `not_configured`, `never_fetched`, `fallback`, `old_day`, `failed`, `unknown`) and `reason` (full text) are then
-  required. `degraded` is true whenever the published snapshot is not a successful download of the latest attempt;
+  failed (or no download ever succeeded); `error` (a short code: `crash`, `shrunk`, `rejected`, `rolled_back`,
+  `download_failed`, `not_configured`, `never_fetched`, `fallback`, `old_day`, `failed`, `unknown`) and `reason` (full
+  text) are then required. `rolled_back` (#56): CDC answered 200 but the CSV's newest `effective` is older than the
+  snapshot held (an older copy of the file); it is rejected like a failed download, the newer snapshot stays on disk
+  and every output marks it as reused (`SAFETRAVEL_ACCEPT_ROLLBACK=1` accepts it once a maintainer has checked that
+  CDC withdrew those rows). A successful download of unchanged content is current CDC data: `fetched_at` moves,
+  `changed_at` stays. `degraded` is true whenever the published snapshot is not a successful download of the latest attempt;
   the top-level `degraded` lists those source ids. `alerts` / `epidemics` add `rows`, `flights` adds `date`.
 - The validator keeps `ok` optional so an older `meta.json` still validates. Pages (`util.cdcSourceState`: hud.js
   freshness pill, trip.js "CDC data" stamp, `js/source-stamp.js`, the quick-check and board data line) use the older of
@@ -97,11 +101,18 @@ Rules:
   cut-off file.
 - Resolution (`export.resolve_alerts`), per (disease, ISO or area, areaDetail): a row whose `effective` is still in the
   future (Asia/Taipei) is not current yet and takes over on the first export at or after that time; among the others
-  the latest `effective` wins; on an equal `effective` a row first seen in a later download (`first_seen`) wins, then
-  CDC's CSV order (the lower `alerts_raw.id`). **The level never decides.** A latest row of 解除 (lifted) drops the key.
-  The reason (`later_effective`, `same_effective_later_download`, `same_effective_csv_order`,
-  `same_effective_csv_order_conflict` when those rows differ in level, `only_row`) is not in this file; see it with
-  `python -m pipeline alerts-report [--iso ISO] [--disease DISEASE] [--conflicts] [--out FILE]`.
+  the latest `effective` wins (a date-only stamp ties with every timed stamp of the same Taipei day); on an equal
+  `effective`: (1) a row CDC's latest file still lists beats one it no longer lists, so a lift that CDC withdraws
+  restores the level; (2) then the row listed again most recently (`alerts_raw.since_load`: first listed, back after a
+  gap, or printed once more than before; rows stored before download tracking use `first_seen`); (3) then CDC's CSV
+  order in the latest file (`seen_pos`, top = newer; else the lower `alerts_raw.id`). **The level never decides.** A
+  latest row of 解除 (lifted) drops the key. Each distinct CSV loaded is one `alert_loads` row; loading the same file
+  again changes nothing (#62). The reason (`later_effective`, `same_effective_still_listed`,
+  `same_effective_later_download`, `same_effective_csv_order`, `same_effective_csv_order_conflict` when those rows
+  differ in level, `only_row`) and `ambiguous` (two levels that only the CSV order or a date-only stamp separates; the
+  export logs them and `pipeline validate` prints a WARNING, never a violation) are not in this file; see them with
+  `python -m pipeline alerts-report [--iso ISO] [--disease DISEASE] [--conflicts] [--out FILE]`. The `warnings.json`
+  `changes.cdc` list uses the same order, one change per key and day.
 - `name_en` is the CSV `areaDesc_EN` cleaned (e.g. `Congo,Democratic Republic of the` → `Democratic Republic of the Congo` via `data/manual/country_names.json` override when present).
 - `area_en` for sub-national rows comes from Gemini or `data/manual/areas.json`; fall back to `area_zh`.
 - `diseases` contains every disease name appearing in `alerts.json` **and** `epidemics.json`.
@@ -391,7 +402,8 @@ Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are ke
 
 The "all destinations" export of trip.html (`web/js/trip-csv.js`, #46), built in the browser from `warnings.json`,
 `alerts.json` and `meta.json`; tested by `node tests/trip-csv.test.mjs` (run before each deploy). The same data
-exported from the Chinese and the English page gives the same bytes. File name `safetravel-destinations-<date>.csv`.
+exported from the Chinese and the English page gives the same bytes. File name `safetravel-destinations-<date>.csv`
+(export day, Taipei), with `-cdc-stale` / `-cdc-unknown` before `.csv` when `cdc_freshness` is not `current` (#46, #56).
 
 - UTF-8 with BOM, CRLF, every cell quoted, cells separated by `,`; lists inside a cell joined with `;` in data order;
   rows sorted by ISO code; only the rows the table currently shows. A cell starting with `=`, `+`, `-`, `@`, tab or CR
@@ -410,9 +422,12 @@ exported from the Chinese and the English page gives the same bytes. File name `
   `cdc_status_zh`, `cdc_status_en`.
 - `*_status`: `ok`, `not_listed` (file read, no entry: a CDC level 0 is a true zero) or `unavailable` (the file could not
   be used: level cells empty, never 0). `*_reason`: `warnings_load_failed`, `warnings_malformed`, `alerts_load_failed`,
-  `alerts_malformed`, `refresh_failed`, `fetch_time_unknown`, `meta_unavailable`.
-- `cdc_freshness` from `meta.json` `sources.alerts`: `current`; `stale` when `ok` is false (the last good download is
-  kept; reason `refresh_failed`); `unknown` when there is no `fetched_at` (time cells empty, never `generated_at`).
+  `alerts_malformed`, `refresh_failed`, `fetch_too_old`, `fetch_time_unknown`, `meta_unavailable`.
+- `cdc_freshness` from `meta.json` `sources.alerts`, judged at the moment of export (not when the page loaded its
+  data): `current`; `stale` when `ok` is false or `degraded` is true (the last good download is kept, e.g. a failed or
+  rolled-back download; reason `refresh_failed`) or the last successful download is 26 h old or more
+  (`util.ALERTS_STALE_HOURS`, the same rule as the page's CDC stamp; reason `fetch_too_old`); `unknown` when there is
+  no `fetched_at` (time cells empty, never `generated_at`).
 - With no row carrying `global: true` (see `alerts.json`), `cdc_level_global_background` is 0 and
   `cdc_diseases_global` empty for every listed country.
 

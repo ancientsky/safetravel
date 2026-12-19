@@ -377,17 +377,28 @@ def cdc_changes(conn, since: date) -> list[dict]:
             continue
         iso = X.resolve_iso(r, territories)
         hist[(r["alert_disease"], iso or r["areaDesc"], r["areaDetail"])].append((X._ts(r["effective"]), lvl, iso, r))
+    latest = X.latest_load(conn)
     out = []
     for (disease, _k, area), rows in hist.items():
-        rows.sort(key=lambda x: (x[0], x[1]))
-        for i, (ts, lvl, iso, _r) in enumerate(rows):
-            if ts.date() < since or not iso:
+        # the same version order as alerts.json (export.version_key, #62): on a shared timestamp the row CDC's latest
+        # file states comes last, never the higher level, so the newest change ends at the level in force
+        eff = X._eff_keys([x[3] for x in rows])
+        rows.sort(key=lambda x: X.version_key(x[3], eff[x[3]["id"]], latest))
+        # one change per key and day: from the level before that day to the level the day ends with (a lift and
+        # its withdrawal on one day are no change)
+        day_end: dict = {}
+        before: dict = {}
+        prev = None
+        for ts, lvl, iso, _r in rows:
+            d = ts.date()
+            before.setdefault(d, prev)
+            day_end[d] = (lvl, iso)
+            prev = lvl
+        for d, (lvl, iso) in day_end.items():
+            if d < since or not iso or before[d] == lvl:
                 continue
-            prev = rows[i - 1][1] if i else None
-            if prev == lvl:
-                continue
-            out.append({"date": ts.date().isoformat(), "iso": iso, "disease": disease, "area_zh": area or "",
-                        "from": prev, "to": lvl})
+            out.append({"date": d.isoformat(), "iso": iso, "disease": disease, "area_zh": area or "",
+                        "from": before[d], "to": lvl})
     counts = defaultdict(set)  # drop global background advisories (same disease applied to >= 150 countries)
     for c in out:
         counts[(c["disease"], c["date"])].add(c["iso"])

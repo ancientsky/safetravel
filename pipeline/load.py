@@ -20,20 +20,50 @@ def read_csv(path: Path) -> list[dict]:
 
 
 def load_alerts(conn, path: Path | None = None) -> dict:
+    """Insert new rows of TCDCTravelAlertAll.csv and record which rows this file lists, where, and how often (#62).
+
+    CDC's CSV has no version field: rows that share an `effective` timestamp are ordered by the downloads
+    (export.version_key). So each distinct file is one load (alert_loads.seq) and every row it lists gets last_load =
+    that load, seen_pos = its first position (0 = top; CDC lists newer rows first) and seen_count = how many times
+    the file prints it. since_load moves to this load when the row was not listed by the previous load (it came
+    back: a restore after a withdrawal) or is printed more times than before (CDC printed it again). The same file
+    loaded again (a failed download reuses it, an offline run) changes nothing, so the database stays idempotent."""
     path = path or C.raw_dir() / "TCDCTravelAlertAll.csv"
     rows = read_csv(path)
     now = C.iso_ts()
     cols = C.ALERT_COLUMNS
+    listed: dict[str, list] = {}  # content_hash -> [values, first position, count]
+    for r in rows:
+        v = [C.nfkc(r.get(c)) for c in cols]
+        if not v[1]:
+            continue
+        h = C.sha1(*v)
+        if h in listed:
+            listed[h][2] += 1
+        else:
+            listed[h] = [v, len(listed), 1]
+    sha = C.sha1(*sorted(f"{h}:{x[1]}:{x[2]}" for h, x in listed.items()))
+    prev = conn.execute("SELECT seq, sha FROM alert_loads ORDER BY seq DESC LIMIT 1").fetchone()
     new = 0
     with conn:
-        for r in rows:
-            v = [C.nfkc(r.get(c)) for c in cols]
-            if not v[1]:
-                continue
-            cur = conn.execute(
-                f"INSERT OR IGNORE INTO alerts_raw(content_hash,{','.join(cols)},first_seen) VALUES(?,{','.join('?' * len(cols))},?)",
-                (C.sha1(*v), *v, now))
-            new += cur.rowcount
+        if prev is None or prev["sha"] != sha:
+            seq = conn.execute("INSERT INTO alert_loads(loaded_at, sha, rows) VALUES(?,?,?)", (now, sha, len(rows))).lastrowid
+            for h, (v, pos, n) in listed.items():
+                cur = conn.execute(
+                    f"INSERT OR IGNORE INTO alerts_raw(content_hash,{','.join(cols)},first_seen,last_load,since_load,"
+                    f"seen_count,seen_pos) VALUES(?,{','.join('?' * len(cols))},?,?,?,?,?)", (h, *v, now, seq, seq, n, pos))
+                if cur.rowcount:
+                    new += 1
+                    continue
+                old = conn.execute("SELECT last_load, since_load, seen_count FROM alerts_raw WHERE content_hash=?",
+                                   (h,)).fetchone()
+                # first load with download tracking (no previous load): every stored row counts as listed before, so
+                # the order known from first_seen is kept
+                back = prev is not None and old["last_load"] != prev["seq"]
+                again = old["seen_count"] is not None and n > old["seen_count"]
+                since = seq if back or again else old["since_load"]
+                conn.execute("UPDATE alerts_raw SET last_load=?, since_load=?, seen_count=?, seen_pos=? WHERE content_hash=?",
+                             (seq, since, n, pos, h))
     total = conn.execute("SELECT COUNT(*) FROM alerts_raw").fetchone()[0]
     st = db.get_source_state(conn, "alerts")
     db.set_source_state(conn, "alerts", url=st.get("url") or C.ALERTS_URL, rows=len(rows))

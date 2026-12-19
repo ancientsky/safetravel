@@ -297,6 +297,9 @@ function printPart(part) {
   window.print();
 }
 window.addEventListener('afterprint', () => document.body.classList.remove('print-card', 'print-table'));
+// the CDC stamp's "26 h or more" warning is a function of the clock: re-check it on a page left open (#56), like the
+// CSV export, which judges freshness at the click
+setInterval(() => { if (app.model) renderStamps(); }, 60_000);
 
 // ---------------- render everything (initial + language switch) ----------------
 function renderAll() {

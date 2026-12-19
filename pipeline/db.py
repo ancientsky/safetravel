@@ -14,9 +14,17 @@ CREATE TABLE IF NOT EXISTS alerts_raw (
   source TEXT, effective TEXT NOT NULL, senderName TEXT, instruction TEXT, web TEXT, alert_title TEXT,
   severity_level TEXT, alert_disease TEXT, areaDesc TEXT, areaDesc_EN TEXT, circle TEXT,
   ISO3166 TEXT, areaDetail TEXT, ISO3166_2 TEXT,
-  first_seen TEXT
+  first_seen TEXT,
+  -- download tracking (#62): which loaded file (alert_loads.seq) last listed the row, since which load it has been
+  -- listed without a gap (or was printed one more time), how many times and at which position (0 = top) it appears
+  last_load INTEGER, since_load INTEGER, seen_count INTEGER, seen_pos INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_key ON alerts_raw(alert_disease, ISO3166, areaDesc, areaDetail);
+
+-- every distinct TCDCTravelAlertAll.csv loaded (#62): the same file loaded again adds nothing
+CREATE TABLE IF NOT EXISTS alert_loads (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, loaded_at TEXT, sha TEXT NOT NULL, rows INTEGER
+);
 
 CREATE TABLE IF NOT EXISTS epidemics (
   id TEXT PRIMARY KEY,
@@ -122,6 +130,11 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     if "url" not in {r["name"] for r in conn.execute("PRAGMA table_info(mofa_levels)")}:
         conn.execute("ALTER TABLE mofa_levels ADD COLUMN url TEXT")
         conn.commit()
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(alerts_raw)")}
+    for col in ("last_load", "since_load", "seen_count", "seen_pos"):  # #62
+        if col not in have:
+            conn.execute(f"ALTER TABLE alerts_raw ADD COLUMN {col} INTEGER")
+            conn.commit()
     have = {r["name"] for r in conn.execute("PRAGMA table_info(source_state)")}
     for col in ("attempted_at", "changed_at"):  # #56
         if col not in have:

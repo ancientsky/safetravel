@@ -180,6 +180,8 @@ def cmd_validate(args) -> int:
     errs = validate.validate_dir(C.web_data())
     for e in errs:
         print("VIOLATION:", e)
+    for w in validate.alert_order_warnings():
+        print("WARNING:", w)
     print("validate:", "FAILED" if errs else "ok", f"({len(errs)} violations)")
     return 1 if errs else 0
 
@@ -255,7 +257,8 @@ def cmd_alerts_report(args) -> int:
     if args.disease:
         rep = [r for r in rep if r["disease"] == args.disease]
     if args.conflicts:
-        rep = [r for r in rep if r["basis"] != "only_row" and r["basis"] != "later_effective" or r["not_yet_effective"]]
+        rep = [r for r in rep if r["basis"] != "only_row" and r["basis"] != "later_effective" or r["not_yet_effective"]
+               or r["ambiguous"]]
     decl, problems = export.global_declarations()
     body = json.dumps({"generated_at": C.iso_ts(), "global_declarations": len(decl), "global_problems": problems,
                        "keys": rep}, ensure_ascii=False, indent=1)
