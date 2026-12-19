@@ -856,11 +856,6 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 .adv-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; margin-top: 3px; }
 .adv-instr { font-size: calc(13px * var(--ts)); color: var(--fg-dim); }
 .adv-meta { font-size: calc(11.5px * var(--ts)); color: var(--fg-mute); white-space: nowrap; }
-.global-note {
-  display: flex; gap: 8px; margin: 10px 0 0; padding: 8px 10px; font-size: calc(12px * var(--ts)); color: var(--fg-dim);
-  border: 1px dashed var(--border); border-radius: 6px;
-}
-.global-note i { font-style: normal; color: var(--cyan); }
 
 .psec-ai .ai-text {
   margin: 0; padding: 12px 14px; font-size: calc(14px * var(--ts)); line-height: 1.7;

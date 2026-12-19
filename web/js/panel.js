@@ -445,23 +445,13 @@ export function createPanel({ root, map }) {
   function renderAdvisories(idx) {
     const list = alertsOf(iso);
     const groups = groupAlerts(iso);
-    // global advisories applied to every country are already listed in section A; only unapplied ones need a note
-    const globals = (state.data.alerts?.global || []).filter((g) => !g.applied_to_all);
     const items = groups.map(renderGroup).join('');
     const hidden = showAllGroups ? 0 : Math.max(0, groups.length - GROUPS_SHOWN);
-    const globalNote = globals.length
-      ? `<p class="global-note"><i aria-hidden="true">ⓘ</i>${esc(t('panel_global_note', {
-        items: globals.map((g) => t('panel_global_item', {
-          disease: diseaseName(g.disease), level: levelFull(g.level), date: fmtDay(g.effective, 'short'), n: fmtNum(g.countries),
-        })).join(isEn() ? '; ' : '；'),
-      }))}</p>`
-      : '';
     return `
       <section class="psec" aria-labelledby="psec-${idx.toLowerCase()}">
         ${secHead(idx, 'panel_sec_advisories', `<span class="count mono">${fmtNum(groups.length)}</span>`)}
         ${list.length ? `<ol class="adv-list">${items}</ol>` : `<p class="empty">${esc(t('panel_no_advisory'))}</p>`}
         ${hidden ? `<button type="button" class="btn show-all-groups">${esc(t('panel_show_all', { n: groups.length }))}</button>` : ''}
-        ${globalNote}
       </section>`;
   }
 

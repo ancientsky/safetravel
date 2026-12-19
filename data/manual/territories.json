@@ -16,5 +16,11 @@
   "Jamhuuriyadda Somaliland": null,
   "Western Sahara": "EH",
   "Easter Island": null,
-  "巴勒斯坦地區": "PS"
+  "巴勒斯坦地區": "PS",
+  "_name_fix": {
+    "_comment": "areaDesc / areaDesc_EN of rows CDC codes with a neighbour's ISO3166 (GP) → the territory's own alpha-2",
+    "法屬聖巴瑟米": "BL",
+    "St.Barthelemy": "BL",
+    "法屬聖馬丁": "MF"
+  }
 }

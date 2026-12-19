@@ -33,6 +33,12 @@ def _day(s: str) -> str:
         return (s or "")[:10]
 
 
+def _name_fix() -> dict:
+    """territories.json "_name_fix": CDC area names printed with a neighbour's alpha-2 → their own alpha-2."""
+    d = (C.load_json(C.manual_dir() / "territories.json", {}) or {}).get("_name_fix") or {}
+    return {k: v for k, v in d.items() if not k.startswith("_") and isinstance(v, str)}
+
+
 def _manual(name: str) -> dict:
     d = C.load_json(C.manual_dir() / name, {}) or {}
     return {k: v for k, v in d.items() if not k.startswith("_")}
@@ -68,12 +74,18 @@ class Names:
 
 # ------------------------------------------------------------------- alerts
 def resolve_iso(row, territories: dict) -> str:
+    # CDC codes some territories with their neighbour's alpha-2 (法屬聖巴瑟米 / 法屬聖馬丁 as GP): a name listed in
+    # territories.json "_name_fix" wins over the printed code
+    fix = territories.get("_name_fix") or {}
+    for k in (row["areaDesc"], row["areaDesc_EN"]):
+        if k and fix.get(k):
+            return fix[k]
     iso = (row["ISO3166"] or "").strip().upper()
     if re.fullmatch(r"[A-Z]{2}", iso):
         return iso
     for k in (row["areaDesc_EN"], row["areaDesc"]):
-        v = territories.get(k)
-        if v:
+        v = territories.get(k) if k and not k.startswith("_") else None
+        if isinstance(v, str) and v:
             return v
     return ""
 
@@ -90,6 +102,7 @@ def latest_alerts(conn) -> list[dict]:
     `effective` timestamp resolve by CSV row order (_row_order), never by level. 嚴重特殊傳染性肺炎 rows are
     discarded entirely."""
     territories = _manual("territories.json")
+    territories["_name_fix"] = _name_fix()
     latest: dict[tuple, dict] = {}
     for r in conn.execute("SELECT * FROM alerts_raw WHERE alert_disease != ?", (C.COVID_OLD,)):
         level = C.LEVEL_OF.get(r["severity_level"])
@@ -114,26 +127,26 @@ def active_alerts(conn, latest: list[dict] | None = None) -> list[dict]:
 def build_alerts(conn, generated_at: str, names: Names) -> dict:
     latest = latest_alerts(conn)
     act = active_alerts(conn, latest)
-    # (disease, iso) pairs with a nationwide CDC row of their own, lifted ones included: the latest of those rows
-    # decides for that country, so a global advisory of the same disease is not added on top (a country whose
-    # nationwide row was lifted, 解除, must not get the background level back)
-    own_national = {(a["disease"], a["iso"]) for a in latest if a["iso"] and not a["row"]["areaDetail"]}
-    # global background advisories: same disease+level in >= 150 countries
+    # "global" advisories: same disease+level listed for >= 150 countries (e.g. 新冠併發重症 L1). This only groups
+    # them for display; each country keeps exactly the rows CDC lists — the advisory is never extended to a
+    # country or territory CDC did not list (#62: e.g. Palestine, Åland, Jersey stay without it)
     groups: dict[tuple, list] = {}
     for a in act:
         groups.setdefault((a["disease"], a["level"]), []).append(a)
     global_keys = {k for k, g in groups.items() if len({a["k"] for a in g}) >= C.GLOBAL_MIN_COUNTRIES}
     glob = [{"disease": d, "level": lv, "effective": max(a["ts"] for a in groups[(d, lv)]).date().isoformat(),
-             "countries": len({a["k"] for a in groups[(d, lv)]}), "applied_to_all": True} for d, lv in sorted(global_keys)]
-    # Global advisories (e.g. 新冠併發重症 L1) stay in every country's list, flagged "global": true, and are
-    # applied to every country on the map that CDC did not list individually (see apply_global below).
+             "countries": len({a["k"] for a in groups[(d, lv)]}), "applied_to_all": False} for d, lv in sorted(global_keys)]
+    # such rows stay in each listed country's own list, flagged "global": true
 
     cnames_geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     cnames_manual = _manual("country_names.json")
 
     # country names as printed by CDC on rows that carry the alpha-2 themselves (latest wins)
     direct: dict[str, tuple] = {}
+    name_fix = _name_fix()
     for r in conn.execute("SELECT ISO3166, areaDesc, areaDesc_EN, effective FROM alerts_raw WHERE ISO3166 != ''"):
+        if r["areaDesc"] in name_fix or r["areaDesc_EN"] in name_fix:
+            continue  # e.g. 法屬聖馬丁 printed as GP: not a name for GP
         iso = r["ISO3166"].upper()
         if re.fullmatch(r"[A-Z]{2}", iso):
             t = _ts(r["effective"])
@@ -175,20 +188,6 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
                                     "max_level": 0, "alerts": []}
         c["alerts"].append(it)
         c["max_level"] = max(c["max_level"], it["level"])
-    # apply each global advisory to every country on the map (home country and Antarctica excepted)
-    for g in glob:
-        for iso in cnames_geo:
-            if iso in C.GLOBAL_EXEMPT or (g["disease"], iso) in own_national:
-                continue
-            c = countries.get(iso)
-            if c is None:
-                c = countries[iso] = {"name_zh": cnames_manual.get(iso, {}).get("zh") or cnames_geo[iso].get("zh") or iso,
-                                      "name_en": cnames_manual.get(iso, {}).get("en") or cnames_geo[iso].get("en") or iso,
-                                      "max_level": 0, "alerts": []}
-            if not any(a["disease"] == g["disease"] and a["level"] == g["level"] and not a["area_zh"] for a in c["alerts"]):
-                c["alerts"].append({"disease": g["disease"], "level": g["level"], "effective": g["effective"],
-                                    "area_zh": "", "area_en": "", "iso_sub": "", "global": True})
-            c["max_level"] = max(c["max_level"], g["level"])
     for c in list(countries.values()) + list(unmapped.values()):
         c["alerts"].sort(key=sort_key)
     countries = dict(sorted(countries.items()))

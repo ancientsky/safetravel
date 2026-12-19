@@ -39,12 +39,13 @@ def test_business_rules(loaded):
     cn = al["CN"]
     assert cn["max_level"] == 2 and any(a["iso_sub"].startswith("CN-") for a in cn["alerts"])
     assert [k for k, v in al.items() if v["max_level"] == 3] == ["CD"]
-    # COVID: the old name never appears; the new one is a global advisory applied to every mapped country
+    # COVID: the old name never appears; the new one is grouped as a global advisory but only on the rows CDC lists
     everything = json.dumps(out["alerts"], ensure_ascii=False)
     assert "嚴重特殊傳染性肺炎" not in everything
     assert [g["disease"] for g in out["alerts"]["global"]] == ["新冠併發重症"]
-    assert out["alerts"]["global"][0]["applied_to_all"] is True
-    assert all(any(a["disease"] == "新冠併發重症" and a.get("global") for a in c["alerts"]) for c in al.values())
+    assert out["alerts"]["global"][0]["applied_to_all"] is False
+    assert any(a["disease"] == "新冠併發重症" and a.get("global") for a in al["JP"]["alerts"])
+    assert "PS" not in al or not any(a.get("global") for a in al["PS"]["alerts"])  # CDC lists no COVID row for PS
     assert "TW" not in al and "AQ" not in al
     assert al["JP"]["max_level"] >= 1
     # sub-national English names come from the built-in dictionary

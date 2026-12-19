@@ -190,7 +190,7 @@ flowchart LR
 
 1. **每列是一則公告**：目前狀態取 `(疾病, ISO 代碼, 行政區)` 的最新一列；最新一列為「解除」即不顯示。
 2. **COVID-19 舊名稱不計**：「嚴重特殊傳染性肺炎」整個捨棄，只計 2023-11-01 起的「新冠併發重症」。
-3. **全球建議套用到所有國家**：同一疾病、同一等級在 150 國以上（目前為「新冠併發重症」第一級）視為全球建議，套用到地圖上所有國家（臺灣、南極除外），計入地圖顏色與各國最高等級；面板中標示為「全球」。
+3. **全球建議只算疾管署有列的國家**：同一疾病、同一等級在 150 國以上（目前為「新冠併發重症」第一級）在面板中標示為「全球」，但只出現在疾管署實際列出的國家與地區，不推定套用到未列出的地方（例如巴勒斯坦、奧蘭群島、澤西島）；這些地方顯示「疾管署未列出此地的旅遊疫情建議（不代表沒有風險）」。疾管署把法屬聖巴瑟米、法屬聖馬丁的國碼印成瓜地洛普（GP），依地名對回各自的國碼（`data/manual/territories.json` 的 `_name_fix`）。
 4. **國家等級取最高值**：含次級行政區（例如中國大陸的北京市）。同疾病同等級的多個省分合併成一組顯示。
 5. **代碼**：納米比亞的 ISO 代碼是 `NA`，讀取時必須保留為字串；沒有代碼的地區以 `data/manual/territories.json` 對應，仍對應不到者（例如索馬利蘭 `SMLL`）列為「未對應」。
 
@@ -312,7 +312,7 @@ TCDC travel advisory levels (`CountryEpidLevel/ExportCSV`) and international epi
 
 1. The current state is the latest row per `(disease, ISO code, sub-area)`; a latest row of 解除 (lifted) drops it.
 2. Every row of the retired COVID-19 name 嚴重特殊傳染性肺炎 is ignored; only 新冠併發重症 (since 2023-11-01) counts.
-3. A disease at the same level in 150 or more countries (currently 新冠併發重症 Level 1) is a **global** advisory: it applies to every country on the map (except Taiwan and Antarctica), counts toward map colours and is labelled "global".
+3. A disease at the same level in 150 or more countries (currently 新冠併發重症 Level 1) is labelled **global**, but only on the countries and territories CDC actually lists; it is never extended to places CDC does not list (e.g. Palestine, Åland, Jersey), which show "Taiwan CDC does not list a travel health notice for this destination (this does not mean there is no risk)". CDC prints St Barthélemy and Saint-Martin with Guadeloupe's code (GP); they are mapped back by name (`_name_fix` in `data/manual/territories.json`).
 4. A country takes its highest level, including sub-national rows; same-disease provinces are grouped.
 5. Namibia's code `NA` must stay a string; territories without a code map via `data/manual/territories.json`, and anything still unmatched (e.g. Somaliland `SMLL`) is listed as unmapped.
 

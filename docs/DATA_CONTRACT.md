@@ -63,7 +63,7 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
 ```
 
 Rules:
-- `alerts` sorted by level desc, then effective desc. Only **active** advisories (see ARCHITECTURE.md). Global advisories (same disease+level in ≥ 150 countries, e.g. 新冠併發重症 L1) are listed once in `global` with `applied_to_all: true` **and** applied to every country on the map except TW/AQ and except a country whose own latest nationwide row for that disease exists (lifted 解除, or another level): each such row carries `"global": true` and counts toward `max_level`.
+- `alerts` sorted by level desc, then effective desc. Only **active** advisories (see ARCHITECTURE.md). Global advisories (same disease+level in ≥ 150 countries, e.g. 新冠併發重症 L1) are listed once in `global` with `applied_to_all: false` (kept for compatibility; nothing is applied by inference) and stay only on the rows CDC lists: each such row carries `"global": true` and counts toward `max_level`. A country CDC does not list has no entry (#62).
 - Resolution: the latest row per (disease, ISO or area, areaDetail) wins. Rows with the same `effective` timestamp are
   ordered by the CSV, not by level: a later load (`first_seen`) wins, then the lower `alerts_raw.id` (CDC's CSV lists
   newer rows first). A latest row of 解除 (lifted) drops the key.

@@ -369,6 +369,7 @@ def cdc_changes(conn, since: date) -> list[dict]:
     """CDC advisory changes since a date: new advisory, level change, or lifted (to 0); global diseases excluded."""
     from . import export as X
     territories = X._manual("territories.json")
+    territories["_name_fix"] = X._name_fix()
     hist: dict[tuple, list] = defaultdict(list)
     for r in conn.execute("SELECT * FROM alerts_raw WHERE alert_disease != ?", (C.COVID_OLD,)):
         lvl = C.LEVEL_OF.get(r["severity_level"])

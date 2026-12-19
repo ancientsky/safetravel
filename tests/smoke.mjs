@@ -1528,7 +1528,7 @@ async function run(browser) {
       const { home, card, link } = out[role];
       assert(/疫情分級資料無法載入/.test(home) && !/目前沒有/.test(home.split('疫情快訊')[0]), `${role} home: ${home.slice(0, 160)}`);
       assert(!/未來 60 分鐘沒有/.test(home), `${role} home says no risky flights`);
-      assert(/疫情分級資料無法載入/.test(card) && !/目前沒有針對此地/.test(card), `${role} card: ${card.slice(0, 160)}`);
+      assert(/疫情分級資料無法載入/.test(card) && !/疾管署未列出此地/.test(card), `${role} card: ${card.slice(0, 160)}`);
       assert(/^https:\/\/www\.cdc\.gov\.tw\/InternationalEpidemicLevel\//.test(link || ''), `CDC link ${link}`);
     }
     assert(/最高等級/.test(after) && !/疫情分級資料無法載入/.test(after), `after retry: ${after.slice(0, 160)}`);

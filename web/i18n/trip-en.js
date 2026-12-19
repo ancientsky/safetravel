@@ -124,7 +124,7 @@ export default {
   card_no_mofa: 'This destination is not listed in the MOFA travel warning table.',
   card_no_mofa_data: 'The MOFA travel warnings could not be loaded.',
   card_regional_only: ({ n }) => `No nationwide level; warnings apply to some areas only (highest: level ${n}).`,
-  card_cdc_none: 'Taiwan CDC has no specific travel health notice for this destination.',
+  card_cdc_none: 'Taiwan CDC does not list a travel health notice for this destination (this does not mean there is no risk).',
   card_no_cdc_data: 'The Taiwan CDC data could not be loaded.',
   card_cdc_whole: 'Whole country',
   card_cdc_areas: 'Areas',

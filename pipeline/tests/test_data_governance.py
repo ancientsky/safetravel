@@ -121,8 +121,20 @@ def test_global_advisory_not_reapplied_where_cdc_lifted_it(conn):
     assert [g["disease"] for g in out["global"]] == ["新冠併發重症"]
     assert lifted not in out["countries"]  # lifted nationwide: no background level put back
     assert any(a["disease"] == "新冠併發重症" and not a["area_zh"] for a in out["countries"][other]["alerts"])
+    # #62: a country CDC never listed does not get the "global" advisory by inference
     never_listed = next(k for k in sorted(geo) if k not in C.GLOBAL_EXEMPT and k not in isos)
-    assert out["countries"][never_listed]["max_level"] == 1
+    assert never_listed not in out["countries"]
+    assert out["global"][0]["applied_to_all"] is False
+
+
+def test_territory_coded_with_neighbour_iso_maps_by_name(conn):
+    # CDC prints 法屬聖巴瑟米 / 法屬聖馬丁 with ISO3166 GP; they belong to BL / MF, not Guadeloupe (#62)
+    conn.execute("INSERT INTO alerts_raw (content_hash, source, effective, senderName, instruction, web, alert_title,"
+                 " severity_level, alert_disease, areaDesc, areaDesc_EN, circle, ISO3166, areaDetail, ISO3166_2,"
+                 " first_seen) VALUES ('h-bl', 'CDC', '2026-01-01T00:00:00+08:00', '', '', '', '', '第一級:注意(Watch)',"
+                 " '登革熱', '法屬聖巴瑟米', 'St.Barthelemy', '', 'GP', '', '', '2026-01-01T00:00:00+08:00')")
+    c = _alerts(conn)["countries"]
+    assert "BL" in c and "GP" not in c
 
 
 def test_real_fixture_de_es_mpox(loaded):

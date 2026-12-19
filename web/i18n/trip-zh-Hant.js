@@ -124,7 +124,7 @@ export default {
   card_no_mofa: '外交部國外旅遊警示分級表未列出此地。',
   card_no_mofa_data: '外交部旅遊警示資料暫時無法載入。',
   card_regional_only: ({ n }) => `全國未發布分級，僅部分地區有警示（最高${'〇一二三四'[n] || n}級）。`,
-  card_cdc_none: '目前疾管署對此地無針對性旅遊疫情建議。',
+  card_cdc_none: '疾管署未列出此地的旅遊疫情建議（不代表沒有風險）。',
   card_no_cdc_data: '疾管署資料暫時無法載入。',
   card_cdc_whole: '全境',
   card_cdc_areas: '地區',
