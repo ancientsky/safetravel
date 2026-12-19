@@ -265,7 +265,8 @@ async function run(browser) {
     await page.route('**/data/watch.json*', async (r) => {
       const res = await r.fetch();
       const d = await res.json();
-      for (const s of d.sets) s.review_by = '2999-12-31';
+      // confirmed and reviewed (#51: only such a set is drawn)
+      for (const s of d.sets) Object.assign(s, { review_by: '2999-12-31', status: 'confirmed', reviewed_by: 'Test Reviewer', reviewed_on: '2026-01-01' });
       await r.fulfill({ response: res, json: d });
     });
     await page.locator('[data-testid="menu-toggle"]').click();
@@ -293,6 +294,7 @@ async function run(browser) {
       const res = await r.fetch();
       const d = await res.json();
       for (const s of d.sets) {
+        Object.assign(s, { status: 'confirmed', reviewed_by: 'Test Reviewer', reviewed_on: '2025-12-01' }); // reviewed (#51)
         if (s.id === 'irkutsk') s.review_by = '2026-01-01'; // review date passed
         else { s.review_by = '2999-12-31'; delete s.outbreak_url; s.outbreak_source_zh = ''; s.outbreak_source_en = ''; }
       }
@@ -352,6 +354,123 @@ async function run(browser) {
     assert(solo.layerHidden && !solo.arcs && !solo.on && /Past its review date \(2026-01-01\)/.test(solo.note), `solo ${JSON.stringify(solo)}`);
     assert(!errs.length, errs[0]);
     return 'past review_by: not drawn, notice + sources in the menu';
+  });
+
+  // 10c. Outbreak route watch (#51): confirmation level, owner and reviewer are data shown in the menu; only a confirmed
+  // AND reviewed set within review_by is drawn. Unconfirmed (Irkutsk, per WHO DON620) and unreviewed sets are never on
+  // the map, in the legend, behind a ?watch= link or remembered from a past visit; an open page drops a set at the Taipei
+  // midnight its review lapses (fake clock), and the route network is labelled as an estimate, not spread.
+  await check('outbreak route watch: unconfirmed / unreviewed never current, owner + reviewer shown, lapses at Taipei midnight while open, transit ≠ spread (#51)', async () => {
+    const out = [];
+    const stub = (fn) => async (r) => {
+      const res = await r.fetch();
+      const d = await res.json();
+      for (const s of d.sets) fn(s);
+      await r.fulfill({ response: res, json: d });
+    };
+    // as in data/manual/watch/ today: Irkutsk unconfirmed, Kinshasa confirmed but nobody named as reviewer yet
+    const asShipped = (s) => {
+      Object.assign(s, { owner_zh: '', owner_en: '', reviewed_by: '', reviewed_on: '', review_by: '2999-12-31' });
+      s.status = s.id === 'irkutsk' ? 'unconfirmed' : 'confirmed';
+    };
+    for (const [lang, vp] of [['zh', { width: 1280, height: 800 }], ['en', { width: 390, height: 844, isMobile: true, hasTouch: true }]]) {
+      const ctx = await page.context().browser().newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: !!vp.isMobile, hasTouch: !!vp.hasTouch });
+      const pw = await ctx.newPage();
+      const errs = [];
+      pw.on('pageerror', (e) => errs.push(e.message));
+      await pw.route('**/data/watch.json*', stub(asShipped));
+      // a past visit had both switched on (localStorage), and the link asks for both
+      await pw.addInitScript(() => { try { localStorage.setItem('safetravel.watch', '["irkutsk","kinshasa"]'); } catch {} });
+      const u = new URL(BASE_URL);
+      u.search = `?watch=irkutsk,kinshasa${lang === 'en' ? '&lang=en' : ''}`;
+      await pw.goto(u.href, { waitUntil: 'load' });
+      await pw.waitForSelector('[data-testid="watch-menu"]:not([hidden]) .wt-review-note', { timeout: 30000 });
+      const got = await pw.evaluate(() => ({
+        arcs: document.querySelectorAll('.watch-layer:not([hidden]) .wt-arc').length,
+        legend: document.querySelectorAll('#legend .lg-watch').length,
+        dot: document.querySelector('[data-testid="menu-toggle"]').classList.contains('has-active'),
+        noCurrent: !!document.querySelector('[data-testid="watch-no-current"]'),
+        heading: document.querySelector('.wt-past-h')?.textContent || '',
+        sets: [...document.querySelectorAll('[data-testid="watch-menu"] .wt-set')].map((sec) => ({
+          id: sec.querySelector('.wt-switch')?.dataset.set, standing: sec.dataset.standing, disabled: !!sec.querySelector('.wt-switch')?.disabled,
+          tag: sec.querySelector('.wt-review')?.textContent || '', meta: sec.querySelector('.wt-meta')?.textContent || '',
+          note: sec.querySelector('.wt-review-note')?.textContent || '', reason: sec.querySelector('.wt-reason')?.textContent || '',
+        })),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      }));
+      const ikt = got.sets.find((s) => s.id === 'irkutsk') || {};
+      const fih = got.sets.find((s) => s.id === 'kinshasa') || {};
+      const j = JSON.stringify(got);
+      assert(!got.arcs && !got.legend && !got.dot && got.noCurrent, `${lang}: something drawn as current ${j}`);
+      if (lang === 'zh') {
+        assert(ikt.standing === 'unconfirmed' && ikt.disabled && ikt.tag === '未確認' && /未確認的疫情訊息，不列為現況/.test(ikt.note), `irkutsk ${j}`);
+        assert(/確認程度：未確認/.test(ikt.meta) && /負責人：未指定/.test(ikt.meta) && /審查：尚未審查/.test(ikt.meta), `irkutsk meta ${j}`);
+        assert(fih.standing === 'unreviewed' && fih.disabled && fih.tag === '待審查' && /尚未經負責人審查確認/.test(fih.note) && /確認程度：疫情已獲確認/.test(fih.meta), `kinshasa ${j}`);
+        assert(/不列為現況/.test(got.heading), `heading ${got.heading}`);
+      } else {
+        assert(ikt.tag === 'Unconfirmed' && /Owner: not assigned/.test(ikt.meta) && /Review: not reviewed yet/.test(ikt.meta), `en irkutsk ${j}`);
+        assert(fih.tag === 'Awaiting review' && /Confirmation: outbreak confirmed/.test(fih.meta), `en kinshasa ${j}`);
+        assert(got.overflow <= 0, `390 px overflow ${got.overflow}`);
+      }
+      // switching them on from the menu does nothing
+      await pw.evaluate(() => { window.__safetravel.watch.toggle('irkutsk'); window.__safetravel.watch.toggle('kinshasa'); });
+      assert(!(await pw.evaluate(() => window.__safetravel.watch.drawn().length)), `${lang}: drawn after toggle`);
+      assert(!errs.length, errs[0]);
+      await ctx.close();
+      out.push(`${lang}: irkutsk ${ikt.standing}, kinshasa ${fih.standing}, nothing drawn`);
+    }
+    // the page as a kiosk opens it (no ?watch=, nothing stored): nothing on
+    {
+      const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 800 } });
+      const pw = await ctx.newPage();
+      await pw.goto(BASE_URL, { waitUntil: 'load' });
+      await pw.waitForFunction(() => window.__safetravel?.watch, null, { timeout: 30000 });
+      await pw.waitForTimeout(500);
+      const on = await pw.evaluate(() => ({ on: window.__safetravel.watch.on(), layer: document.querySelector('.watch-layer')?.hidden !== false }));
+      await ctx.close();
+      assert(!on.on.length && on.layer, `default page: ${JSON.stringify(on)}`);
+      out.push('default page: off');
+    }
+    // reviewed + confirmed Kinshasa is drawn; the open page drops it at the Taipei midnight after review_by
+    {
+      const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'Asia/Taipei' });
+      const pw = await ctx.newPage();
+      await pw.clock.install({ time: new Date('2027-01-31T23:58:00+08:00') });
+      await pw.route('**/data/watch.json*', stub((s) => {
+        asShipped(s);
+        if (s.id === 'kinshasa') Object.assign(s, { reviewed_by: 'Test Reviewer', reviewed_on: '2026-12-19', review_by: '2027-01-31', owner_zh: '測試單位', owner_en: 'Test unit' });
+      }));
+      const u = new URL(BASE_URL);
+      u.search = '?watch=kinshasa';
+      await pw.goto(u.href, { waitUntil: 'load' });
+      await pw.waitForFunction(() => document.querySelectorAll('.watch-layer:not([hidden]) .wt-arc').length > 5, null, { timeout: 30000, polling: 250 });
+      await pw.locator('[data-testid="menu-toggle"]').click();
+      await pw.locator('#phone-menu [data-proxy="watch-toggle"]').click();
+      await pw.waitForSelector('[data-testid="watch-menu"] .wt-set.is-on .wt-disc');
+      const before = await pw.evaluate(() => ({
+        legend: document.querySelectorAll('#legend .lg-watch').length,
+        legendText: document.querySelector('#legend')?.textContent || '',
+        dot: document.querySelector('[data-testid="menu-toggle"]').classList.contains('has-active'),
+        disc: document.querySelector('.wt-set.is-on .wt-disc')?.textContent || '',
+        meta: document.querySelector('.wt-set.is-on .wt-meta')?.textContent || '',
+      }));
+      assert(before.legend >= 1 && before.dot && /不代表疫情已傳到/.test(before.disc) && /不代表疫情已傳到當地/.test(before.legendText), `before ${JSON.stringify(before)}`);
+      assert(/負責人：測試單位/.test(before.meta) && /審查：Test Reviewer（2026-12-19）/.test(before.meta), `meta ${before.meta}`);
+      await pw.clock.fastForward('01:30'); // 23:59:30, still the review day
+      assert(await pw.evaluate(() => window.__safetravel.watch.drawn().join()) === 'kinshasa', 'dropped before midnight');
+      await pw.clock.fastForward('02:00'); // 00:01:30 on 2027-02-01
+      await pw.waitForFunction(() => document.querySelector('.watch-layer')?.hidden === true, null, { timeout: 5000 });
+      const after = await pw.evaluate(() => ({
+        legend: document.querySelectorAll('#legend .lg-watch').length,
+        dot: document.querySelector('[data-testid="menu-toggle"]').classList.contains('has-active'),
+        tag: document.querySelector('[data-testid="watch-menu"] .wt-set[data-standing="expired"] .wt-review')?.textContent || '',
+        body: document.body.classList.contains('watch-on'),
+      }));
+      await ctx.close();
+      assert(!after.legend && !after.dot && !after.body && after.tag === '待複核', `after midnight ${JSON.stringify(after)}`);
+      out.push('reviewed kinshasa drawn → gone at 2027-02-01 00:00 Taipei (legend, dot, layer)');
+    }
+    return out.join(' · ');
   });
 
   // 11. Map layer switch: MOFA/MAC travel warnings re-colour the map and add a panel section

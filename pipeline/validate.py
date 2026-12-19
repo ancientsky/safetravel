@@ -519,14 +519,41 @@ def check_watch(v: V, w, today: str | None = None):
         where = f"watch.json.sets[{i}]"
         if not v.keys(where, s, ["id", "hub", "routes", "totals", "as_of", "title_zh", "title_en", "reason_zh", "reason_en",
                                   "source_zh", "source_en", "hub_zh", "hub_en"],
-                      ["source_url", "outbreak_source_zh", "outbreak_source_en", "outbreak_url", "outbreak_as_of", "review_by"]):
+                      ["source_url", "outbreak_source_zh", "outbreak_source_en", "outbreak_url", "outbreak_as_of", "review_by",
+                       "status", "owner_zh", "owner_en", "reviewed_by", "reviewed_on"]):
             continue
         for k in ("source_url", "outbreak_url"):
             if k in s and not str(s[k]).startswith("https://"):
                 v.err(where, f"{k} must be an https:// URL")
-        for k in ("outbreak_as_of", "review_by"):  # YYYY-MM-DD or "" (not given)
+        for k in ("outbreak_as_of", "review_by", "reviewed_on"):  # YYYY-MM-DD or "" (not given)
             if s.get(k):
                 v.pat(where, s[k], DATE, k)
+        # #51: confirmation level + review. Only "confirmed" AND reviewed (named reviewer + review day, not in the future,
+        # not after review_by) is drawn as current; anything else is listed but never drawn (the page decides by date).
+        sid = s.get("id")
+        st = s.get("status")
+        if st is None:
+            v.warn(where, f"watch {sid!r} has no status: the map treats it as unconfirmed and does not draw it")
+        elif st not in ("confirmed", "unconfirmed", "historical"):
+            v.err(where, f"status {st!r} must be confirmed, unconfirmed or historical")
+        ro = str(s.get("reviewed_on") or "")
+        rby = str(s.get("reviewed_by") or "").strip()
+        if DATE.fullmatch(ro):
+            if ro > today:
+                v.err(where, f"reviewed_on {ro} is in the future")
+            if DATE.fullmatch(str(s.get("review_by") or "")) and ro > s["review_by"]:
+                v.err(where, f"reviewed_on {ro} is after review_by {s['review_by']}")
+            if not rby:
+                v.err(where, "reviewed_on is set but reviewed_by (who reviewed it) is empty")
+        elif rby:
+            v.err(where, "reviewed_by is set but reviewed_on (when) is missing")
+        if st == "confirmed" and not (rby and ro):
+            v.warn(where, f"watch {sid!r} is confirmed but not reviewed (reviewed_by + reviewed_on in data/manual/watch/): "
+                          "the map does not draw it until someone reviews it")
+        if st == "confirmed" and not s.get("outbreak_url"):
+            v.err(where, "a confirmed outbreak needs outbreak_url (the public-health source that confirms it)")
+        if not str(s.get("owner_zh") or "").strip():
+            v.warn(where, f"watch {sid!r} has no owner (owner_zh / owner_en): name who keeps it up to date")
         # past review_by (or none): the page stops drawing the network and shows "needs review" (#51)
         rb = str(s.get("review_by") or "")
         if not rb:

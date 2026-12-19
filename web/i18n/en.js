@@ -65,7 +65,7 @@ export default {
   legend_out: 'Departures',
   legend_in: 'Arrivals',
   legend_watch: ({ name }) => `Outbreak routes: direct flights from ${name}`,
-  legend_watch_tpe: 'Cyan stops: direct link to Taoyuan',
+  legend_watch_tpe: 'Cyan stops: direct link to Taoyuan (possible connections, not places the outbreak has reached)', // #51
   legend_tap_filter: 'Tap a level to show only that level',
   legend_collapse: 'Collapse legend',
   legend_expand: 'Expand legend',
@@ -601,4 +601,23 @@ export default {
   // arrivals.json without a usable data time (tdx_updated / generated_at): unknown age is never fresh (#42)
   arr_time_unknown: 'data time unknown',
   arr_time_unknown_bar: 'The flight data has no readable update time, so it cannot be confirmed as current. Times may have changed — check the airport\'s own displays.',
+  // #51: outbreak route watch: confirmation level, owner, review; only confirmed + reviewed sets are current
+  watch_status_label: 'Confirmation: ',
+  watch_status_confirmed: 'outbreak confirmed',
+  watch_status_unconfirmed: 'unconfirmed',
+  watch_status_historical: 'past event',
+  watch_owner: 'Owner: ',
+  watch_owner_none: 'not assigned',
+  watch_reviewed: 'Review: ',
+  watch_reviewed_by: ({ who, d }) => `${who} (${d})`,
+  watch_reviewed_none: 'not reviewed yet',
+  watch_tag_unconfirmed: 'Unconfirmed',
+  watch_tag_historical: 'Past event',
+  watch_tag_unreviewed: 'Awaiting review',
+  watch_note_unconfirmed: 'Unconfirmed outbreak report, not shown as current: the route network is not drawn on the map. Follow the latest report from the outbreak source below.',
+  watch_note_historical: 'Past event, not shown as current: the route network is not drawn on the map.',
+  watch_note_unreviewed: 'Not yet reviewed by its owner, so not shown as current: the route network is not drawn on the map. Follow the latest report from the outbreak source below.',
+  watch_no_current: 'No reviewed, current outbreak routes right now.',
+  watch_past_heading: 'Not current (unconfirmed, past, awaiting review or past review date)',
+  watch_disclaimer: 'Routes estimate where travellers may go, from flight data. They do not mean the outbreak has spread to these places.',
 };
