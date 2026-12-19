@@ -103,11 +103,17 @@ def test_confirmation_owner_reviewer_are_carried_and_irkutsk_is_not_current(tmp_
     assert by["irkutsk"]["status"] == "unconfirmed" and by["kinshasa"]["status"] == "confirmed"
     assert "未確認" in by["irkutsk"]["reason_zh"] and "疑似鼠疫" not in by["irkutsk"]["reason_zh"]
     assert "no ongoing transmission" in by["irkutsk"]["reason_en"] and "no travel or trade restrictions" in by["irkutsk"]["reason_en"]
-    for s in by.values():
-        assert {"owner_zh", "owner_en", "reviewed_by", "reviewed_on"} <= set(s)
-        assert s["reviewed_by"] == "" and s["reviewed_on"] == ""  # not invented
+    for s in by.values():  # carried exactly as the maintainer wrote them in data/manual/watch/<id>.json, never invented
+        src = json.loads((W.C.ROOT / "data" / "manual" / "watch" / f"{s['id']}.json").read_text(encoding="utf-8"))
+        for k in ("owner_zh", "owner_en", "reviewed_by", "reviewed_on"):
+            assert s[k] == src.get(k, ""), (s["id"], k)
+    assert by["irkutsk"]["reviewed_by"] == "" and by["irkutsk"]["reviewed_on"] == ""  # unconfirmed: nothing to sign off
     v = VAL.V()
-    VAL.check_watch(v, {"sets": list(by.values())}, today="2026-12-19")
+    VAL.check_watch(v, {"sets": list(by.values())})  # a review dated today passes while the test clock replays an older day
+    assert v.errors == []
+    blank = {**by["kinshasa"], "owner_zh": "", "owner_en": "", "reviewed_by": "", "reviewed_on": ""}
+    v = VAL.V()
+    VAL.check_watch(v, {"sets": [blank]}, today="2026-12-19")
     assert v.errors == []
     assert any("kinshasa" in w and "not reviewed" in w for w in v.warnings), v.warnings
     assert any("no owner" in w for w in v.warnings)

@@ -601,9 +601,10 @@ def check_arrivals(v: V, a):
 
 def check_watch(v: V, w, today: str | None = None):
     """web/data/watch.json (outbreak route watch), optional. today: YYYY-MM-DD (Asia/Taipei), default common.today()."""
+    latest = today  # the latest day reviewed_on may carry
     if today is None:
-        from .common import today as _today
-        today = _today().isoformat()
+        from .common import record_day, today as _today
+        today, latest = _today().isoformat(), record_day().isoformat()
     if not v.keys("watch.json", w, ["sets"]):
         return
     if not isinstance(w["sets"], list):
@@ -633,7 +634,7 @@ def check_watch(v: V, w, today: str | None = None):
         ro = str(s.get("reviewed_on") or "")
         rby = str(s.get("reviewed_by") or "").strip()
         if DATE.fullmatch(ro):
-            if ro > today:
+            if ro > latest:
                 v.err(where, f"reviewed_on {ro} is in the future")
             if DATE.fullmatch(str(s.get("review_by") or "")) and ro > s["review_by"]:
                 v.err(where, f"reviewed_on {ro} is after review_by {s['review_by']}")
@@ -1312,9 +1313,10 @@ def _slide_measure(v: V, where: str, ms, s: dict, until: str | None, today: str 
     """#63: a temporary-measure poster names its official bulletin (Taiwan CDC https link + bulletin date), who checked
     it and when, and ends on the slide's `until` (Asia/Taipei). Missing link / until / keys, bad or impossible dates
     are violations; a field left empty for the maintainer (bulletin date, checker name, check date) is a warning."""
+    latest = today  # the latest day verified_on may carry
     if today is None:
-        from .common import today as _today
-        today = _today().isoformat()
+        from .common import record_day, today as _today
+        today, latest = _today().isoformat(), record_day().isoformat()
     if not isinstance(ms, dict):
         v.err(where, "must be an object {bulletin_url, bulletin_date, verified_by, verified_on}")
         return
@@ -1348,7 +1350,7 @@ def _slide_measure(v: V, where: str, ms, s: dict, until: str | None, today: str 
         if days.get("verified_on") is None and "verified_on" in ms:
             v.warn(where, f"{s.get('id')}: verified_on is empty: enter the day the bulletin was checked")
     vo, bd = days.get("verified_on"), days.get("bulletin_date")
-    if vo and vo > today:
+    if vo and vo > latest:
         v.err(f"{where}.verified_on", f"{vo} is in the future")
     if vo and bd and vo < bd:
         v.err(f"{where}.verified_on", f"{vo} is before the bulletin date {bd}")
