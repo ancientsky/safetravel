@@ -301,27 +301,23 @@ def translate_pending(conn, client, stats: dict) -> None:
 
 # ---------------------------------------------------------------- overviews
 def _overview_inputs(conn, start: date) -> dict[str, dict]:
+    """Per country: the payload the model receives (export.overview_payload) and its fingerprint (`_hash`), taken
+    together so the fingerprint stored with the overview is that of what the model saw (#55)."""
     rows = X.epidemic_rows(conn, start)
     trans = db.get_translations(conn)
     geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     by_c = X.rows_by_country(rows)
     out = {}
     for iso, rs in by_c.items():
-        items = []
-        for r in rs[:80]:
-            t = trans.get(r["content_hash"])
-            items.append({"date": X._day(r["effective"]), "disease": r["disease"],
-                          "summary": (t and t["summary_zh"]) or X.first_sentence(r["description"], r["headline"], 80)})
-        out[iso] = {"iso": iso, "name_zh": geo.get(iso, {}).get("zh", iso), "name_en": geo.get(iso, {}).get("en", iso),
-                    "notice_count": len(rs), "notices": items, "_hash": X.overview_fingerprint(rs, trans),
-                    "_latest": X._ts(rs[0]["effective"]), "_rows": rs, "_trans": trans}
+        out[iso] = {**X.overview_payload(iso, rs, trans, geo), "_hash": X.overview_fingerprint(rs, trans, iso, geo),
+                    "_latest": X._ts(rs[0]["effective"]), "_rows": rs, "_trans": trans, "_geo": geo}
     return out
 
 
 def overviews_pending(conn, start: date) -> list[dict]:
     have = {r["iso"]: r for r in conn.execute("SELECT * FROM overviews")}
     inp = _overview_inputs(conn, start)
-    pend = [v for iso, v in inp.items() if not X.overview_current(have.get(iso), v["_rows"], v["_trans"])
+    pend = [v for iso, v in inp.items() if not X.overview_current(have.get(iso), v["_rows"], v["_trans"], iso, v["_geo"])
             and db.ai_failure_count(conn, "overview", iso) < MAX_FAILURES_PER_KEY]
     pend.sort(key=lambda v: v["_latest"], reverse=True)
     return pend

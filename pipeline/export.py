@@ -335,32 +335,72 @@ def _translation_hash(t: dict | None) -> str:
     return C.sha1(*(str(t.get(k) or "") for k in ("headline_en", "summary_zh", "summary_en", "description_en")))[:16]
 
 
-def overview_fingerprint(rows, trans: dict) -> str:
-    """Fingerprint of what an overview was made from (#55): every epidemics row of the country as id + content_hash
-    (a correction CDC publishes under the same id changes it) + a hash of its stored translation (a corrected
-    translation, Chinese summary or English, changes it; the model reads summary_zh, and the English page shows the
-    translation beside the overview). Stored as overviews.items_hash."""
+def overview_fingerprint_v2(rows, trans: dict) -> str:
+    """Previous fingerprint (stored as "v2:..."): every row as id + content_hash + a hash of its translation."""
     return "v2:" + C.sha1(*sorted(f"{r['id']}:{r['content_hash']}:{_translation_hash(trans.get(r['content_hash']))}"
                                  for r in rows))
 
 
-def overview_current(o, rows, trans: dict) -> bool:
-    """Whether the stored overview `o` (an overviews row) was made from exactly the country's current items and
-    translations. Overviews stored before the "v2:" fingerprint count as current while the legacy id + content_hash
-    fingerprint matches and none of the items got a translation on a later day than the overview."""
+OVERVIEW_MAX_NOTICES = 80  # notices per country handed to the model (newest first)
+
+
+def overview_payload(iso: str, rows, trans: dict, geo: dict | None = None) -> dict:
+    """Exactly what the model receives for one country's overview (gemini.SYS_OVERVIEW, `pipeline pending`):
+    country names, the number of notices in the two-year window and the newest OVERVIEW_MAX_NOTICES of them in order,
+    each as date, disease and a one-line Chinese summary (the stored summary_zh, else the first sentence of CDC's
+    description)."""
+    if geo is None:
+        geo = C.load_json(C.web_data() / "countries.json", {}) or {}
+    items = []
+    for r in rows[:OVERVIEW_MAX_NOTICES]:
+        t = trans.get(r["content_hash"])
+        items.append({"date": _day(r["effective"]), "disease": r["disease"],
+                      "summary": (t and t["summary_zh"]) or first_sentence(r["description"], r["headline"], 80)})
+    return {"iso": iso, "name_zh": geo.get(iso, {}).get("zh", iso), "name_en": geo.get(iso, {}).get("en", iso),
+            "notice_count": len(rows), "notices": items}
+
+
+def overview_fingerprint(rows, trans: dict, iso: str, geo: dict | None = None) -> str:
+    """Fingerprint of what an overview is made from (#55), stored as overviews.items_hash ("v3:..."): the exact payload
+    the model receives (overview_payload: names, count, order, dates, diseases, summaries; a notice ageing out of the
+    two-year window changes it) plus the CDC version (id:content_hash) of each notice in it, so a correction CDC
+    publishes under the same id, or a revised Chinese summary, changes it. Text the model never sees (the English
+    translations of the notices, notices beyond the newest OVERVIEW_MAX_NOTICES other than through the count) does not."""
+    p = overview_payload(iso, rows, trans, geo)
+    return "v3:" + C.sha1(json.dumps(p, ensure_ascii=False, sort_keys=True),
+                          *(f"{r['id']}:{r['content_hash']}" for r in rows[:OVERVIEW_MAX_NOTICES]))
+
+
+def overview_current(o, rows, trans: dict, iso: str, geo: dict | None = None) -> bool:
+    """Whether the stored overview `o` (an overviews row) was made from exactly what the model would receive now.
+    "v3:" fingerprints compare directly. Older ones ("v2:", and the first id + content_hash form) cover the CDC text
+    of every notice but not their dates / diseases / Chinese summaries: they count as current only while they match
+    and no notice row changed (epidemics.updated_at) or got a translation on a later day than the overview."""
     if not o:
         return False
     h = o["items_hash"] or ""
+    if h.startswith("v3:"):
+        return h == overview_fingerprint(rows, trans, iso, geo)
     if h.startswith("v2:"):
-        return h == overview_fingerprint(rows, trans)
-    if h != overview_hash(rows):
+        if h != overview_fingerprint_v2(rows, trans):
+            return False
+    elif h != overview_hash(rows):
         return False
     day = o["updated"] or ""
     for r in rows:
+        if _day(_row_get(r, "updated_at") or "") > day:
+            return False
         t = trans.get(r["content_hash"])
         if t and t.get("created_at") and _day(t["created_at"]) > day:
             return False
     return True
+
+
+def _row_get(r, k):
+    try:
+        return r[k]
+    except (KeyError, IndexError):
+        return None
 
 
 def rows_by_country(rows) -> dict[str, list]:
@@ -403,11 +443,12 @@ def build_epidemics(conn, generated_at: str, names: Names, start: date | None = 
             by_c.setdefault(c, []).append(it)
     ov_rows = {r["iso"]: r for r in conn.execute("SELECT * FROM overviews")}
     src_rows = rows_by_country(erows)
+    geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     overviews = {}
     for iso in sorted(by_c):
         its = by_c[iso]
         o = ov_rows.get(iso)
-        if o and o["zh"] and o["en"] and overview_current(o, src_rows.get(iso, []), trans):
+        if o and o["zh"] and o["en"] and overview_current(o, src_rows.get(iso, []), trans, iso, geo):
             overviews[iso] = {"zh": o["zh"], "en": o["en"], "items": len(its), "updated": o["updated"], "ai": True}
         else:
             # no AI overview, or one made from items CDC has since corrected, added or removed, or from a translation

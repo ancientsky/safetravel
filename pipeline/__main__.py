@@ -263,7 +263,8 @@ def cmd_alerts_report(args) -> int:
 
 def cmd_pending(args) -> int:
     from . import pending
-    return pending.main(["--out", args.out, "--chunk", str(args.chunk), "--overview-batch", str(args.overview_batch)])
+    return pending.main(["--out", args.out, "--chunk", str(args.chunk), "--overview-batch", str(args.overview_batch)]
+                        + (["--only", args.only] if args.only else []))
 
 
 def main(argv=None) -> int:
@@ -321,6 +322,7 @@ def main(argv=None) -> int:
     p.add_argument("--out", required=True)
     p.add_argument("--chunk", type=int, default=25)
     p.add_argument("--overview-batch", type=int, default=30)
+    p.add_argument("--only", choices=["overviews"], help="write only the overview inputs and hashes.json (#55)")
     p.set_defaults(fn=cmd_pending)
 
     args = ap.parse_args(argv)

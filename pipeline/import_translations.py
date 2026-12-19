@@ -10,10 +10,12 @@ Usage:
 
 translations: JSON list (or a directory of JSON lists) of
   {"hash": <epidemics.content_hash>, "headline_en", "description_en", "summary_zh", "summary_en"}
-overviews: JSON object {ISO2: {"zh": ..., "en": ...}}; items_hash is export.overview_fingerprint (ids + content
-  hashes + translation hashes), checked against DIR/overviews/hashes.json from `pipeline pending` (or --hashes):
-  a country whose items or translations changed since pending is not imported (#55). The exporter publishes an
-  overview only while its fingerprint matches the current items.
+overviews: JSON object {ISO2: {"zh": ..., "en": ...}}; items_hash is export.overview_fingerprint (the exact payload
+  the model was given + the CDC version of each notice in it), read from DIR/overviews/hashes.json written by
+  `pipeline pending` (or --hashes; required): a country whose payload changed since pending is not imported (#55).
+  Write overviews from a `pending` run made AFTER importing that run's translations (`pending --only overviews`), or
+  the countries whose notices were just translated come back as "changed since pending". The exporter publishes an
+  overview only while its fingerprint matches the current payload.
 diseases: JSON object {zh: en} stored in the disease_names table (data/manual/diseases.json still takes precedence).
 warnings: JSON list (or a directory of JSON lists) of {"hash", "kind", "zh", "en"} for MOFA (BOCA) travel-warning
   summaries and area names (from `python -m pipeline pending`), stored in mofa_translations.
@@ -159,17 +161,19 @@ def import_warnings(conn: sqlite3.Connection, items: list[dict], model: str,
 
 def import_overviews(conn: sqlite3.Connection, data: dict, model: str,
                      hashes: dict | None = None) -> tuple[int, int, list[str]]:
-    """-> (imported, skipped, countries changed since `python -m pipeline pending`).
+    """-> (imported, skipped, countries not imported because what the model was given is no longer current).
 
-    The stored items_hash is export.overview_fingerprint of the country's items and translations (#55). With
-    `hashes` (DIR/overviews/hashes.json written by pending: {ISO2: {"hash", "at"}}) an overview is imported only
-    when the items and translations it was written from are still the current ones: translations first made after
-    `at` (the routine's own new ones) are fine, a CDC correction, a new or removed item or a corrected translation
-    is not — that country is left out (still pending, export shows the CDC notices) and listed. Without `hashes`
-    the current state is assumed, as before."""
+    `hashes` is DIR/overviews/hashes.json written by `python -m pipeline pending` ({ISO2: {"hash", "at"}}): the
+    fingerprint (export.overview_fingerprint) of exactly the payload each overview is written from. An overview is
+    imported only while that fingerprint still equals the current one, and it is stored with that fingerprint, never
+    with whatever is current at import time (#55): a CDC correction, a notice added, removed or aged out of the
+    two-year window, a revised Chinese summary (including a first translation imported after pending) — the country
+    is left out, still pending (export shows the CDC notices) and listed. Without `hashes` nothing can be verified,
+    so nothing is imported (every country is listed)."""
     conn.row_factory = sqlite3.Row
     rows_by_iso = X.rows_by_country(X.epidemic_rows(conn, C.window_start()))
     trans = db.get_translations(conn)
+    geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     now = C.today().isoformat()
     ok = skipped = 0
     changed = []
@@ -179,17 +183,15 @@ def import_overviews(conn: sqlite3.Connection, data: dict, model: str,
             skipped += 1
             continue
         h = (hashes or {}).get(iso)
-        if hashes is not None:
-            at = X._ts(h["at"]) if isinstance(h, dict) and h.get("at") else None
-            seen = {k: t for k, t in trans.items() if at and t.get("created_at") and X._ts(t["created_at"]) <= at}
-            if not at or X.overview_fingerprint(rs, seen) != h.get("hash"):
-                changed.append(iso)
-                continue
+        seen = h.get("hash") if isinstance(h, dict) else None
+        if not seen or seen != X.overview_fingerprint(rs, trans, iso, geo):
+            changed.append(iso)
+            continue
         conn.execute(
             "INSERT INTO overviews(iso,items_hash,zh,en,items,model,updated) VALUES(?,?,?,?,?,?,?)"
             " ON CONFLICT(iso) DO UPDATE SET items_hash=excluded.items_hash,zh=excluded.zh,en=excluded.en,"
             " items=excluded.items,model=excluded.model,updated=excluded.updated",
-            (iso, X.overview_fingerprint(rs, trans), C.nfkc(ov["zh"]), C.nfkc(ov["en"]), len(rs), model, now),
+            (iso, seen, C.nfkc(ov["zh"]), C.nfkc(ov["en"]), len(rs), model, now),
         )
         ok += 1
     conn.commit()
@@ -267,13 +269,14 @@ def main() -> None:
         ok, skipped = import_diseases(conn, json.loads(Path(a.path).read_text(encoding="utf-8")), a.model)
     else:
         hp = Path(a.hashes) if a.hashes else Path(a.path).resolve().parent.parent / "hashes.json"
-        hashes = json.loads(hp.read_text(encoding="utf-8")) if hp.is_file() else None
-        if hashes is None:
-            print(f"overviews: no {hp}; cannot tell whether a country's items changed since pending (assuming not)")
+        if not hp.is_file():
+            print(f"overviews: no {hp}: cannot tell what the overviews were written from; nothing imported (#55)")
+            raise SystemExit(1)
+        hashes = json.loads(hp.read_text(encoding="utf-8"))
         ok, skipped, changed = import_overviews(conn, json.loads(Path(a.path).read_text(encoding="utf-8")), a.model, hashes)
         for iso in changed:
-            print(f"changed since pending: {iso} (CDC corrected, added or removed a notice, or a translation was "
-                  "corrected); not imported, still pending")
+            print(f"changed since pending: {iso} (CDC corrected, added, removed or aged out a notice, or its Chinese "
+                  "summary changed, e.g. translated after pending); not imported, still pending")
         print(f"{a.kind}: imported {ok}, skipped {skipped}, changed since pending {len(changed)}")
         return
     print(f"{a.kind}: imported {ok}, skipped {skipped}")

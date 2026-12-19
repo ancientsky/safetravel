@@ -78,14 +78,40 @@ def pending_warnings(conn) -> list[dict]:
     return mofa.pending(conn)
 
 
+def write_overviews(out: Path, ovs: list[dict], batch: int) -> None:
+    """DIR/overviews/in/countries_NN.json (the payload the model gets) and DIR/overviews/hashes.json (its fingerprint,
+    which import_translations.py overviews requires and stores, so an overview is never stamped with items or
+    summaries that changed while it was being written, #55). Old input files are removed first."""
+    odir = out / "overviews" / "in"
+    odir.mkdir(parents=True, exist_ok=True)
+    for f in odir.glob("countries_*.json"):
+        f.unlink()
+    (out / "overviews" / "out").mkdir(parents=True, exist_ok=True)
+    public = [{k: v for k, v in o.items() if not k.startswith("_")} for o in ovs]
+    for k in range(0, len(public), batch):
+        (odir / f"countries_{k // batch:02d}.json").write_text(
+            json.dumps(public[k:k + batch], ensure_ascii=False, indent=0), encoding="utf-8")
+    at = C.iso_ts()
+    (out / "overviews" / OVERVIEW_HASHES).write_text(
+        json.dumps({o["iso"]: {"hash": o["_hash"], "at": at} for o in ovs}, ensure_ascii=False, indent=0), encoding="utf-8")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m pipeline pending")
     ap.add_argument("--out", required=True)
     ap.add_argument("--chunk", type=int, default=25)
     ap.add_argument("--overview-batch", type=int, default=30, help="countries per overview input file")
+    ap.add_argument("--only", choices=["overviews"],
+                    help="overviews: write only DIR/overviews (in/ + hashes.json), e.g. after importing this run's "
+                         "translations, so the overviews are written from the summaries they will be checked against")
     a = ap.parse_args(argv)
     out = Path(a.out)
     conn = db.connect()
+    if a.only == "overviews":
+        ovs = pending_overviews(conn)
+        write_overviews(out, ovs, a.overview_batch)
+        print(json.dumps({"overviews": len(ovs), "overview_files": -(-len(ovs) // a.overview_batch) if ovs else 0}))
+        return 0
 
     items = pending_translations(conn)
     tdir = out / "translations" / "in"
@@ -96,18 +122,7 @@ def main(argv=None) -> int:
             json.dumps(items[k:k + a.chunk], ensure_ascii=False, indent=0), encoding="utf-8")
 
     ovs = pending_overviews(conn)
-    odir = out / "overviews" / "in"
-    odir.mkdir(parents=True, exist_ok=True)
-    (out / "overviews" / "out").mkdir(parents=True, exist_ok=True)
-    public = [{k: v for k, v in o.items() if not k.startswith("_")} for o in ovs]
-    for k in range(0, len(public), a.overview_batch):
-        (odir / f"countries_{k // a.overview_batch:02d}.json").write_text(
-            json.dumps(public[k:k + a.overview_batch], ensure_ascii=False, indent=0), encoding="utf-8")
-    # what each overview is being made from (#55): import_translations.py overviews reads this back, so an overview is
-    # never stamped with items or translations CDC or the routine changed while it was being written
-    at = C.iso_ts()
-    (out / "overviews" / OVERVIEW_HASHES).write_text(
-        json.dumps({o["iso"]: {"hash": o["_hash"], "at": at} for o in ovs}, ensure_ascii=False, indent=0), encoding="utf-8")
+    write_overviews(out, ovs, a.overview_batch)
 
     dis = pending_diseases(conn)
     ddir = out / "diseases" / "in"
