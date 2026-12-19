@@ -90,7 +90,7 @@ function renderStamps() {
   const cdc = cdcSourceState(app.meta);
   const cdcAt = cdc ? fmtStamp(cdc.at) : ''; // unknown stays "unknown", never alerts.json's export time
   const items = [
-    [t('stamp_mofa'), W ? fmtStamp(W.sources?.mofa?.fetched_at) || fmtStamp(W.generated_at) : ''],
+    [t('stamp_mofa'), W ? fmtStamp(W.sources?.mofa?.fetched_at) : ''], // unknown stays unknown, never the export time (#56)
     [t('stamp_cdc'), cdcAt, A && cdc?.failed ? t('stamp_cdc_failed', { time: cdcAt || t('stamp_unknown') }) : ''],
     [t('stamp_mac'), fmtDay(W?.sources?.mac?.confirmed)],
   ];

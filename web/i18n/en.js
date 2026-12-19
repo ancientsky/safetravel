@@ -601,4 +601,10 @@ export default {
   // arrivals.json without a usable data time (tdx_updated / generated_at): unknown age is never fresh (#42)
   arr_time_unknown: 'data time unknown',
   arr_time_unknown_bar: 'The flight data has no readable update time, so it cannot be confirmed as current. Times may have changed — check the airport\'s own displays.',
+  // Taiwan CDC data stamp: last successful download, reused snapshot when the latest update failed (#56)
+  cdc_stamp_ok: 'Taiwan CDC data downloaded {time}',
+  cdc_stamp_reused: 'Showing Taiwan CDC data from {time} (the latest update failed)',
+  cdc_stamp_never: 'Taiwan CDC data has not been downloaded successfully yet; time unknown (the latest update failed)',
+  cdc_stamp_unknown: 'Taiwan CDC data time unknown',
+  cdc_stamp_stale: 'Taiwan CDC data downloaded {time}; not updated for over a day',
 };

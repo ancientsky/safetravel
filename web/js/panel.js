@@ -10,6 +10,7 @@ import {
   esc, clean, reducedMotion, safeUrl, levelNum, $, storageGet, storageSet, todayTaipei, textScale,
 } from './util.js';
 import { toast } from './toast.js';
+import { cdcStampHtml } from './source-stamp.js';
 import { qrSvg } from './qr.js';
 import { flagParam } from './params.js';
 import { consumeBack, panelEntryId, markDeadPanel } from './backstack.js';
@@ -457,6 +458,7 @@ export function createPanel({ root, map }) {
     return `
       <section class="psec" aria-labelledby="psec-${idx.toLowerCase()}">
         ${secHead(idx, 'panel_sec_advisories', levelsKnown() ? `<span class="count mono">${fmtNum(groups.length)}</span>` : '')}
+        ${cdcStampHtml(state.data.meta, { cls: 'cdc-stamp empty', always: false }) /* #56: reused CDC snapshot */}
         ${!levelsKnown() ? levelsFailedNote('empty') : list.length ? `<ol class="adv-list">${items}</ol>` : `<p class="empty">${esc(t('panel_no_advisory'))}</p>`}
         ${hidden ? `<button type="button" class="btn show-all-groups">${esc(t('panel_show_all', { n: groups.length }))}</button>` : ''}
       </section>`;

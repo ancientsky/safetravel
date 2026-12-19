@@ -598,4 +598,10 @@ export default {
   // arrivals.json without a usable data time (tdx_updated / generated_at): unknown age is never fresh (#42)
   arr_time_unknown: '資料時間不明',
   arr_time_unknown_bar: '航班資料沒有可辨識的更新時間，無法確認是否為最新；班機時間可能已變動，請以機場公告為準。',
+  // Taiwan CDC data stamp: last successful download, reused snapshot when the latest update failed (#56)
+  cdc_stamp_ok: '疾管署資料 {time} 下載',
+  cdc_stamp_reused: '沿用 {time} 的疾管署資料（最近一次更新失敗）',
+  cdc_stamp_never: '疾管署資料尚未成功下載，時間未知（最近一次更新失敗）',
+  cdc_stamp_unknown: '疾管署資料時間未知',
+  cdc_stamp_stale: '疾管署資料 {time} 下載，已超過一天沒有更新',
 };

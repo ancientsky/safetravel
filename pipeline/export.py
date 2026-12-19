@@ -367,11 +367,12 @@ def build_flights(conn, generated_at: str, previous: dict | None):
     """Return (flights.json dict or None to keep the previous file, info for meta)."""
     day = db.latest_flights_day(conn)
     st = db.get_source_state(conn, "flights")
-    if not day:
-        return None, {"url": (previous or {}).get("source") or C.FLIGHT_PAGE_URL,
-                      "fetched_at": (previous or {}).get("fetched_at") or generated_at,
-                      "date": (previous or {}).get("date") or C.today().isoformat(),
-                      "ok": False, "reason": st.get("reason") or "no flight data has been fetched yet"}
+    if not day:  # nothing stored: unknown times stay unknown, never the export time (#56)
+        info = source_clock(dict(st, ok=0, fetched_at=st.get("fetched_at") or (previous or {}).get("fetched_at"),
+                                 reason=st.get("reason") or "no flight data has been fetched yet",
+                                 url=st.get("url") or (previous or {}).get("source")), C.FLIGHT_PAGE_URL)
+        info["date"] = (previous or {}).get("date") or None
+        return None, info
     airports = C.load_json(C.web_data() / "airports.json", {}) or {}
     routes, unmatched = [], 0
     src = fetched = None
@@ -400,9 +401,10 @@ def build_flights(conn, generated_at: str, previous: dict | None):
     if day != C.today().isoformat():
         ok = False
         reason = reason or f"latest flight data is from {day}"
-    info = {"url": out["source"], "fetched_at": out["fetched_at"], "date": day, "ok": ok}
-    if not ok:
-        info["reason"] = reason or "unknown"
+    # fetched_at: when the published day was downloaded (its rows' time), not the last attempt
+    info = source_clock(dict(st, fetched_at=fetched or st.get("fetched_at"), ok=1 if ok else 0, reason=reason,
+                             url=out["source"]), C.FLIGHT_PAGE_URL, {"from": day, "to": day})
+    info["date"] = day
     return out, info
 
 
@@ -446,29 +448,95 @@ def build_hubs(conn, airports: dict, tpe_day: str) -> dict:
 
 
 # --------------------------------------------------------------------- meta
-def cdc_source_info(st: dict, default_url: str) -> dict:
-    """meta.json sources.alerts / sources.epidemics. fetched_at is the last *successful* CDC download (a failed
-    fetch keeps the previous snapshot and leaves fetched_at alone; see __main__.do_fetch), null when there never was
-    one. It is never filled in with the export time, so a re-export of an old snapshot does not look fresh.
-    ok=false (+ reason) when the latest attempt failed."""
-    ok = bool(st.get("ok", 1)) if st else True
-    info = {"url": st.get("url") or default_url, "fetched_at": st.get("fetched_at") or None, "rows": st.get("rows") or 0,
-            "ok": ok}
+def error_code(reason: str | None) -> str:
+    """meta.json sources.<id>.error: a short machine code for why the latest attempt failed (#56); `reason` keeps the
+    full text."""
+    r = (reason or "").lower()
+    if not r:
+        return "unknown"
+    if r.startswith("crash"):
+        return "crash"
+    if "fewer rows" in r or "smaller than" in r or "shrunk" in r:
+        return "shrunk"
+    if r.startswith("rejected") or "header mismatch" in r or "truncated" in r or "malformed" in r or "no data rows" in r:
+        return "rejected"
+    if r.startswith("download failed") or "timeout" in r or "timed out" in r or r.startswith("http "):
+        return "download_failed"
+    if "not set" in r or "no key" in r:
+        return "not_configured"
+    if "never" in r or "no flight data" in r:
+        return "never_fetched"
+    if "static" in r or "fallback" in r:
+        return "fallback"
+    if "latest flight data is from" in r:
+        return "old_day"
+    return "failed"
+
+
+def source_clock(st: dict, default_url: str, period: dict | None = None) -> dict:
+    """One meta.json sources.<id> entry with its four clocks kept apart (#56):
+
+    - attempted_at: the last download attempt, successful or not (null when none was ever recorded);
+    - fetched_at: the last *successful* download (null when there never was one). A failed attempt leaves it alone,
+      and it is never filled in with the export time or a file's time, so a re-export of an old snapshot does not look
+      fresh;
+    - changed_at: the last successful download whose content differed from the one before (omitted when unknown);
+    - period: {from, to}, the dates the data itself covers (omitted when unknown).
+
+    ok: whether the latest attempt succeeded (false, error "never_fetched", when none ever did); error / reason: why
+    not. degraded: true whenever the published snapshot is not a successful download of the latest attempt (failed,
+    or never fetched): every screen, export and the mirror mark it as reused data."""
+    st = st or {}
+    fetched = st.get("fetched_at") or None
+    attempted = st.get("attempted_at") or None
+    ok = bool(st.get("ok", 1)) if st else False
+    reason = st.get("reason")
+    if not fetched and ok:  # no successful download on record (first run without a snapshot, or loaded from disk)
+        ok, reason = False, reason or "never fetched successfully"
+    info = {"url": st.get("url") or default_url, "fetched_at": fetched, "attempted_at": attempted, "ok": ok}
+    if st.get("changed_at"):
+        info["changed_at"] = st["changed_at"]
+    if period and period.get("from") and period.get("to"):
+        info["period"] = {"from": period["from"], "to": period["to"]}
     if not ok:
-        info["reason"] = st.get("reason") or "unknown"
+        info["error"] = "never_fetched" if not fetched and not attempted else error_code(reason)
+        info["reason"] = reason or "unknown"
+    info["degraded"] = (not ok) or not fetched
     return info
 
 
+def cdc_source_info(st: dict, default_url: str, period: dict | None = None) -> dict:
+    """meta.json sources.alerts / sources.epidemics (source_clock + rows)."""
+    info = source_clock(st, default_url, period)
+    info["rows"] = (st or {}).get("rows") or 0
+    return info
+
+
+def _alerts_period(alerts: dict) -> dict:
+    days = [a.get("effective") for c in list((alerts.get("countries") or {}).values()) + list(alerts.get("unmapped") or [])
+            for a in c.get("alerts") or [] if a.get("effective")]
+    return {"from": min(days), "to": max(days)} if days else {}
+
+
+def _epid_period(epid: dict) -> dict:
+    days = [i.get("date") for i in epid.get("items") or [] if i.get("date")]
+    return {"from": epid.get("window_start") or min(days), "to": max(days)} if days else {}
+
+
 def build_meta(conn, generated_at: str, alerts: dict, epid: dict, flights_info: dict) -> dict:
+    """generated_at is the publish (export) time only; each source's own clocks are in sources.<id> (#56)."""
     sa, se = db.get_source_state(conn, "alerts"), db.get_source_state(conn, "epidemics")
     cs = alerts["countries"].values()
+    sources = {
+        "alerts": cdc_source_info(sa, C.ALERTS_URL, _alerts_period(alerts)),
+        "epidemics": cdc_source_info(se, C.EPID_URL, _epid_period(epid)),
+        "flights": flights_info,
+    }
     return {
         "generated_at": generated_at, "model": C.model_name(),
-        "sources": {
-            "alerts": cdc_source_info(sa, C.ALERTS_URL),
-            "epidemics": cdc_source_info(se, C.EPID_URL),
-            "flights": flights_info,
-        },
+        "sources": sources,
+        # the sources whose published snapshot is reused (latest update failed, or never fetched)
+        "degraded": [k for k, v in sources.items() if v.get("degraded")],
         "counts": {
             "countries_with_alerts": len(alerts["countries"]),
             "level3": sum(c["max_level"] == 3 for c in cs), "level2": sum(c["max_level"] == 2 for c in cs),

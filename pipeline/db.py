@@ -86,7 +86,9 @@ CREATE TABLE IF NOT EXISTS mofa_changes (
 
 CREATE TABLE IF NOT EXISTS source_state (
   name TEXT PRIMARY KEY,                -- alerts | epidemics | flights
-  url TEXT, fetched_at TEXT, rows INTEGER, date TEXT, ok INTEGER, reason TEXT
+  url TEXT, fetched_at TEXT, rows INTEGER, date TEXT, ok INTEGER, reason TEXT,
+  attempted_at TEXT,                    -- last attempt, successful or not (#56)
+  changed_at TEXT                       -- last successful download whose content differed from the previous one
 );
 
 CREATE TABLE IF NOT EXISTS ai_failures (
@@ -112,18 +114,26 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     if "url" not in {r["name"] for r in conn.execute("PRAGMA table_info(mofa_levels)")}:
         conn.execute("ALTER TABLE mofa_levels ADD COLUMN url TEXT")
         conn.commit()
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(source_state)")}
+    for col in ("attempted_at", "changed_at"):  # #56
+        if col not in have:
+            conn.execute(f"ALTER TABLE source_state ADD COLUMN {col} TEXT")
+            conn.commit()
     return conn
 
 
 # ---------------------------------------------------------------- source state
 def set_source_state(conn, name: str, **fields) -> None:
     cur = conn.execute("SELECT * FROM source_state WHERE name=?", (name,)).fetchone()
-    row = dict(cur) if cur else {"name": name, "url": None, "fetched_at": None, "rows": None, "date": None, "ok": 1, "reason": None}
+    row = dict(cur) if cur else {"name": name, "url": None, "fetched_at": None, "rows": None, "date": None, "ok": 1, "reason": None,
+                                 "attempted_at": None, "changed_at": None}
     row.update({k: v for k, v in fields.items() if k in row})
     conn.execute(
-        "INSERT INTO source_state(name,url,fetched_at,rows,date,ok,reason) VALUES(:name,:url,:fetched_at,:rows,:date,:ok,:reason)"
+        "INSERT INTO source_state(name,url,fetched_at,rows,date,ok,reason,attempted_at,changed_at)"
+        " VALUES(:name,:url,:fetched_at,:rows,:date,:ok,:reason,:attempted_at,:changed_at)"
         " ON CONFLICT(name) DO UPDATE SET url=excluded.url, fetched_at=excluded.fetched_at, rows=excluded.rows,"
-        " date=excluded.date, ok=excluded.ok, reason=excluded.reason", row)
+        " date=excluded.date, ok=excluded.ok, reason=excluded.reason, attempted_at=excluded.attempted_at,"
+        " changed_at=excluded.changed_at", row)
     conn.commit()
 
 

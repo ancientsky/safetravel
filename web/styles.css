@@ -2239,3 +2239,10 @@ pattern.pat path { fill: none; stroke: var(--pat-ink); stroke-width: 1.5; stroke
 .legend-unknown { margin: 8px 0 0; font-size: calc(11.5px * var(--ts)); color: var(--fg-dim); }
 .legend-unknown a { color: inherit; }
 .levels-failed a { color: inherit; }
+
+/* Taiwan CDC data stamp (js/source-stamp.js, #56): board header and country panel; a warning while data is reused */
+.cdc-stamp.is-degraded { color: var(--lvl2); font-weight: 700; }
+/* on the board the stamp takes a row of its own under the header, so the one-line sources line keeps its room (#61) */
+.board-head:has(.cdc-stamp:not(:empty)) { flex-wrap: wrap; row-gap: 2px; }
+.board-head .cdc-stamp { order: 4; flex: 1 0 100%; text-align: left; }
+.board-head .cdc-stamp:empty { display: none; }

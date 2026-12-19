@@ -19,7 +19,8 @@ def test_meta_cdc_source_ok(conn):
     db.set_source_state(conn, "alerts", url=C.ALERTS_URL, fetched_at="2026-10-08T09:00:00+08:00", rows=10, ok=1, reason=None)
     db.set_source_state(conn, "epidemics", url=C.EPID_URL, fetched_at="2026-10-08T09:01:00+08:00", rows=5, ok=1, reason=None)
     s = _meta(conn)["sources"]
-    assert s["alerts"] == {"url": C.ALERTS_URL, "fetched_at": "2026-10-08T09:00:00+08:00", "rows": 10, "ok": True}
+    assert s["alerts"] == {"url": C.ALERTS_URL, "fetched_at": "2026-10-08T09:00:00+08:00", "attempted_at": None, "rows": 10,
+                           "ok": True, "degraded": False}
     assert s["epidemics"]["ok"] is True and "reason" not in s["epidemics"]
 
 
@@ -34,11 +35,12 @@ def test_meta_cdc_source_failed_keeps_last_success(conn):
 
 def test_meta_cdc_source_never_fetched(conn):
     s = _meta(conn)["sources"]
-    for k in ("alerts", "epidemics"):
-        assert s[k]["fetched_at"] is None and s[k]["ok"] is True and s[k]["rows"] == 0
-    db.set_source_state(conn, "epidemics", url=C.EPID_URL, ok=0, reason="timeout")
+    for k in ("alerts", "epidemics"):  # no download on record: not "ok", and the time stays unknown (#56)
+        assert s[k]["fetched_at"] is None and s[k]["ok"] is False and s[k]["error"] == "never_fetched" and s[k]["degraded"]
+    db.set_source_state(conn, "epidemics", url=C.EPID_URL, ok=0, reason="timeout", attempted_at="2026-10-08T11:00:00+08:00")
     e = _meta(conn)["sources"]["epidemics"]
-    assert e == {"url": C.EPID_URL, "fetched_at": None, "rows": 0, "ok": False, "reason": "timeout"}
+    assert e == {"url": C.EPID_URL, "fetched_at": None, "attempted_at": "2026-10-08T11:00:00+08:00", "rows": 0, "ok": False,
+                 "error": "download_failed", "reason": "timeout", "degraded": True}
 
 
 def test_validate_meta_cdc_source():
