@@ -402,7 +402,8 @@ Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are ke
 
 The "all destinations" export of trip.html (`web/js/trip-csv.js`, #46), built in the browser from `warnings.json`,
 `alerts.json` and `meta.json`; tested by `node tests/trip-csv.test.mjs` (run before each deploy). The same data
-exported from the Chinese and the English page gives the same bytes. File name `safetravel-destinations-<date>.csv`.
+exported from the Chinese and the English page gives the same bytes. File name `safetravel-destinations-<date>.csv`
+(export day, Taipei), with `-cdc-stale` / `-cdc-unknown` before `.csv` when `cdc_freshness` is not `current` (#46, #56).
 
 - UTF-8 with BOM, CRLF, every cell quoted, cells separated by `,`; lists inside a cell joined with `;` in data order;
   rows sorted by ISO code; only the rows the table currently shows. A cell starting with `=`, `+`, `-`, `@`, tab or CR
@@ -421,9 +422,12 @@ exported from the Chinese and the English page gives the same bytes. File name `
   `cdc_status_zh`, `cdc_status_en`.
 - `*_status`: `ok`, `not_listed` (file read, no entry: a CDC level 0 is a true zero) or `unavailable` (the file could not
   be used: level cells empty, never 0). `*_reason`: `warnings_load_failed`, `warnings_malformed`, `alerts_load_failed`,
-  `alerts_malformed`, `refresh_failed`, `fetch_time_unknown`, `meta_unavailable`.
-- `cdc_freshness` from `meta.json` `sources.alerts`: `current`; `stale` when `ok` is false (the last good download is
-  kept; reason `refresh_failed`); `unknown` when there is no `fetched_at` (time cells empty, never `generated_at`).
+  `alerts_malformed`, `refresh_failed`, `fetch_too_old`, `fetch_time_unknown`, `meta_unavailable`.
+- `cdc_freshness` from `meta.json` `sources.alerts`, judged at the moment of export (not when the page loaded its
+  data): `current`; `stale` when `ok` is false or `degraded` is true (the last good download is kept, e.g. a failed or
+  rolled-back download; reason `refresh_failed`) or the last successful download is 26 h old or more
+  (`util.ALERTS_STALE_HOURS`, the same rule as the page's CDC stamp; reason `fetch_too_old`); `unknown` when there is
+  no `fetched_at` (time cells empty, never `generated_at`).
 - With no row carrying `global: true` (see `alerts.json`), `cdc_level_global_background` is 0 and
   `cdc_diseases_global` empty for every listed country.
 

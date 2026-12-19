@@ -461,4 +461,6 @@ export default {
   card_epi_tr_ai: 'AI translation · Chinese original prevails',
   card_epi_tr_pending: 'Translation pending · Chinese original shown',
   card_epi_link_orig: 'Taiwan CDC original (Chinese)',
+  // #46/#56: research CSV, last successful CDC download 26 h old or more at export time
+  csv_rs_fetch_too_old: 'last successful Taiwan CDC download is more than 26 hours old; may not be current',
 };

@@ -3,9 +3,9 @@ import { h, mofaChip, cdcChip } from './trip-dom.js';
 import {
   t, isEn, getLang, nameOf, altNameOf, regionName, diseaseName, fmtDay,
 } from './trip-i18n.js';
-import { REGIONS, normKey, dayAgo } from './trip-data.js';
+import { REGIONS, normKey } from './trip-data.js';
 import { createMore } from './trip-more.js';
-import { csvRows, csvText } from './trip-csv.js';
+import { csvRows, csvText, csvFileName } from './trip-csv.js';
 
 const MOFA_BUCKETS = ['4', '3', '2', '1', '0', 'n'];
 const CDC_BUCKETS = ['3', '2', '1', '0'];
@@ -176,11 +176,12 @@ export function createTable({ root, onOpen, onPrint }) {
 
   // ---- CSV (research layout, trip-csv.js): fixed ASCII column names + schema version, language-independent (#46)
   function exportCsv() {
-    const text = csvText(csvRows(shown, { warnings: model.warnings, alerts: model.alerts, meta: model.meta, state: model.state }));
+    // judged now, at the click: a page left open for hours does not export its old CDC data as current (#46, #56)
+    const now = Date.now();
+    const text = csvText(csvRows(shown, { warnings: model.warnings, alerts: model.alerts, meta: model.meta, state: model.state, now }));
     const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const stamp = dayAgo();
-    const a = h('a', { href: url, download: `${t('csv_file')}-${stamp}.csv`, hidden: true });
+    const a = h('a', { href: url, download: csvFileName(t('csv_file'), model.meta, now), hidden: true });
     document.body.append(a);
     a.click();
     a.remove();

@@ -400,6 +400,48 @@ async function run(page, context) {
     return out.zh;
   });
 
+  // #46/#56 round 4: an OLD CDC snapshot must not be exported as current. meta.json says the last download succeeded
+  // (ok:true) at F; the page is opened 2 h later (fake clock, Taipei) and left open. At 2 h the CSV is current; 25 h
+  // later, without a reload, the stamp warns and the CSV (cells + file name) says stale / fetch_too_old.
+  await check('CSV + stamp: ok:true but old CDC download, page left open 25 h → stale, never current (#46, #56)', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
+    const F = '2026-12-18T09:00:00+08:00';
+    const src = (s) => ({ ...s, fetched_at: F, attempted_at: F, ok: true, degraded: false, error: undefined, reason: undefined });
+    const meta = { ...real, generated_at: F, degraded: [], sources: { ...real.sources, alerts: src(real.sources.alerts), epidemics: src(real.sources.epidemics) } };
+    const out = [];
+    for (const [lang, width] of [['zh', 390], ['en', 320]]) {
+      const ctx = await context.browser().newContext({ ...PHONE, viewport: { width, height: width === 320 ? 640 : 844 }, timezoneId: 'Asia/Taipei', acceptDownloads: true });
+      const pc = await ctx.newPage();
+      await pc.clock.install({ time: new Date(Date.parse(F) + 2 * 3600e3) });
+      await pc.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+      await pc.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}`, { waitUntil: 'load' });
+      await pc.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await showView(pc, 'all', { tap: true });
+      const grab = async (tag) => {
+        const [dl] = await Promise.all([pc.waitForEvent('download', { timeout: 6000 }), pc.locator('[data-testid="export-csv"]').click()]);
+        const file = path.join(SHOTS_DIR, `trip-export-age-${lang}-${tag}.csv`);
+        await dl.saveAs(file);
+        const { rows, col } = readCsv(file);
+        const st = new Set(rows.map((r) => `${r[col.cdc_freshness]}|${r[col.cdc_reason]}|${r[col.cdc_fetched_at]}`));
+        return { name: dl.suggestedFilename(), st: [...st].join(' / '), zh: rows[0][col.cdc_status_zh], en: rows[0][col.cdc_status_en] };
+      };
+      const early = await grab('2h');
+      const warnEarly = await pc.locator('[data-testid="stamp-cdc-failed"]').count();
+      await pc.clock.fastForward('25:00:00');
+      await pc.waitForSelector('[data-testid="stamp-cdc-failed"]', { timeout: 5000 });
+      const warn = await pc.locator('[data-testid="stamp-cdc-failed"]').textContent();
+      const late = await grab('27h');
+      await ctx.close();
+      assert(early.st === 'current||2026-12-18T09:00:00+08:00' && early.name.endsWith('-2026-12-18.csv') && !warnEarly, `${lang} at 2 h: ${early.st} ${early.name} warn=${warnEarly}`);
+      assert(late.st === 'stale|fetch_too_old|2026-12-18T09:00:00+08:00', `${lang} at 27 h: ${late.st}`);
+      assert(late.name.endsWith('-2026-12-19-cdc-stale.csv'), `${lang} file name ${late.name}`);
+      assert(/超過 26 小時/.test(late.zh) && /more than 26 hours/.test(late.en), `labels ${late.zh} | ${late.en}`);
+      assert(lang === 'zh' ? /疾管署資料更新失敗，顯示 12\/18 09:00|2026-12-18 09:00/.test(warn) : /could not be refreshed/.test(warn), `${lang} stamp "${warn}"`);
+      out.push(`${lang}@${width}: ${early.name} → ${late.name}`);
+    }
+    return out.join(' · ');
+  });
+
   await check('weather section renders 80 city cards with CWA provenance', async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await showView(page, 'weather', { expand: true });

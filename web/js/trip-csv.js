@@ -8,7 +8,7 @@
 // Human-readable Chinese / English label columns follow the machine columns (suffix _zh / _en).
 import zh from '../i18n/trip-zh-Hant.js';
 import en from '../i18n/trip-en.js';
-import { clean } from './util.js';
+import { clean, ALERTS_STALE_HOURS } from './util.js';
 
 export const CSV_SCHEMA = 'safetravel-trip-csv/2';
 
@@ -49,18 +49,28 @@ export function cdcRowScope(x) {
 }
 
 /**
- * Freshness of the CDC download from meta.json sources.alerts (group D adds attempted_at; read defensively):
- * ok:false → "stale" (the kept file is the last successful download), no fetched_at → "unknown".
+ * Freshness of the CDC download from meta.json sources.alerts, judged at `now` (the export moment, not when the page
+ * loaded its data): ok:false or degraded:true → "stale" / refresh_failed (the kept file is the last successful
+ * download); no fetched_at → "unknown"; a successful download ALERTS_STALE_HOURS (26 h, the same rule as the page's
+ * CDC stamp, util.cdcSourceState) old or more → "stale" / fetch_too_old (#46, #56).
  */
-export function cdcFreshness(meta) {
+export function cdcFreshness(meta, now = Date.now()) {
   const s = obj(obj(meta?.sources)?.alerts);
   if (!s) return { freshness: 'unknown', reason: obj(meta) ? 'fetch_time_unknown' : 'meta_unavailable', fetched: '', attempted: '', url: '' };
   const fetched = isoTaipei(s.fetched_at);
   const attempted = isoTaipei(s.attempted_at);
   const url = typeof s.url === 'string' && /^https:\/\//.test(s.url) ? s.url : '';
-  if (s.ok === false) return { freshness: 'stale', reason: 'refresh_failed', fetched, attempted, url };
+  if (s.ok === false || s.degraded === true) return { freshness: 'stale', reason: 'refresh_failed', fetched, attempted, url };
   if (!fetched) return { freshness: 'unknown', reason: 'fetch_time_unknown', fetched, attempted, url };
+  if ((now - Date.parse(fetched)) / 3.6e6 >= ALERTS_STALE_HOURS) return { freshness: 'stale', reason: 'fetch_too_old', fetched, attempted, url };
   return { freshness: 'current', reason: '', fetched, attempted, url };
+}
+
+/** Download name: `<base>-<export day, Taipei>.csv`, plus `-cdc-stale` / `-cdc-unknown` when the CDC part is not
+ *  current at `now`, so a file kept for later still says so on its name (#46, #56). */
+export function csvFileName(base, meta, now = Date.now()) {
+  const f = cdcFreshness(meta, now).freshness;
+  return `${base}-${isoTaipei(now).slice(0, 10)}${f === 'current' ? '' : `-cdc-${f}`}.csv`;
 }
 
 function labels(dict, key, p = {}) {
@@ -71,14 +81,15 @@ function labels(dict, key, p = {}) {
 
 /**
  * Rows (arrays of strings/numbers in CSV_COLUMNS order) for `dests` (model records from trip-data.js buildModel).
- * state: { warnings: 'ok'|'load_failed'|'malformed', alerts: 'ok'|'load_failed'|'malformed' }.
+ * state: { warnings: 'ok'|'load_failed'|'malformed', alerts: 'ok'|'load_failed'|'malformed' }; now: the export moment
+ * (freshness is judged then, so a page left open for hours does not export its old data as current).
  */
-export function csvRows(dests, { warnings, alerts, meta, state = {} }) {
+export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.now() }) {
   const W = obj(warnings);
   const A = obj(alerts);
   const wState = W ? 'ok' : (state.warnings === 'malformed' ? 'malformed' : 'load_failed');
   const aState = A ? 'ok' : (state.alerts === 'malformed' ? 'malformed' : 'load_failed');
-  const fresh = cdcFreshness(meta);
+  const fresh = cdcFreshness(meta, now);
   const regionOf = (key, L) => (key === 'Other' ? labels(L === 'en' ? en : zh, 'region_Other') : (W?.regions?.[key]?.[L] || key));
   const disease = (n, L) => clean(A?.diseases?.[n]?.[L] || n);
   const mofaText = (lv, src, L) => {
