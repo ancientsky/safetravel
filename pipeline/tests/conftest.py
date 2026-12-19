@@ -10,6 +10,10 @@ REPO = Path(__file__).resolve().parents[2]
 FIX = Path(__file__).parent / "fixtures"
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "factcheck: keep the real high-risk translation checks (#53) in test_gemini.py")
+
+
 @pytest.fixture(autouse=True)
 def _no_sleep(monkeypatch):
     monkeypatch.setattr(http, "_sleep", lambda s: None)

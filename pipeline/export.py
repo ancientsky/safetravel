@@ -211,16 +211,62 @@ def epidemic_rows(conn, start: date):
 
 
 def overview_hash(rows) -> str:
-    """Fingerprint of a country's overview input: every epidemics row as id + content_hash (sha1 of headline and
-    description), so a correction CDC publishes under the same id also makes the AI overview pending again."""
+    """Legacy fingerprint of a country's overview input (overviews stored before "v2:"): every epidemics row as
+    id + content_hash (sha1 of headline and description)."""
     return C.sha1(*sorted(f"{r['id']}:{r['content_hash']}" for r in rows))
+
+
+def _translation_hash(t: dict | None) -> str:
+    if not t:
+        return ""
+    return C.sha1(*(str(t.get(k) or "") for k in ("headline_en", "summary_zh", "summary_en", "description_en")))[:16]
+
+
+def overview_fingerprint(rows, trans: dict) -> str:
+    """Fingerprint of what an overview was made from (#55): every epidemics row of the country as id + content_hash
+    (a correction CDC publishes under the same id changes it) + a hash of its stored translation (a corrected
+    translation, Chinese summary or English, changes it; the model reads summary_zh, and the English page shows the
+    translation beside the overview). Stored as overviews.items_hash."""
+    return "v2:" + C.sha1(*sorted(f"{r['id']}:{r['content_hash']}:{_translation_hash(trans.get(r['content_hash']))}"
+                                 for r in rows))
+
+
+def overview_current(o, rows, trans: dict) -> bool:
+    """Whether the stored overview `o` (an overviews row) was made from exactly the country's current items and
+    translations. Overviews stored before the "v2:" fingerprint count as current while the legacy id + content_hash
+    fingerprint matches and none of the items got a translation on a later day than the overview."""
+    if not o:
+        return False
+    h = o["items_hash"] or ""
+    if h.startswith("v2:"):
+        return h == overview_fingerprint(rows, trans)
+    if h != overview_hash(rows):
+        return False
+    day = o["updated"] or ""
+    for r in rows:
+        t = trans.get(r["content_hash"])
+        if t and t.get("created_at") and _day(t["created_at"]) > day:
+            return False
+    return True
+
+
+def rows_by_country(rows) -> dict[str, list]:
+    """Non-global epidemics rows grouped by ISO alpha-2 (the item set an overview is made from)."""
+    out: dict[str, list] = {}
+    for r in rows:
+        if r["is_global"]:
+            continue
+        for iso in dict.fromkeys(x for x in (r["isos"] or "").split(",") if x):
+            out.setdefault(iso, []).append(r)
+    return out
 
 
 def build_epidemics(conn, generated_at: str, names: Names, start: date | None = None) -> dict:
     start = start or C.window_start()
     trans = db.get_translations(conn)
     items = []
-    for r in epidemic_rows(conn, start):
+    erows = epidemic_rows(conn, start)
+    for r in erows:
         t = trans.get(r["content_hash"])
         head, desc = r["headline"], r["description"]
         fb = first_sentence(desc, head)
@@ -243,17 +289,26 @@ def build_epidemics(conn, generated_at: str, names: Names, start: date | None = 
         for c in it["countries"]:
             by_c.setdefault(c, []).append(it)
     ov_rows = {r["iso"]: r for r in conn.execute("SELECT * FROM overviews")}
+    src_rows = rows_by_country(erows)
     overviews = {}
     for iso in sorted(by_c):
         its = by_c[iso]
         o = ov_rows.get(iso)
-        if o and o["zh"] and o["en"]:
+        if o and o["zh"] and o["en"] and overview_current(o, src_rows.get(iso, []), trans):
             overviews[iso] = {"zh": o["zh"], "en": o["en"], "items": len(its), "updated": o["updated"], "ai": True}
         else:
+            # no AI overview, or one made from items CDC has since corrected, added or removed, or from a translation
+            # corrected since (#55): never publish it beside the new items; fall back to the CDC notices themselves
+            pending = bool(o and o["zh"] and o["en"])
             overviews[iso] = {
-                "zh": f"近兩年共 {len(its)} 則疫情摘要，最新為「{its[0]['headline_zh']}」。",
-                "en": f"{len(its)} epidemic digests in the past two years; latest: {its[0]['headline_en']}.",
+                "zh": (f"AI 概況更新中（疾管署更正或新增公告），請以下方疾管署公告為準。" if pending else "")
+                      + f"近兩年共 {len(its)} 則疫情摘要，最新為「{its[0]['headline_zh']}」。",
+                "en": ("AI overview being updated (Taiwan CDC corrected or added a notice); rely on the CDC notices "
+                       "below. " if pending else "")
+                      + f"{len(its)} epidemic digests in the past two years; latest: {its[0]['headline_en']}.",
                 "items": len(its), "updated": C.today().isoformat(), "ai": False}
+            if pending:
+                overviews[iso]["pending"] = True
     return {"generated_at": generated_at, "window_start": start.isoformat(), "items": items, "overviews": overviews}
 
 
@@ -477,6 +532,9 @@ def export_all(conn, out_dir=None) -> dict:
         watch.build(out_dir)
     except Exception as e:  # pragma: no cover
         C.log.warning("watch.json not rebuilt: %s", e)
+    # last: static.html (#60) and sources.json (#57) describe the files written above; pipeline validate checks both
+    from . import published
+    published.write(out_dir)
     C.log.info("exported: %d countries, %d unmapped, %d epidemic items, %d overviews, flights=%s",
                len(alerts["countries"]), len(alerts["unmapped"]), len(epid["items"]), len(epid["overviews"]),
                "kept" if flights is None else f"{len(flights['routes'])} routes")

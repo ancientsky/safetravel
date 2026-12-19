@@ -157,3 +157,10 @@ if __name__ == "__main__":
     build_world(by_ccn3, "countries-110m", "world-110m.json")
     build_countries(data)
     build_airports(by_name)
+    # static.html and sources.json list these files with their hashes (#57): rebuild them too
+    import sys
+    sys.path = [p for p in sys.path if Path(p or ".").resolve() != ROOT / "pipeline"]  # pipeline/http.py vs stdlib
+    sys.path.insert(0, str(ROOT))
+    from pipeline import published
+    published.write(OUT)
+    print("static.html, sources.json: rebuilt")

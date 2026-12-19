@@ -16,6 +16,15 @@ def wrap(obj, finish="STOP"):
     return {"candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": finish}]}
 
 
+@pytest.fixture(autouse=True)
+def _no_fact_checks(request, monkeypatch):
+    """The fake clients below "translate" by copying the Chinese, which the high-risk fact checks (#53) would rightly
+    block; tests marked `factcheck` keep the real checks."""
+    if "factcheck" not in request.keywords:
+        monkeypatch.setattr(gemini.factcheck, "risk_notes", lambda zh, en: [])
+        monkeypatch.setattr(gemini.factcheck, "summary_notes", lambda zh, s, lang: [])
+
+
 def client(max_calls=50, key="SECRETKEY"):
     return Client(key, "gemini-3.5-flash", Budget(max_calls, 40))
 
@@ -246,3 +255,29 @@ def test_enrich_end_to_end_over_http(small, monkeypatch):
     client_ = gemini.make_client(max_calls=100)
     stats = gemini.enrich(small, client_)
     assert stats["translated"] == 40 and stats["calls"] == len(responses.calls) > 0
+
+
+@pytest.mark.factcheck
+def test_translation_with_a_flipped_result_is_blocked_and_stays_pending(conn):
+    """#53: a Gemini translation that turns 陰性 into "positive" is not stored; the item stays pending (Chinese shown)."""
+    head, desc = "日本-不明原因呼吸道疾病", "日本通報5例疑似病例,檢驗結果均呈陰性,尚無確定病例。"
+    h = C.sha1(head, desc)
+    conn.execute("INSERT INTO epidemics(id,content_hash,row_hash,effective,headline,description,isos) VALUES(?,?,?,?,?,?,?)",
+                 ("e9", h, "r", C.iso_ts(), head, desc, "JP"))
+    conn.commit()
+
+    class Flip:
+        model = "m"
+
+        def generate_json(self, system, user, schema):
+            return [{"id": "e9", "headline_en": "Japan – Respiratory illness of unknown cause",
+                     "description_en": "Japan reported 5 suspected cases; all tested positive, with no confirmed cases yet.",
+                     "summary_zh": "日本5例疑似病例檢驗陰性", "summary_en": "Japan: 5 suspected cases, all positive."}]
+
+    rows = [r for r in export.epidemic_rows(conn, C.window_start()) if r["id"] == "e9"]
+    stats = {"translated": 0, "errors": 0, "consecutive_errors": 0}
+    gemini._translate_batch(conn, Flip(), rows, stats)
+    assert stats["translated"] == 0 and stats["blocked"] == 1
+    assert h not in db.get_translations(conn)
+    err = conn.execute("SELECT last_error FROM ai_failures WHERE key=?", (h,)).fetchone()[0]
+    assert "high-risk check" in err and "陰性" in err

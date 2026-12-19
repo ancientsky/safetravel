@@ -17,6 +17,7 @@ import requests
 from . import common as C
 from . import db
 from . import export as X
+from . import factcheck
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
 MAX_TRIES = 6
@@ -262,6 +263,16 @@ def _translate_batch(conn, client, rows: list, stats: dict, depth: int = 0) -> N
                 or (r["description"] and not _str(o.get("description_en")))):
             missing.append(r)
             continue
+        # high-risk facts (#53): a lost or changed number, month, negation or direction keeps the item pending
+        risk = (factcheck.risk_notes(r["headline"], o.get("headline_en"))
+                + factcheck.risk_notes(r["description"] or r["headline"], o.get("description_en") or o.get("headline_en"))
+                + factcheck.summary_notes(f"{r['headline'] or ''} {r['description'] or ''}", o.get("summary_en"), "en")
+                + factcheck.summary_notes(f"{r['headline'] or ''} {r['description'] or ''}", o.get("summary_zh"), "zh"))
+        if risk:
+            C.log.warning("translate: %s blocked: %s", r["id"], "; ".join(risk)[:200])
+            db.ai_failure_add(conn, "translate", r["content_hash"], "high-risk check: " + "; ".join(risk))
+            stats["blocked"] = stats.get("blocked", 0) + 1
+            continue
         db.put_translation(conn, r["content_hash"], headline_en=_str(o["headline_en"]),
                            summary_zh=_trim_zh(_str(o["summary_zh"])), summary_en=_trim_en(_str(o["summary_en"])),
                            description_en=_str(o.get("description_en")), model=client.model)
@@ -293,12 +304,7 @@ def _overview_inputs(conn, start: date) -> dict[str, dict]:
     rows = X.epidemic_rows(conn, start)
     trans = db.get_translations(conn)
     geo = C.load_json(C.web_data() / "countries.json", {}) or {}
-    by_c: dict[str, list] = {}
-    for r in rows:
-        if r["is_global"]:
-            continue
-        for iso in dict.fromkeys(x for x in (r["isos"] or "").split(",") if x):
-            by_c.setdefault(iso, []).append(r)
+    by_c = X.rows_by_country(rows)
     out = {}
     for iso, rs in by_c.items():
         items = []
@@ -307,15 +313,15 @@ def _overview_inputs(conn, start: date) -> dict[str, dict]:
             items.append({"date": X._day(r["effective"]), "disease": r["disease"],
                           "summary": (t and t["summary_zh"]) or X.first_sentence(r["description"], r["headline"], 80)})
         out[iso] = {"iso": iso, "name_zh": geo.get(iso, {}).get("zh", iso), "name_en": geo.get(iso, {}).get("en", iso),
-                    "notice_count": len(rs), "notices": items, "_hash": X.overview_hash(rs),
-                    "_latest": X._ts(rs[0]["effective"])}
+                    "notice_count": len(rs), "notices": items, "_hash": X.overview_fingerprint(rs, trans),
+                    "_latest": X._ts(rs[0]["effective"]), "_rows": rs, "_trans": trans}
     return out
 
 
 def overviews_pending(conn, start: date) -> list[dict]:
-    have = {r["iso"]: r["items_hash"] for r in conn.execute("SELECT iso, items_hash FROM overviews")}
+    have = {r["iso"]: r for r in conn.execute("SELECT * FROM overviews")}
     inp = _overview_inputs(conn, start)
-    pend = [v for iso, v in inp.items() if have.get(iso) != v["_hash"]
+    pend = [v for iso, v in inp.items() if not X.overview_current(have.get(iso), v["_rows"], v["_trans"])
             and db.ai_failure_count(conn, "overview", iso) < MAX_FAILURES_PER_KEY]
     pend.sort(key=lambda v: v["_latest"], reverse=True)
     return pend
@@ -436,7 +442,7 @@ def fill_names(conn, client, stats: dict) -> None:
 
 # --------------------------------------------------------------------- main
 def enrich(conn, client: Client | None) -> dict:
-    stats = {"translated": 0, "overviews": 0, "names": 0, "errors": 0, "consecutive_errors": 0, "calls": 0,
+    stats = {"translated": 0, "blocked": 0, "overviews": 0, "names": 0, "errors": 0, "consecutive_errors": 0, "calls": 0,
              "skipped": False, "stopped": None}
     if client is None:
         stats["skipped"] = True

@@ -103,7 +103,8 @@ def test_overview_and_translation_used_when_present(loaded):
     row = loaded.execute("SELECT * FROM epidemics WHERE isos != '' ORDER BY effective DESC LIMIT 1").fetchone()
     db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="Sum", description_en="Desc", model="m")
     iso = row["isos"].split(",")[0]
-    db.put_overview(loaded, iso, "x", "概況", "Overview", 1, "m")
+    rs = export.rows_by_country(export.epidemic_rows(loaded, C.window_start()))[iso]
+    db.put_overview(loaded, iso, export.overview_fingerprint(rs, db.get_translations(loaded)), "概況", "Overview", 1, "m")
     out = _export(loaded)
     it = next(i for i in out["epidemics"]["items"] if i["id"] == row["id"])
     assert it["ai"] and it["headline_en"] == "H" and it["summary_en"] == "Sum"

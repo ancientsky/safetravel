@@ -148,15 +148,32 @@ mkdir -p "$M/state" "$M/releases/r1/data" "$M/www"
 ln -s ../releases/r1 "$M/www/safetravel"
 iso_ago() { python3 -c 'import datetime, sys; print((datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))) - datetime.timedelta(minutes=int(sys.argv[1]))).isoformat(timespec="seconds"))' "$1"; }
 gen() { printf '{"generated_at": "%s", "flights": []}\n' "$(iso_ago "$2")" > "$M/releases/r1/data/$1"; }
+# arrivals.json like pipeline/arrivals.py writes it (shape only), <minutes ago> [python expression run on d to break it]
+arr() {
+  python3 - "$M/releases/r1/data/arrivals.json" "$(iso_ago "$1")" "${2:-}" <<'PY'
+import json, sys
+path, ts, mutate = sys.argv[1:4]
+rows = [{"id": "TPE|NRT|%d" % i, "airport": "TPE", "flight": "CI 10%d" % i, "from": "NRT", "country": "JP",
+         "scheduled": ts[:16] + "+08:00", "estimated": None, "actual": None, "status": "on_time"} for i in range(3)]
+d = {"generated_at": ts, "source": "tdx", "window": {"from": ts, "to": ts},
+     "airports": {"TPE": {"name_zh": "桃園", "name_en": "Taoyuan", "flights": 2, "checkpoints": []},
+                  "TSA": {"name_zh": "松山", "name_en": "Songshan", "flights": 1, "checkpoints": []}},
+     "flights": rows}
+rows[2]["airport"] = "TSA"
+if mutate:
+    exec(mutate)
+json.dump(d, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+PY
+}
 mcheck() { # prints "<exit code> <first word>" and keeps the full line in $W/log
   local rc=0
   SAFETRAVEL_CONF=/dev/null BASE=$M bash "$ROOT/scripts/mirror/safetravel-sync.sh" --check >"$W/log" 2>&1 || rc=$?
   echo "$rc $(cut -d' ' -f1 "$W/log")"
 }
-touch "$M/state/last_success"; gen meta.json 60; gen arrivals.json 5
+touch "$M/state/last_success"; gen meta.json 60; arr 5
 expect "site and arrivals fresh: OK" "$(mcheck)" "0 OK"
 if grep -q 'arrivals 5 min old' "$W/log"; then ok "…and it reports the arrivals age"; else no "arrivals age" "$(cat "$W/log")"; fi
-gen arrivals.json 180
+arr 180
 expect "site fresh, arrivals 3 h old (download failing, old copy kept): WARNING" "$(mcheck)" "1 WARNING"
 if grep -q 'arrivals board stale' "$W/log"; then ok "…naming the arrivals board"; else no "stale text" "$(cat "$W/log")"; fi
 rm "$M/releases/r1/data/arrivals.json"
@@ -165,10 +182,59 @@ echo 'not json' > "$M/releases/r1/data/arrivals.json"
 expect "site fresh, arrivals.json unreadable: WARNING" "$(mcheck)" "1 WARNING"
 rm "$M/releases/r1/data/arrivals.json"
 expect "ARR_WARN_MIN=0 turns the arrivals check off" "$(ARR_WARN_MIN=0 mcheck)" "0 OK"
-gen arrivals.json 2
+arr 2
 expect "arrivals recovered: OK again" "$(mcheck)" "0 OK"
-gen arrivals.json 180; touch -d '3 hours ago' "$M/state/last_success"
+# fresh generated_at, unusable flight content (#49): each is a WARNING that names the problem
+badarr() { # badarr <label> <mutation> <text the line must contain>
+  arr 3 "$2"
+  expect "arrivals fresh but $1: WARNING" "$(mcheck)" "1 WARNING"
+  if grep -qF -- "$3" "$W/log" && grep -q "check the airport's own flight information" "$W/log"; then ok "…saying: $3"; else no "$1 text" "$(cat "$W/log")"; fi
+}
+badarr "airports missing" 'del d["airports"]' "arrivals.json has no airports"
+badarr "airports empty" 'd["airports"] = {}' "arrivals.json has no airports"
+badarr "flights not a list" 'd["flights"] = {"TPE": rows}' "flights is not a list"
+badarr "a row without a flight number" 'rows[1]["flight"] = ""' "1 of 3 flight rows lack a flight number"
+badarr "a row without a time" 'del rows[0]["scheduled"]' "1 of 3 flight rows lack"
+badarr "a row for an airport not listed" 'rows[2]["airport"] = "KHH"' "1 of 3 flight rows lack"
+badarr "airport counts disagree with the rows" 'd["airports"]["TPE"]["flights"] = 40' "airport flight counts (41) do not match the 3 flight rows"
+badarr "no flights at all" 'd["flights"] = []; d["airports"]["TPE"]["flights"] = 0; d["airports"]["TSA"]["flights"] = 0' "lists 0 flights in its window"
+badarr "no window" 'del d["window"]' "arrivals.json has no window"
+arr 3 'd["flights"] = rows[:1]; d["airports"]["TSA"]["flights"] = 0; d["airports"]["TPE"]["flights"] = 1'
+expect "a single flight is enough by default" "$(mcheck)" "0 OK"
+expect "ARR_MIN_FLIGHTS=5 asks for more" "$(ARR_MIN_FLIGHTS=5 mcheck)" "1 WARNING"
+arr 3 'd["flights"] = []; d["airports"]["TPE"]["flights"] = 0; d["airports"]["TSA"]["flights"] = 0'
+expect "ARR_MIN_FLIGHTS=0 accepts an empty but well-formed file" "$(ARR_MIN_FLIGHTS=0 mcheck)" "0 OK"
+arr 3 'del d["airports"]'
+expect "…but not a malformed one" "$(ARR_MIN_FLIGHTS=0 mcheck)" "1 WARNING"
+arr 2
+expect "valid flights again: OK" "$(mcheck)" "0 OK"
+arr 180; touch -d '3 hours ago' "$M/state/last_success"
 expect "sync itself 3 h old and arrivals stale: still CRITICAL" "$(mcheck)" "2 CRITICAL"
+
+echo "== safetravel-sync.sh check_release (what a new mirror release must hold)"
+sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only
+R=$W/release
+mkdir -p "$R/data/epidemics" "$R/slides"
+for f in index.html trip.html slide.html arrivals.html m.html help.html app.js styles.css data/static.html; do echo x > "$R/$f"; done
+for f in data/meta.json data/epidemics.json data/alerts.json data/world.json slides/slides.json; do echo '{}' > "$R/$f"; done
+echo '{"CD": 1}' > "$R/data/epidemics/CD.json"
+python3 - "$R/data" <<'PY'
+import hashlib, json, os, sys
+d = sys.argv[1]
+h = lambda p: hashlib.sha256(open(os.path.join(d, p), 'rb').read()).hexdigest()
+json.dump({"files": [{"path": "data/meta.json", "sha256": h("meta.json")},
+                     {"path": "data/epidemics/", "files": {"CD.json": {"sha256": h("epidemics/CD.json")}}},
+                     {"path": "data/arrivals.json"}]}, open(os.path.join(d, "sources.json"), "w"))
+PY
+rel() { ( SAFETRAVEL_CONF=/dev/null BASE=$W/m2; . "$W/sync-lib.sh"; trap - ERR; set +e; check_release "$R" ) >"$W/log" 2>&1 && echo ok || echo refused; }
+expect "release with sources.json matching its files: accepted" "$(rel)" "ok"
+if ! grep -q 'differs from data/sources.json' "$W/log"; then ok "…without a warning"; else no "no warning" "$(cat "$W/log")"; fi
+echo '{"CD": 2}' > "$R/data/epidemics/CD.json"
+expect "a file that differs from sources.json: still accepted (GitHub's copy is served)" "$(rel)" "ok"
+if grep -q 'differs from data/sources.json: epidemics/CD.json' "$W/log"; then ok "…and named in a warning"; else no "warning text" "$(cat "$W/log")"; fi
+rm "$R/data/sources.json"
+expect "release without data/sources.json: refused" "$(rel)" "refused"
+if grep -q 'release is missing data/sources.json' "$W/log"; then ok "…naming it"; else no "missing text" "$(cat "$W/log")"; fi
 
 echo
 echo "deploy scripts: $((pass + fail)) checks, $pass passed, $fail failed"

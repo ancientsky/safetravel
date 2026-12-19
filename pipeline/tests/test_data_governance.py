@@ -2,6 +2,8 @@
 checks (#53)."""
 import json
 
+import pytest
+
 from pipeline import common as C
 from pipeline import db, export, gemini, validate
 from pipeline import import_translations as I
@@ -74,11 +76,136 @@ def test_import_overviews_uses_the_same_fingerprint(loaded):
     start = C.window_start()
     inp = gemini._overview_inputs(loaded, start)
     iso = next(iter(inp))
-    ok, skipped = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m")
-    assert ok == 1 and skipped == 0
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m")
+    assert ok == 1 and skipped == 0 and changed == []
     stored = loaded.execute("SELECT items_hash FROM overviews WHERE iso=?", (iso,)).fetchone()[0]
-    assert stored == inp[iso]["_hash"]
+    assert stored == inp[iso]["_hash"] and stored.startswith("v2:")
     assert iso not in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
+
+
+def _ov_setup(conn):
+    """A country with a current AI overview; returns (iso, its newest row)."""
+    start = C.window_start()
+    inp = gemini._overview_inputs(conn, start)
+    iso, v = next((k, x) for k, x in inp.items() if x["notice_count"] >= 2)
+    db.put_overview(conn, iso, v["_hash"], "舊概況：累計5例", "Old overview: 5 cases", v["notice_count"], "m")
+    row = conn.execute("SELECT * FROM epidemics WHERE isos LIKE ? AND is_global=0 ORDER BY effective DESC LIMIT 1",
+                       (f"%{iso}%",)).fetchone()
+    return iso, row
+
+
+def _ov(conn, iso):
+    return export.build_epidemics(conn, "x", export.Names(conn))["overviews"][iso]
+
+
+def _correct(conn, row, extra="（更正：累計12例）"):
+    desc = (row["description"] or "") + extra
+    conn.execute("UPDATE epidemics SET description=?, content_hash=? WHERE id=?", (desc, C.sha1(row["headline"], desc), row["id"]))
+    conn.commit()
+
+
+def test_export_withholds_an_overview_after_a_same_id_correction(loaded):
+    iso, row = _ov_setup(loaded)
+    ov = _ov(loaded, iso)
+    assert ov["ai"] is True and ov["en"] == "Old overview: 5 cases" and "pending" not in ov
+    _correct(loaded, row)
+    ov = _ov(loaded, iso)
+    # the old AI text is not published beside the corrected notice; the CDC notices stand in, marked as updating
+    assert ov["ai"] is False and ov["pending"] is True
+    assert "Old overview" not in ov["en"] and "舊概況" not in ov["zh"]
+    assert ov["zh"].startswith("AI 概況更新中") and "CDC notices below" in ov["en"]
+    assert iso in {p["iso"] for p in gemini.overviews_pending(loaded, C.window_start())}
+    v = validate.V()
+    validate.check_epidemics(v, export.split_epidemics(export.build_epidemics(loaded, "2026-10-08T12:00:00+08:00",
+                                                                                export.Names(loaded)))[0], {})
+    assert not [e for e in v.errors if "overviews" in e], v.errors
+
+
+def test_export_withholds_an_overview_after_a_translation_only_correction(loaded):
+    start = C.window_start()
+    row = loaded.execute("SELECT * FROM epidemics WHERE isos != '' AND is_global=0 ORDER BY effective DESC LIMIT 1").fetchone()
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="5 cases",
+                       description_en="5 cases.", model="m")
+    iso = row["isos"].split(",")[0]
+    v = gemini._overview_inputs(loaded, start)[iso]
+    db.put_overview(loaded, iso, v["_hash"], "概況", "Overview", v["notice_count"], "m")
+    assert _ov(loaded, iso)["ai"] is True
+    # only the English of the item is corrected (same CDC content_hash)
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="5 cases, no deaths",
+                       description_en="5 cases, no deaths.", model="fix")
+    ov = _ov(loaded, iso)
+    assert ov["ai"] is False and ov["pending"] is True and "Overview" != ov["en"]
+    assert iso in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
+
+
+def test_overview_generated_while_cdc_corrects_is_not_stamped_current(loaded):
+    """The fingerprint stored is that of the inputs the model saw, not of whatever is current when it is saved."""
+    start = C.window_start()
+    iso, row = _ov_setup(loaded)
+    captured = gemini._overview_inputs(loaded, start)[iso]["_hash"]
+    _correct(loaded, row)                     # CDC corrects while the overview is being written
+    db.put_overview(loaded, iso, captured, "新概況", "New overview", 1, "m")
+    assert _ov(loaded, iso)["ai"] is False
+
+
+def test_import_overviews_checks_the_pending_fingerprint(loaded, tmp_path):
+    start = C.window_start()
+    iso, row = _ov_setup(loaded)
+    loaded.execute("DELETE FROM overviews")
+    pend = {p["iso"]: p for p in gemini.overviews_pending(loaded, start)}
+    at = C.iso_ts()
+    hashes = {k: {"hash": p["_hash"], "at": at} for k, p in pend.items()}
+    # 1) the routine's own new translation (first made after pending) does not stop the import
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S",
+                       description_en="D", model="m")
+    loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T12:30:00+08:00", row["content_hash"]))
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
+    assert (ok, changed) == (1, []) and _ov(loaded, iso)["ai"] is True
+    # 2) a CDC correction after pending: not imported, listed, export falls back to the notices
+    loaded.execute("DELETE FROM overviews")
+    _correct(loaded, row)
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
+    assert (ok, changed) == (0, [iso]) and _ov(loaded, iso)["ai"] is False
+
+
+def test_import_overviews_refuses_a_translation_corrected_after_pending(loaded):
+    start = C.window_start()
+    row = loaded.execute("SELECT * FROM epidemics WHERE isos != '' AND is_global=0 ORDER BY effective DESC LIMIT 1").fetchone()
+    iso = row["isos"].split(",")[0]
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S", description_en="D", model="m")
+    loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T09:00:00+08:00", row["content_hash"]))
+    p = next(x for x in gemini.overviews_pending(loaded, start) if x["iso"] == iso)
+    hashes = {iso: {"hash": p["_hash"], "at": "2026-10-08T12:00:00+08:00"}}
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S2", description_en="D2", model="fix")
+    loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T12:10:00+08:00", row["content_hash"]))
+    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)[2] == [iso]
+
+
+def test_legacy_overview_fingerprint_still_counts_until_something_changes(loaded):
+    start = C.window_start()
+    rows = export.rows_by_country(export.epidemic_rows(loaded, start))
+    iso, rs = next((k, v) for k, v in rows.items() if len(v) >= 2)
+    db.put_overview(loaded, iso, export.overview_hash(rs), "舊式概況", "Legacy overview", len(rs), "m")
+    assert _ov(loaded, iso)["ai"] is True                      # no mass regeneration after the upgrade
+    assert iso not in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
+    # a translation made on a later day than the overview: pending
+    db.put_translation(loaded, rs[0]["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S", description_en="D", model="m")
+    loaded.execute("UPDATE translations SET created_at='2026-10-09T08:00:00+08:00' WHERE content_hash=?", (rs[0]["content_hash"],))
+    assert _ov(loaded, iso)["ai"] is False
+
+
+def test_pending_writes_the_overview_fingerprints(root, conn, tmp_path, monkeypatch):
+    from pipeline import pending
+    monkeypatch.setattr(db, "connect", lambda *a, **k: conn)
+    monkeypatch.setattr(gemini, "overviews_pending", lambda c, s: [{"iso": "JP", "notices": [], "_hash": "v2:abc", "_rows": []}])
+    monkeypatch.setattr(pending, "pending_warnings", lambda c: [])
+    from pipeline import travelmed
+    monkeypatch.setattr(travelmed, "pending_english", lambda *a, **k: [])
+    assert pending.main(["--out", str(tmp_path)]) == 0
+    h = json.loads((tmp_path / "overviews" / "hashes.json").read_text(encoding="utf-8"))
+    assert h["JP"]["hash"] == "v2:abc" and h["JP"]["at"].startswith("2026-10-08T12:00")
+    files = list((tmp_path / "overviews" / "in").glob("*.json"))
+    assert files and all("_hash" not in f.read_text(encoding="utf-8") for f in files)
 
 
 # ------------------------------------------------------------------ #62 advisory resolution
@@ -154,19 +281,127 @@ def test_number_notes_normalises_cdc_forms():
     assert I.number_notes(zh, bad) == ["month 10 (October) not in the English", "number 2987 not in the English"]
 
 
-def test_translation_checks_flag_a_changed_number(conn):
-    head, desc = "剛果民主共和國伊波拉疫情", "迄至10/1累計8,376例確定病例(4,042例死亡),致死率48.3%。"
+def _epid(conn, eid, head, desc):
     h = C.sha1(head, desc)
     conn.execute("INSERT INTO epidemics(id,content_hash,row_hash,effective,headline,description) VALUES(?,?,?,?,?,?)",
-                 ("e1", h, "r", "2026-10-02T00:00:00+08:00", head, desc))
+                 (eid, h, "r", "2026-10-02T00:00:00+08:00", head, desc))
+    return h
+
+
+def test_translation_checks_flag_a_changed_number(conn):
+    head, desc = "剛果民主共和國伊波拉疫情", "迄至10/1累計8,376例確定病例(4,042例死亡),致死率48.3%。"
+    h = _epid(conn, "e1", head, desc)
     good = {"hash": h, "headline_en": "Ebola in the Democratic Republic of the Congo", "summary_zh": "摘要",
             "summary_en": "Sum", "description_en": "As of 1 October, 8,376 confirmed cases (4,042 deaths); CFR 48.3%."}
     assert I.translation_checks(conn, [good]) == []
     bad = dict(good, description_en="As of 1 October, 8,736 confirmed cases (4,042 deaths); CFR 48.3%.")
     checks = I.translation_checks(conn, [bad])
     assert [(c["id"], c["field"], c["notes"]) for c in checks] == [("e1", "description_en", ["number 8376 not in the English"])]
-    # the check never blocks the import itself
-    assert I.import_translations(conn, [bad], "m") == (1, 0)
+    # #53: a changed number blocks that item; it stays pending (no translation row)
+    ok, skipped, blocked = I.import_translations(conn, [bad], "m")
+    assert (ok, skipped) == (0, 0) and [c["id"] for c in blocked] == ["e1"]
+    assert h not in db.get_translations(conn)
+    # after a person checked it: --accept <hash> or <id> imports exactly that item
+    assert I.import_translations(conn, [bad], "m", accept=["e1"])[:2] == (1, 0)
+    assert db.get_translations(conn)[h]["description_en"].startswith("As of 1 October, 8,736")
+
+
+def test_negative_to_positive_flip_is_blocked_rest_of_batch_imported(conn):
+    """#53 acceptance: a synthetic 陰性 → positive flip with every number intact must not be published silently."""
+    h1 = _epid(conn, "e1", "日本-不明原因呼吸道疾病", "日本通報5例疑似病例,新冠及流感快篩皆呈陰性,尚無確定病例。")
+    h2 = _epid(conn, "e2", "泰國-登革熱", "泰國今年截至10/1累計報告1,234例病例,較去年同期減少。")
+    base = {"summary_zh": "摘要", "summary_en": "Summary"}
+    flip = dict(base, hash=h1, headline_en="Japan – Respiratory illness of unknown cause",
+                description_en="Japan reported 5 suspected cases; rapid tests for COVID-19 and influenza were all "
+                               "positive, with no confirmed cases yet.")
+    fine = dict(base, hash=h2, headline_en="Thailand – Dengue",
+                description_en="As of 1 October, Thailand has reported 1,234 cases this year, fewer than a year earlier.")
+    checks = I.translation_checks(conn, [flip, fine])
+    assert {c["id"] for c in checks} == {"e1"}
+    assert any("陰性" in n for c in checks for n in c["notes"])
+    ok, skipped, blocked = I.import_translations(conn, [flip, fine], "m")
+    assert (ok, skipped) == (1, 0) and {c["hash"] for c in blocked} == {h1}
+    assert h2 in db.get_translations(conn) and h1 not in db.get_translations(conn)
+    # a correct English passes
+    right = dict(flip, description_en="Japan reported 5 suspected cases; rapid tests for COVID-19 and influenza were "
+                                      "all negative, and there are no confirmed cases yet.")
+    assert I.translation_checks(conn, [right]) == []
+    # the summaries may leave facts out but must not reverse them
+    assert [c["field"] for c in I.translation_checks(conn, [dict(right, summary_en="Japan: all 5 tests positive")])] == ["summary_en"]
+    assert [c["field"] for c in I.translation_checks(conn, [dict(right, summary_zh="日本5例快篩陽性")])] == ["summary_zh"]
+
+
+@pytest.mark.parametrize("zh,en,why", [
+    ("本週無新增病例。", "Three new cases were reported this week.", "no / not"),
+    ("該案未確診。", "The case was confirmed.", "no / not"),
+    ("該國尚無確定病例。", "The country has confirmed cases.", "no / not"),
+    ("檢體檢出陽性。", "The sample was negative.", "陽性"),
+    ("病例數較去年同期增加。", "Case numbers decreased compared with the same period last year.", "increase"),
+    ("疫情持續下降。", "The epidemic continues to rise.", "decrease"),
+    ("當局已解除緊急狀態。", "The authorities declared a state of emergency.", "lifted"),
+    ("當局發布緊急狀態。", "The authorities lifted the state of emergency.", "lifted"),
+    ("該國宣布發生疫情。", "No new cases have been reported in the country.", "no / not"),
+])
+def test_polarity_flips_are_listed(zh, en, why):
+    notes = I.polarity_notes(zh, en)
+    assert notes and any(why in n for n in notes), notes
+
+
+@pytest.mark.parametrize("zh,en", [
+    ("本週無新增病例。", "No new cases were reported this week."),
+    ("該案未確診。", "The case has not been confirmed."),
+    ("檢驗結果呈陰性。", "The test result was negative."),
+    ("檢體檢出陽性。", "The sample tested positive."),
+    ("病例數較去年同期增加。", "Cases rose compared with the same period last year."),
+    ("疫情趨緩。", "The outbreak is easing."),
+    ("當局已解除緊急狀態。", "The authorities have ended the state of emergency."),
+    ("19例為無症狀感染者。", "19 were asymptomatic infections."),
+    ("產品已下架。", "The products have been withdrawn."),
+])
+def test_polarity_paraphrases_pass(zh, en):
+    assert I.polarity_notes(zh, en) == []
+
+
+def test_import_cli_blocks_lists_and_accepts(conn, root, tmp_path, monkeypatch, capsys):
+    import sys
+    h = _epid(conn, "e1", "日本-呼吸道疾病", "日本通報5例疑似病例,檢驗結果均呈陰性。")
+    conn.commit()
+    f = tmp_path / "out.json"
+    f.write_text(json.dumps([{"hash": h, "headline_en": "Japan – Respiratory illness", "summary_zh": "摘要",
+                              "summary_en": "Summary", "description_en": "Japan reported 5 suspected cases, all positive."}]),
+                 encoding="utf-8")
+    dbf = str(root / "data" / "safetravel.db")
+    monkeypatch.setattr(sys, "argv", ["x", "translations", str(f), "--db", dbf])
+    I.main()
+    out = capsys.readouterr().out
+    assert f"blocked: {h} e1 description_en" in out and "陰性" in out and "imported 0, skipped 0, blocked 1" in out
+    assert h not in db.get_translations(db.connect(dbf))
+    monkeypatch.setattr(sys, "argv", ["x", "translations", str(f), "--db", dbf, "--check"])
+    with pytest.raises(SystemExit) as e:
+        I.main()
+    assert e.value.code == 1
+    monkeypatch.setattr(sys, "argv", ["x", "translations", str(f), "--db", dbf, "--accept", h])
+    I.main()
+    out = capsys.readouterr().out
+    assert "accepted by hand" in out and "imported 1, skipped 0, blocked 0" in out
+    assert h in db.get_translations(db.connect(dbf))
+
+
+def test_warning_and_travelmed_items_are_blocked_one_by_one(conn):
+    from pipeline import mofa
+    ok_zh, bad_zh = "自2026年3月1日起提升為紅色警示", "外交部已解除該國旅遊警示"
+    items = [{"hash": mofa.text_hash(ok_zh), "kind": "summary", "zh": ok_zh, "en": "Raised to red from 1 March 2026"},
+             {"hash": mofa.text_hash(bad_zh), "kind": "summary", "zh": bad_zh, "en": "MOFA has issued a travel warning"}]
+    ok, skipped, blocked = I.import_warnings(conn, items, "m")
+    assert (ok, skipped) == (1, 0) and [c["hash"] for c in blocked] == [items[1]["hash"]]
+    assert I.import_warnings(conn, items[1:], "m", accept=[items[1]["hash"]])[:2] == (1, 0)
+    tm = [{"kind": "line", "zh": "出發前4至6週接種第1劑", "en": "Get the first dose 2 to 4 weeks before departure"},
+          {"kind": "line", "zh": "無需接種", "en": "Vaccination is not needed"}]
+    checks = I.travelmed_checks(tm)
+    assert [c["hash"] for c in checks] == [I.travelmed_key(tm[0])]
+    todo, blocked, _ = I.split_blocked(tm, checks, key=I.travelmed_key)
+    assert todo == tm[1:] and len(blocked) == 1
+    assert I.split_blocked(tm, checks, [I.travelmed_key(tm[0])], key=I.travelmed_key)[0] == tm
 
 
 def test_warning_checks():
