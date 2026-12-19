@@ -278,6 +278,80 @@ async function run(page, context) {
     return `${rows.length} rows, CDC columns empty`;
   });
 
+  // #46 / #56: scope, source and effective-date columns; an unknown CDC download time stays empty (never the export
+  // time). Synthetic alerts.json (JP: global background only; US: nationwide L2 + an L1 area; CN: L2 in one area +
+  // global L1), CN rated by the MAC, meta.json without the CDC source times.
+  await check('CSV: scope / source / effective-date columns; unknown CDC time stays empty; MAC row; global-scope row (#46, #56)', async () => {
+    const out = {};
+    for (const lang of ['zh', 'en']) {
+      const pa = await context.newPage();
+      await pa.route('**/data/alerts.json*', async (r) => {
+        const res = await r.fetch();
+        const a = await res.json();
+        const g = { disease: '新冠併發重症', level: 1, effective: '2023-11-01', area_zh: '', area_en: '', iso_sub: '', global: true };
+        a.generated_at = '2026-12-19T12:00:00+08:00'; // the export time: must never show up as the CDC time
+        a.countries = {
+          JP: { name_zh: '日本', name_en: 'Japan', max_level: 1, alerts: [g] },
+          US: { name_zh: '美國', name_en: 'United States', max_level: 2, alerts: [
+            { disease: '麻疹', level: 2, effective: '2026-11-17', area_zh: '', area_en: '', iso_sub: '' },
+            { disease: '新型A型流感', level: 1, effective: '2026-05-19', area_zh: '內布拉斯加州', area_en: 'Nebraska', iso_sub: 'US-NE' }, g] },
+          CN: { name_zh: '中國大陸', name_en: 'China (mainland)', max_level: 2, alerts: [
+            { disease: '新型A型流感', level: 2, effective: '2026-12-04', area_zh: '內蒙古自治區', area_en: 'Inner Mongolia', iso_sub: 'CN-15' },
+            { disease: '新型A型流感', level: 2, effective: '2026-10-27', area_zh: '遼寧省', area_en: 'Liaoning', iso_sub: 'CN-21' }, g] },
+        };
+        await r.fulfill({ response: res, json: a });
+      });
+      await pa.route('**/data/warnings.json*', async (r) => {
+        const res = await r.fetch();
+        const w = await res.json();
+        w.countries.CN = { ...w.countries.CN, source: 'mac', level: 3, max_level: 3 };
+        w.countries.JP = { ...w.countries.JP, source: 'mofa', level: 1, max_level: 1 };
+        w.countries.KR = { ...w.countries.KR, source: 'mofa', level: null, max_level: 2 }; // only some areas rated
+        await r.fulfill({ response: res, json: w });
+      });
+      await pa.route('**/data/meta.json*', async (r) => {
+        const res = await r.fetch();
+        const m = await res.json();
+        delete m.sources; // no CDC download time known
+        await r.fulfill({ response: res, json: m });
+      });
+      await pa.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}`, { waitUntil: 'load' });
+      await pa.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await showView(pa, 'all');
+      const [download] = await Promise.all([pa.waitForEvent('download', { timeout: 6000 }), pa.locator('[data-testid="export-csv"]').click()]);
+      const file = path.join(SHOTS_DIR, `trip-export-scope-${lang}.csv`);
+      await download.saveAs(file);
+      const stamp = await pa.evaluate(() => [...document.querySelectorAll('#stamps div')].map((x) => x.textContent).join(' | '));
+      await pa.close();
+      const buf = readFileSync(file);
+      assert(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, 'missing BOM');
+      const text = buf.toString('utf8').slice(1);
+      assert(text.endsWith('\r\n') && !/[^\r]\n/.test(text), 'not CRLF');
+      const lines = text.trim().split(/\r\n/);
+      const head = csvCells(lines[0]);
+      const want = ['外交部等級範圍', '外交部等級來源', '外交部更新日', '疾管署等級', '疾管署全國等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日'];
+      const at = want.map((k) => head.indexOf(k));
+      assert(at.every((i, k) => i > 0 && (k === 0 || i > at[k - 1])), `header ${head.join('|')}`);
+      const col = Object.fromEntries(head.map((k, i) => [k, i]));
+      const rows = Object.fromEntries(lines.slice(1).map(csvCells).map((r) => [r[0], r]));
+      const get = (iso, k) => rows[iso]?.[col[k]];
+      const sc = lang === 'en' ? { g: 'global', n: 'nationwide', a: 'some areas', cdc: 'Taiwan CDC', mofa: 'MOFA', mac: 'MAC' }
+        : { g: '全球', n: '全國', a: '部分地區', cdc: '疾管署', mofa: '外交部', mac: '陸委會' };
+      const r = (iso) => ['疾管署等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日', '外交部等級範圍', '外交部等級來源'].map((k) => get(iso, k)).join('|');
+      assert(r('JP') === `1|${sc.g}|${sc.cdc}|2023-11-01|${sc.n}|${sc.mofa}`, `JP ${r('JP')}`);
+      assert(r('US').startsWith(`2|${sc.n}|${sc.cdc}|2026-11-17|`), `US ${r('US')}`);
+      assert(r('CN') === `2|${sc.a}|${sc.cdc}|2026-10-27|${sc.n}|${sc.mac}`, `CN ${r('CN')}`);
+      assert(get('KR', '外交部等級') === '' && get('KR', '部分地區最高等級') === '2' && get('KR', '外交部等級範圍') === sc.a, `KR ${rows.KR?.join('|')}`);
+      const noAlert = Object.values(rows).find((x) => x[col['疾管署等級']] === '0');
+      assert(noAlert && noAlert[col['疾管署等級範圍']] === '' && noAlert[col['疾管署等級生效日']] === '' && noAlert[col['疾管署等級來源']] === sc.cdc, `level 0 row ${noAlert?.slice(0, 3)}`);
+      const times = new Set(Object.values(rows).map((x) => x[col['疾管署資料時間']]));
+      assert(times.size === 1 && times.has(''), `CDC time not empty: ${[...times].slice(0, 3)}`);
+      assert(!/2026-12-19 12:00/.test(text) && !/2026-12-19 12:00/.test(stamp), `export time used as CDC time: ${stamp}`);
+      out[lang] = `${Object.keys(rows).length} rows, JP ${r('JP')}, CN ${r('CN')}`;
+    }
+    return `zh ${out.zh} · en ${out.en}`;
+  });
+
   await check('Taiwan CDC download failed: the CDC stamp warns with the time of the kept data (#56)', async () => {
     const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
     const src = { ...real.sources.alerts, fetched_at: '2026-01-02T03:04:00+08:00', ok: false, reason: 'HTTP 503' };

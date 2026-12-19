@@ -426,4 +426,16 @@ export default {
   // travel prescription: traveller-group picks belong to one destination view (#59)
   med_groups_clear: 'Clear picks',
   med_groups_note: 'Picks apply to this view only: they are cleared when you change destination, close the card or reset, and are never stored.',
+  // #46, #56: CSV scope / source / effective-date columns (headers stay Chinese, like the others; values follow the UI)
+  csv_mofa_scope: '外交部等級範圍',
+  csv_mofa_source: '外交部等級來源',
+  csv_cdc_scope: '疾管署等級範圍',
+  csv_cdc_source: '疾管署等級來源',
+  csv_cdc_effective: '疾管署等級生效日',
+  csv_scope_global: 'global',
+  csv_scope_national: 'nationwide',
+  csv_scope_areas: 'some areas',
+  csv_src_cdc: 'Taiwan CDC',
+  csv_src_mofa: 'MOFA',
+  csv_src_mac: 'MAC',
 };

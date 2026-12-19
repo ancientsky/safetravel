@@ -426,4 +426,16 @@ export default {
   // travel prescription: traveller-group picks belong to one destination view (#59)
   med_groups_clear: '清除勾選',
   med_groups_note: '勾選只用於這次查看：換目的地、關閉卡片或重設即清除，不會儲存。',
+  // #46, #56: CSV scope / source / effective-date columns (headers stay Chinese, like the others; values follow the UI)
+  csv_mofa_scope: '外交部等級範圍',
+  csv_mofa_source: '外交部等級來源',
+  csv_cdc_scope: '疾管署等級範圍',
+  csv_cdc_source: '疾管署等級來源',
+  csv_cdc_effective: '疾管署等級生效日',
+  csv_scope_global: '全球',
+  csv_scope_national: '全國',
+  csv_scope_areas: '部分地區',
+  csv_src_cdc: '疾管署',
+  csv_src_mofa: '外交部',
+  csv_src_mac: '陸委會',
 };
