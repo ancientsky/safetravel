@@ -305,6 +305,7 @@ async function run(page, context) {
         const res = await r.fetch();
         const w = await res.json();
         w.countries.CN = { ...w.countries.CN, source: 'mac', level: 3, max_level: 3 };
+        for (const iso of ['HK', 'MO']) w.countries[iso] = { ...w.countries[iso], source: 'mac', level: 3, max_level: 3 };
         w.countries.JP = { ...w.countries.JP, source: 'mofa', level: 1, max_level: 1 };
         w.countries.KR = { ...w.countries.KR, source: 'mofa', level: null, max_level: 2 }; // only some areas rated
         await r.fulfill({ response: res, json: w });
@@ -322,6 +323,7 @@ async function run(page, context) {
       const file = path.join(SHOTS_DIR, `trip-export-scope-${lang}.csv`);
       await download.saveAs(file);
       const stamp = await pa.evaluate(() => [...document.querySelectorAll('#stamps div')].map((x) => x.textContent).join(' | '));
+      const th = await pa.$$eval('[data-testid="dest-table"] th', (els) => els.map((e) => e.textContent.trim()));
       await pa.close();
       const buf = readFileSync(file);
       assert(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, 'missing BOM');
@@ -329,7 +331,7 @@ async function run(page, context) {
       assert(text.endsWith('\r\n') && !/[^\r]\n/.test(text), 'not CRLF');
       const lines = text.trim().split(/\r\n/);
       const head = csvCells(lines[0]);
-      const want = ['外交部等級範圍', '外交部等級來源', '外交部更新日', '疾管署等級', '疾管署全國等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日'];
+      const want = ['旅遊警示等級（外交部／陸委會）', '旅遊警示說明', '旅遊警示範圍', '旅遊警示來源（外交部／陸委會）', '旅遊警示更新日', '疾管署等級', '疾管署全國等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日'];
       const at = want.map((k) => head.indexOf(k));
       assert(at.every((i, k) => i > 0 && (k === 0 || i > at[k - 1])), `header ${head.join('|')}`);
       const col = Object.fromEntries(head.map((k, i) => [k, i]));
@@ -337,11 +339,15 @@ async function run(page, context) {
       const get = (iso, k) => rows[iso]?.[col[k]];
       const sc = lang === 'en' ? { g: 'global', n: 'nationwide', a: 'some areas', cdc: 'Taiwan CDC', mofa: 'MOFA', mac: 'MAC' }
         : { g: '全球', n: '全國', a: '部分地區', cdc: '疾管署', mofa: '外交部', mac: '陸委會' };
-      const r = (iso) => ['疾管署等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日', '外交部等級範圍', '外交部等級來源'].map((k) => get(iso, k)).join('|');
+      const r = (iso) => ['疾管署等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日', '旅遊警示範圍', '旅遊警示來源（外交部／陸委會）'].map((k) => get(iso, k)).join('|');
       assert(r('JP') === `1|${sc.g}|${sc.cdc}|2023-11-01|${sc.n}|${sc.mofa}`, `JP ${r('JP')}`);
       assert(r('US').startsWith(`2|${sc.n}|${sc.cdc}|2026-11-17|`), `US ${r('US')}`);
       assert(r('CN') === `2|${sc.a}|${sc.cdc}|2026-10-27|${sc.n}|${sc.mac}`, `CN ${r('CN')}`);
-      assert(get('KR', '外交部等級') === '' && get('KR', '部分地區最高等級') === '2' && get('KR', '外交部等級範圍') === sc.a, `KR ${rows.KR?.join('|')}`);
+      // the travel-warning headers cover the MAC rows too: never "外交部" alone (#40)
+      assert(['HK', 'MO'].every((iso) => get(iso, '旅遊警示來源（外交部／陸委會）') === sc.mac), `HK/MO source ${get('HK', '旅遊警示來源（外交部／陸委會）')}/${get('MO', '旅遊警示來源（外交部／陸委會）')}`);
+      assert(!head.some((k) => /外交部/.test(k) && !/陸委會/.test(k)), `MOFA-only header ${head.join('|')}`);
+      assert(th.some((x) => (lang === 'en' ? /Travel warning \(MOFA \/ MAC\)/ : /旅遊警示（外交部／陸委會）/).test(x)) && !th.some((x) => /^(MOFA warning|外交部警示|MOFA updated|外交部更新)/.test(x)), `table head ${th.join('|')}`);
+      assert(get('KR', '旅遊警示等級（外交部／陸委會）') === '' && get('KR', '部分地區最高等級') === '2' && get('KR', '旅遊警示範圍') === sc.a, `KR ${rows.KR?.join('|')}`);
       const noAlert = Object.values(rows).find((x) => x[col['疾管署等級']] === '0');
       assert(noAlert && noAlert[col['疾管署等級範圍']] === '' && noAlert[col['疾管署等級生效日']] === '' && noAlert[col['疾管署等級來源']] === sc.cdc, `level 0 row ${noAlert?.slice(0, 3)}`);
       const times = new Set(Object.values(rows).map((x) => x[col['疾管署資料時間']]));
