@@ -27,6 +27,11 @@ on:
         type: boolean
         required: false
         default: false
+      accept_rollback:
+        description: 'Accept a Taiwan CDC CSV older than the snapshot held (only after checking that CDC withdrew those rows)'
+        type: boolean
+        required: false
+        default: false
 
 permissions: {}
 
@@ -64,6 +69,8 @@ jobs:
           CWA_API_KEY: ${{ secrets.CWA }}
           INPUT_MAX_CALLS: ${{ inputs.max_calls }}
           INPUT_SKIP_GEMINI: ${{ inputs.skip_gemini }}
+          # #56 rollback hold: this run only; empty (= off) unless the box was ticked on a manual run
+          SAFETRAVEL_ACCEPT_ROLLBACK: ${{ inputs.accept_rollback == true && '1' || '' }}
           AI_PROVIDER: ${{ vars.AI_PROVIDER || 'claude-routine' }}
         run: |
           args=(--max-calls "${INPUT_MAX_CALLS:-400}")

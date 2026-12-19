@@ -193,7 +193,7 @@ flowchart LR
 3. **全球建議要有疾管署明文**：只有 `data/manual/global_scope.json` 中經核對疾管署公告原文（來源網址、原文、核對人、核對日）的宣告才標示為「全球」；目前沒有。「新冠併發重症」第一級雖列於 244 個地方，但沒有查到全球適用的公告，因此是各國各自的建議（`alerts.json` `global[]` 記為 `status: "unconfirmed"`；這類列於 150 個以上地方的建議不佔入境看板的三個疾病標籤與焦點輪播，僅是顯示取捨），只出現在疾管署實際列出的國家與地區，不推定套用到未列出的地方（例如巴勒斯坦、奧蘭群島、澤西島）；這些地方顯示「疾管署未列出此地的旅遊疫情建議（不代表沒有風險）」。疾管署把法屬聖巴瑟米、法屬聖馬丁的國碼印成瓜地洛普（GP），依地名對回各自的國碼（`data/manual/territories.json` 的 `_name_fix`）。
 4. **國家等級取最高值**：含次級行政區（例如中國大陸的北京市）。同疾病同等級的多個省分合併成一組顯示。
 5. **代碼**：納米比亞的 ISO 代碼是 `NA`，讀取時必須保留為字串；沒有代碼的地區以 `data/manual/territories.json` 對應，仍對應不到者（例如索馬利蘭 `SMLL`）列為「未對應」。
-6. **舊檔不當新檔**：疾管署網站回應了、但檔案最新一筆的生效時間比手上的快照還早（舊版檔案），就不採用，保留較新的快照，並和下載失敗一樣在各頁、`meta.json`（`error: "rolled_back"`）、`sources.json` 與離線鏡像標示「沿用」。維護者確認疾管署確實撤下那些列時，可設 `SAFETRAVEL_ACCEPT_ROLLBACK=1` 執行一次。
+6. **舊檔不當新檔**：疾管署網站回應了、但檔案最新一筆的生效時間比手上的快照還早（舊版檔案），就不採用，保留較新的快照，並和下載失敗一樣在各頁、`meta.json`（`error: "rolled_back"`）、`sources.json` 與離線鏡像標示「沿用」。同一份較舊的檔案連續 3 次下載、持續 24 小時以上都不變時，視為疾管署撤回了較新的資料而改採用它（`meta.json` 記 `accepted_rollback_at`，檢查時列出警告）；維護者也可在手動執行 Update data 時勾選 `accept_rollback` 立即採用。
 
 ### 旅遊警示如何呈現
 
@@ -327,7 +327,7 @@ TCDC travel advisory levels (`CountryEpidLevel/ExportCSV`) and international epi
 3. Only a worldwide declaration checked against the Taiwan CDC text (source URL, quoted text, checker, check date in `data/manual/global_scope.json`) is labelled **global**; there is none now. 新冠併發重症 Level 1 is listed for 244 places but no worldwide statement was found, so it is each country's own notice (`alerts.json` `global[]` records it as `status: "unconfirmed"`; a notice listed for 150 places or more takes none of the arrivals board's three disease tags and no spotlight turn, which is display priority only), shown only on the countries and territories CDC actually lists; it is never extended to places CDC does not list (e.g. Palestine, Åland, Jersey), which show "Taiwan CDC does not list a travel health notice for this destination (this does not mean there is no risk)". CDC prints St Barthélemy and Saint-Martin with Guadeloupe's code (GP); they are mapped back by name (`_name_fix` in `data/manual/territories.json`).
 4. A country takes its highest level, including sub-national rows; same-disease provinces are grouped.
 5. Namibia's code `NA` must stay a string; territories without a code map via `data/manual/territories.json`, and anything still unmatched (e.g. Somaliland `SMLL`) is listed as unmapped.
-6. A reply from Taiwan CDC whose newest effective time is older than the snapshot held (an older copy of the file) is not used: the newer snapshot stays and it is marked as reused everywhere, like a failed download (`meta.json` `error: "rolled_back"`, `sources.json`, the offline mirror). After checking that CDC really withdrew those rows, a maintainer can run once with `SAFETRAVEL_ACCEPT_ROLLBACK=1`.
+6. A reply from Taiwan CDC whose newest effective time is older than the snapshot held (an older copy of the file) is not used: the newer snapshot stays and it is marked as reused everywhere, like a failed download (`meta.json` `error: "rolled_back"`, `sources.json`, the offline mirror). When exactly the same older file has been served on 3 consecutive downloads over 24 hours or more, it is taken as CDC withdrawing the newer rows and used (`meta.json` `accepted_rollback_at`, with a warning in the checks); a maintainer can also tick `accept_rollback` on a manual Update data run to use it at once.
 
 ### How travel warnings are shown
 

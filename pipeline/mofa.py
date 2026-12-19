@@ -371,13 +371,13 @@ def cdc_changes(conn, since: date) -> list[dict]:
     territories = X._manual("territories.json")
     territories["_name_fix"] = X._name_fix()
     hist: dict[tuple, list] = defaultdict(list)
+    latest = X.latest_load(conn)
     for r in conn.execute("SELECT * FROM alerts_raw WHERE alert_disease != ?", (C.COVID_OLD,)):
         lvl = C.LEVEL_OF.get(r["severity_level"])
-        if lvl is None:
+        if lvl is None or X.withdrawn(r, latest):  # a row CDC withdrew is no change (#56)
             continue
         iso = X.resolve_iso(r, territories)
         hist[(r["alert_disease"], iso or r["areaDesc"], r["areaDetail"])].append((X._ts(r["effective"]), lvl, iso, r))
-    latest = X.latest_load(conn)
     out = []
     for (disease, _k, area), rows in hist.items():
         # the same version order as alerts.json (export.version_key, #62): on a shared timestamp the row CDC's latest

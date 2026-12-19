@@ -213,7 +213,7 @@ def test_http_get_caps_response_size():
 def test_do_fetch_survives_cdc_crash(conn, monkeypatch):
     from pipeline.__main__ import do_fetch
 
-    def boom(session=None):
+    def boom(session=None, holds=None):
         raise RuntimeError("kaboom")
     monkeypatch.setattr(fetch, "fetch_cdc", boom)
     out = do_fetch(conn, "cdc")

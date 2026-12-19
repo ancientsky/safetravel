@@ -125,6 +125,18 @@ def load_epidemics(conn, path: Path | None = None) -> dict:
                 "disease=excluded.disease,area_zh=excluded.area_zh,area_en=excluded.area_en,isos=excluded.isos,"
                 "is_global=excluded.is_global,url=excluded.url,area_detail=excluded.area_detail,iso_sub=excluded.iso_sub,"
                 "updated_at=excluded.updated_at", {**rec, "today": today})
+        # an id the file no longer lists was withdrawn by CDC (the CSV is the full history; #56): kept, not exported;
+        # an id listed again comes back. The same file again changes nothing.
+        listed = list(parsed)
+        conn.execute("CREATE TEMP TABLE IF NOT EXISTS _epid_listed(id TEXT PRIMARY KEY)")
+        conn.execute("DELETE FROM _epid_listed")
+        conn.executemany("INSERT OR IGNORE INTO _epid_listed(id) VALUES(?)", [(i,) for i in listed])
+        gone = conn.execute("UPDATE epidemics SET withdrawn_at=? WHERE withdrawn_at IS NULL AND id NOT IN "
+                            "(SELECT id FROM _epid_listed)", (C.iso_ts(),)).rowcount
+        back = conn.execute("UPDATE epidemics SET withdrawn_at=NULL WHERE withdrawn_at IS NOT NULL AND id IN "
+                            "(SELECT id FROM _epid_listed)").rowcount
+        if gone or back:
+            C.log.warning("epidemics: %d announcements no longer listed by CDC (withdrawn), %d listed again", gone, back)
     total = conn.execute("SELECT COUNT(*) FROM epidemics").fetchone()[0]
     st = db.get_source_state(conn, "epidemics")
     db.set_source_state(conn, "epidemics", url=st.get("url") or C.EPID_URL, rows=len(rows))

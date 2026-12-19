@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS epidemics (
   isos TEXT,                            -- comma separated alpha-2 list
   is_global INTEGER NOT NULL DEFAULT 0,
   url TEXT, area_detail TEXT, iso_sub TEXT,
-  first_seen TEXT, updated_at TEXT
+  first_seen TEXT, updated_at TEXT,
+  withdrawn_at TEXT                     -- set when the latest loaded CSV no longer lists the id (#56): not exported
 );
 CREATE INDEX IF NOT EXISTS idx_epid_date ON epidemics(effective);
 CREATE INDEX IF NOT EXISTS idx_epid_hash ON epidemics(content_hash);
@@ -96,7 +97,10 @@ CREATE TABLE IF NOT EXISTS source_state (
   name TEXT PRIMARY KEY,                -- alerts | epidemics | flights
   url TEXT, fetched_at TEXT, rows INTEGER, date TEXT, ok INTEGER, reason TEXT,
   attempted_at TEXT,                    -- last attempt, successful or not (#56)
-  changed_at TEXT                       -- last successful download whose content differed from the previous one
+  changed_at TEXT,                      -- last successful download whose content differed from the previous one
+  -- rollback hold (#56): an older copy of a CDC CSV held back since <hold_since>, its sha256, consecutive attempts
+  -- that served exactly it; accepted_rollback_at: when such a copy was finally accepted as CDC's withdrawal
+  hold_since TEXT, hold_sha256 TEXT, hold_attempts INTEGER, accepted_rollback_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS ai_failures (
@@ -136,10 +140,14 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
             conn.execute(f"ALTER TABLE alerts_raw ADD COLUMN {col} INTEGER")
             conn.commit()
     have = {r["name"] for r in conn.execute("PRAGMA table_info(source_state)")}
-    for col in ("attempted_at", "changed_at"):  # #56
+    for col, typ in (("attempted_at", "TEXT"), ("changed_at", "TEXT"), ("hold_since", "TEXT"), ("hold_sha256", "TEXT"),
+                     ("hold_attempts", "INTEGER"), ("accepted_rollback_at", "TEXT")):  # #56
         if col not in have:
-            conn.execute(f"ALTER TABLE source_state ADD COLUMN {col} TEXT")
+            conn.execute(f"ALTER TABLE source_state ADD COLUMN {col} {typ}")
             conn.commit()
+    if "withdrawn_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(epidemics)")}:  # #56
+        conn.execute("ALTER TABLE epidemics ADD COLUMN withdrawn_at TEXT")
+        conn.commit()
     return conn
 
 
@@ -147,14 +155,13 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
 def set_source_state(conn, name: str, **fields) -> None:
     cur = conn.execute("SELECT * FROM source_state WHERE name=?", (name,)).fetchone()
     row = dict(cur) if cur else {"name": name, "url": None, "fetched_at": None, "rows": None, "date": None, "ok": 1, "reason": None,
-                                 "attempted_at": None, "changed_at": None}
+                                 "attempted_at": None, "changed_at": None, "hold_since": None, "hold_sha256": None,
+                                 "hold_attempts": None, "accepted_rollback_at": None}
     row.update({k: v for k, v in fields.items() if k in row})
+    cols = list(row)
     conn.execute(
-        "INSERT INTO source_state(name,url,fetched_at,rows,date,ok,reason,attempted_at,changed_at)"
-        " VALUES(:name,:url,:fetched_at,:rows,:date,:ok,:reason,:attempted_at,:changed_at)"
-        " ON CONFLICT(name) DO UPDATE SET url=excluded.url, fetched_at=excluded.fetched_at, rows=excluded.rows,"
-        " date=excluded.date, ok=excluded.ok, reason=excluded.reason, attempted_at=excluded.attempted_at,"
-        " changed_at=excluded.changed_at", row)
+        f"INSERT INTO source_state({','.join(cols)}) VALUES({','.join(':' + c for c in cols)})"
+        f" ON CONFLICT(name) DO UPDATE SET {', '.join(f'{c}=excluded.{c}' for c in cols if c != 'name')}", row)
     conn.commit()
 
 
