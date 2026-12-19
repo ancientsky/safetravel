@@ -20,10 +20,10 @@
       "until": "2027-02-26",
       "measure": {
         "bulletin_url": "https://www.cdc.gov.tw/Bulletin/Detail/OCxCVOizQZTsvryygPTnVw?typeId=9",
-        "bulletin_date": "",
-        "verified_by": "",
-        "verified_on": "",
-        "_note": "Temporary border measure (#63). The bulletin above extends it to 2027-02-26 (= until, Asia/Taipei). Fill in the bulletin's date, who checked it and when. Before until: re-check; only when a new bulletin extends the measure, move until and replace bulletin_url / bulletin_date / verified_by / verified_on."
+        "bulletin_date": "2026-05-15",
+        "verified_by": "YL",
+        "verified_on": "2026-11-10",
+        "_note": "Temporary border measure (#63). The bulletin above extends it to 2027-02-26 (= until, Asia/Taipei). bulletin_date / verified_by / verified_on were filled in by the maintainer; a renewal needs a fresh check and new values. Before until: re-check; only when a new bulletin extends the measure, move until and replace bulletin_url / bulletin_date / verified_by / verified_on."
       },
       "kicker": "請注意",
       "category": "國際疫情",
@@ -110,10 +110,10 @@
       "until": "2027-02-26",
       "measure": {
         "bulletin_url": "https://www.cdc.gov.tw/Bulletin/Detail/OCxCVOizQZTsvryygPTnVw?typeId=9",
-        "bulletin_date": "",
-        "verified_by": "",
-        "verified_on": "",
-        "_note": "Temporary border measure (#63). The bulletin above extends it to 2027-02-26 (= until, Asia/Taipei). Fill in the bulletin's date, who checked it and when. Before until: re-check; only when a new bulletin extends the measure, move until and replace bulletin_url / bulletin_date / verified_by / verified_on."
+        "bulletin_date": "2026-05-15",
+        "verified_by": "YL",
+        "verified_on": "2026-11-10",
+        "_note": "Temporary border measure (#63). The bulletin above extends it to 2027-02-26 (= until, Asia/Taipei). bulletin_date / verified_by / verified_on were filled in by the maintainer; a renewal needs a fresh check and new values. Before until: re-check; only when a new bulletin extends the measure, move until and replace bulletin_url / bulletin_date / verified_by / verified_on."
       },
       "kicker": "Attention",
       "category": "International epidemic",

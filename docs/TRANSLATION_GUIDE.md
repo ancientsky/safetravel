@@ -113,6 +113,8 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    notices (`held: ISO overview: …`) until it is rewritten or accepted with `--accept ISO`. Only a person who has compared the two may run
    `python pipeline/import_translations.py review --accept <key> --reviewer NAME` (repeat `--accept` for several); the
    routine never accepts on its own. An accepted text that is later edited needs a new review.
+   The unit responsible for reviewing held translations and overviews is **OASIS** (named by the maintainer,
+   2026-12-20); `--reviewer` records the name of the person in that unit who made the comparison.
 7. **Commit and push** — only `data/safetravel.db`, `web/data/` and `data/manual/travelmed_lines_en.json`, staged by
    name (never `git add -A` or `git commit -a`, which would sweep up any other modified file):
    ```bash

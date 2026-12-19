@@ -107,8 +107,15 @@ def test_alert_slide_is_a_temporary_measure_with_bulletin_checker_and_end_date(t
                           for s in alerts)
     warns: list[str] = []
     assert VAL.validate_slides(web, warns) == []
-    # the shipped posters: the bulletin date and the checker are left for the maintainer (not invented)
-    assert all(not s["measure"]["verified_by"] for s in alerts)
+    # the shipped posters: bulletin date, checker and check day were filled in by the maintainer, so nothing is left to do
+    assert all(s["measure"]["bulletin_date"] and s["measure"]["verified_by"] and s["measure"]["verified_on"] for s in alerts)
+    assert not any("TODO (maintainer)" in w for w in warns)
+    # left empty (a new measure before the maintainer has checked it; never invented): a warning that names the fields
+    for s in alerts:
+        s["measure"].update(bulletin_date="", verified_by="", verified_on="")
+    p.write_text(json.dumps(real, ensure_ascii=False), encoding="utf-8")
+    warns = []
+    assert VAL.validate_slides(web, warns) == []
     assert any("TODO (maintainer)" in w and "verified_by" in w and "bulletin_date" in w and "verified_on" in w for w in warns)
 
     def errors(mutate) -> str:

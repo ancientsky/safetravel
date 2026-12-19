@@ -568,8 +568,10 @@ async function run(browser) {
     await check('#63 r4 unverified: a measure without bulletin date / checker / check date is listed as unchecked in the operator panel (what is missing), with no doubt line on the poster; a checked one shows its check date (zh + en, portrait + landscape)', async () => {
       const out = [];
       const verify = (page, id) => page.evaluate((x) => document.querySelector(`.slide[data-id="${x}"] [data-testid="measure-verify"]`)?.textContent || '', id);
+      const unchecked = structuredClone(REAL);
+      for (const s of unchecked.slides) if (s.measure) Object.assign(s.measure, { bulletin_date: '', verified_by: '', verified_on: '' });
       for (const vp of [PORTRAIT, LANDSCAPE]) {
-        const { context, page } = await newPage(browser, { viewport: vp, manifest: REAL });
+        const { context, page } = await newPage(browser, { viewport: vp, manifest: unchecked });
         await page.clock.install({ time: new Date('2027-01-10T10:00:00+08:00') });
         await load(page, { play: 0, still: 1 });
         const zh = await verify(page, 'ebola-drc-zh');
@@ -596,6 +598,20 @@ async function run(browser) {
       assert(zh === '2027-02-21 已核對公告原文' && en === 'Checked against the notice on 2027-02-21', `checked: "${zh}" / "${en}"`);
       assert(/Test Checker/.test(panel) && /2027-02-21/.test(panel), `panel row "${panel}"`);
       out.push('checked: dates on the poster, name in the panel');
+      {
+        // the published posters: whatever the maintainer filled in is what the poster says
+        const m = REAL.slides.find((s) => s.id === 'ebola-drc-zh').measure;
+        const { context: c2, page: p2 } = await newPage(browser, { manifest: REAL });
+        await p2.clock.install({ time: new Date('2027-01-10T10:00:00+08:00') });
+        await load(p2, { play: 0, still: 1 });
+        const rzh = await verify(p2, 'ebola-drc-zh');
+        const ren = await verify(p2, 'ebola-drc-en');
+        await c2.close();
+        const filled = m.bulletin_date && m.verified_by && m.verified_on;
+        assert(filled ? (rzh === `${m.verified_on} 已核對公告原文` && ren === `Checked against the notice on ${m.verified_on}`) : (rzh === '' && ren === ''),
+          `published posters: "${rzh}" / "${ren}"`);
+        out.push(`published: ${rzh || 'not checked yet'}`);
+      }
       return out.join(' · ');
     });
     await check('#57 r4: the download panel links to the sources and licences list (zh + en)', async () => {
