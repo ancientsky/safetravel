@@ -2322,7 +2322,8 @@ async function run(browser) {
         assert(!home.dialog && home.search && home.staff && home.settings && home.over <= 1, `${tag} home ${JSON.stringify(home)}`);
         assert(home.chips === 8 && home.more && home.levelsHidden === true, `${tag} lists ${JSON.stringify(home)}`);
         assert(card.href === 'trip.html#JP' && card.clinics === 'trip.html#clinics' && card.mofa < card.next && (card.news < 0 || card.next < card.news), `${tag} card ${JSON.stringify(card)}`);
-        assert(card.y <= card.h * 1.6, `${tag} trip link at y ${card.y} (${(card.y / card.h).toFixed(2)} screens)`);
+        // + 20 px: after midnight the data bar shows yesterday's time with its date and takes a second line at 320 px
+        assert(card.y <= card.h * 1.6 + 20, `${tag} trip link at y ${card.y} (${(card.y / card.h).toFixed(2)} screens)`);
         assert(!errs.length, errs[0]);
         out.push(`${w}${lang === 'en' ? 'en' : 'zh'}:${(card.y / card.h).toFixed(2)}`);
       }
@@ -2661,6 +2662,8 @@ async function run(browser) {
     await pk.waitForSelector('[data-testid="panel-brief"].is-typed', { timeout: 8000 });
     const typedH = await pk.$eval('[data-testid="panel-brief"]', (b) => Math.round(b.getBoundingClientRect().height));
     assert(typedH === typeRun.h, `brief height while typing ${typeRun.h}px, after ${typedH}px`);
+    // the link fades in once the lines are typed: wait for the fade to start instead of reading the same frame
+    await pk.waitForFunction(() => getComputedStyle(document.querySelector('[data-testid="panel-brief"] .pb-link')).opacity !== '0', null, { timeout: 3000 }).catch(() => {});
     const brief = await pk.evaluate(() => {
       const b = document.querySelector('[data-testid="panel-brief"]');
       const qr = b.querySelector('[data-testid="panel-qr"]');
@@ -3763,9 +3766,16 @@ async function run(browser) {
     const pm = await ctx.newPage();
     const errs = [];
     pm.on('pageerror', (e) => errs.push(e.message));
-    const genA = '2026-12-19T06:00:00+08:00';
-    const genB = '2026-12-19T18:00:00+08:00';
-    const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    // times follow the real clock (3 h and 1 h ago), so the check reads the same at any hour; a time from yesterday is
+    // shown with its date, as the page does
+    const t0 = Math.floor(Date.now() / 60000) * 60000;
+    const iso8 = (ms) => new Date(ms + 8 * 3600000).toISOString().slice(0, 19) + '+08:00';
+    const today = iso8(t0).slice(0, 10);
+    const shown = (ms) => (iso8(ms).slice(0, 10) === today ? iso8(ms).slice(11, 16) : `${iso8(ms).slice(5, 10)} ${iso8(ms).slice(11, 16)}`);
+    const fetchedA = t0 - 180 * 60000;
+    const fetchedB = t0 - 60 * 60000;
+    const genA = iso8(fetchedA + 120000);
+    const genB = iso8(fetchedB + 120000);
     const alertsB = structuredClone(realAlerts);
     alertsB.generated_at = genB;
     alertsB.countries.JP.alerts.unshift({ disease: '測試新疫病', level: 3, effective: today, area_zh: '', area_en: '', iso_sub: '' });
@@ -3773,7 +3783,7 @@ async function run(browser) {
     let gen = genA;
     let metaFail = false;
     let alertsBroken = false;
-    const metaOf = () => ({ generated_at: gen, sources: { alerts: { url: 'x', fetched_at: gen === genA ? '2026-12-19T05:58:00+08:00' : '2026-12-19T17:58:00+08:00', ok: true } } });
+    const metaOf = () => ({ generated_at: gen, sources: { alerts: { url: 'x', fetched_at: iso8(gen === genA ? fetchedA : fetchedB), ok: true } } });
     const routes = async (p) => {
       await p.route('**/data/meta.json*', (r) => (metaFail ? r.fulfill({ status: 503, body: '' }) : jsonRoute(metaOf())(r)));
       await p.route('**/version.json*', (r) => jsonRoute({ code: 'c1' })(r));
@@ -3808,7 +3818,7 @@ async function run(browser) {
     const still = await bar();
     metaFail = false;
     const back = await press('current');
-    gen = '2026-12-20T06:00:00+08:00'; // new data whose alerts.json is malformed: kept on screen, notice stays
+    gen = iso8(t0 - 60000); // new data whose alerts.json is malformed: kept on screen, notice stays
     alertsBroken = true;
     const broken = await press('failed');
     await pm.click('[data-testid="lang-toggle"]');
@@ -3839,18 +3849,18 @@ async function run(browser) {
     await pb.waitForTimeout(1200);
     const bStill = await pb.evaluate(() => document.querySelector('[data-testid="board-databar"]').dataset.state);
     await ctx.close();
-    assert(/疾管署資料 05:58/.test(first.src) && /查詢 \d\d:\d\d/.test(first.checked), `first ${JSON.stringify(first)}`);
+    assert(first.src.includes(`疾管署資料 ${shown(fetchedA)}`) && /查詢 \d\d:\d\d/.test(first.checked), `first ${JSON.stringify(first)}`);
     assert(current.note === '已是最新資料' && current.focus === 'm-data-refresh', `current ${JSON.stringify(current)}`);
-    assert(/已更新至 17:58/.test(applied.note) && /已更新至/.test(applied.toast) && /測試新疫病/.test(applied.card) && applied.keep && applied.role === 'officer' && applied.hash === '#/c/JP' && applied.focus === 'm-data-refresh', `applied ${JSON.stringify({ ...applied, card: '' })}`);
-    assert(/無法檢查新資料/.test(failed.note) && /17:58/.test(failed.note) && failed.stale && /無法檢查/.test(failed.toast), `failed ${JSON.stringify({ ...failed, card: '' })}`);
+    assert(applied.note.includes(`已更新至 ${shown(fetchedB)}`) && /已更新至/.test(applied.toast) && /測試新疫病/.test(applied.card) && applied.keep && applied.role === 'officer' && applied.hash === '#/c/JP' && applied.focus === 'm-data-refresh', `applied ${JSON.stringify({ ...applied, card: '' })}`);
+    assert(/無法檢查新資料/.test(failed.note) && failed.note.includes(shown(fetchedB)) && failed.stale && /無法檢查/.test(failed.toast), `failed ${JSON.stringify({ ...failed, card: '' })}`);
     assert(still.state === 'failed' && /無法檢查新資料/.test(still.note), `notice did not stay ${JSON.stringify({ ...still, card: '' })}`);
     assert(back.state === 'current' && !back.stale, `back ${JSON.stringify({ ...back, card: '' })}`);
     assert(broken.state === 'failed' && /測試新疫病/.test(broken.card) && broken.keep, `malformed new data ${JSON.stringify({ ...broken, card: broken.card.slice(0, 80) })}`);
     assert(/^CDC data/.test(en.src) && /Could not check/.test(en.note), `en ${JSON.stringify({ ...en, card: '' })}`);
-    assert(/疾管署資料 05:58/.test(bCur.src) && /已是最新資料/.test(bCur.note) && /已更新至 17:58/.test(bApplied.note) && /lvl-3/.test(bApplied.cls) && bApplied.keep, `board ${JSON.stringify({ bCur, bApplied })}`);
+    assert(bCur.src.includes(`疾管署資料 ${shown(fetchedA)}`) && /已是最新資料/.test(bCur.note) && bApplied.note.includes(`已更新至 ${shown(fetchedB)}`) && /lvl-3/.test(bApplied.cls) && bApplied.keep, `board ${JSON.stringify({ bCur, bApplied })}`);
     assert(/無法檢查新資料/.test(bFailed.note) && bStill === 'failed', `board failed ${JSON.stringify(bFailed)} → ${bStill}`);
     assert(!errs.length, errs[0]);
-    return 'm.html: data 05:58 · checked; current → applied 17:58 in place (toast, focus, role, card kept) → failed notice stays → recovers; malformed new data kept off; board same';
+    return `m.html: data ${shown(fetchedA)} · checked; current → applied ${shown(fetchedB)} in place (toast, focus, role, card kept) → failed notice stays → recovers; malformed new data kept off; board same`;
   });
 
   await check('#58 r3 country cards: this country\'s passage of a multi-country notice first (VN, US, zh + en); note + full text when there is none (DO; TH in English); coverage = the notice\'s own list (Guam named, no GU item); a later notice right above the earlier one it updates (AU, both languages)', async () => {
