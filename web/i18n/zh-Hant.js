@@ -681,4 +681,7 @@ export default {
   m_news_none_l2_unsure: ({ time }) => `依 ${time} 的分級資料，沒有第二級以上地區的疫情快訊（最近一次更新未成功）。`,
   levels_none_unknown: '無法判定（分級資料時間不明，請以疾管署網站為準）',
   m_no_level_unsure: '無建議（待確認）',
+  // #56 r4: the update button found nothing newer, but the CDC data on screen is old, reused or unverified
+  m_data_current_old: '網站上沒有更新的資料；目前的疾管署資料不是最新',
+  m_data_applied_old: ({ time }) => `已載入新版，但疾管署資料不是最新（仍是 ${time} 的資料）`,
 };

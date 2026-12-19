@@ -684,4 +684,7 @@ export default {
   m_news_none_l2_unsure: ({ time }) => `By the levels of ${time}, no outbreak news from level 2+ countries (the latest update did not succeed).`,
   levels_none_unknown: 'Cannot be determined (the time of the level data is unknown; check the Taiwan CDC website)',
   m_no_level_unsure: 'No notice (unconfirmed)',
+  // #56 r4: the update button found nothing newer, but the CDC data on screen is old, reused or unverified
+  m_data_current_old: 'Nothing newer on the site; the Taiwan CDC data shown is not the latest',
+  m_data_applied_old: ({ time }) => `New version loaded, but the Taiwan CDC data is not the latest (still the data of ${time})`,
 };

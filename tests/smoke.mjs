@@ -3784,7 +3784,8 @@ async function run(browser) {
     let gen = genA;
     let metaFail = false;
     let alertsBroken = false;
-    const metaOf = () => ({ generated_at: gen, sources: { alerts: { url: 'x', fetched_at: iso8(gen === genA ? fetchedA : fetchedB), ok: true } } });
+    let reusedMeta = false;
+    const metaOf = () => ({ generated_at: gen, sources: { alerts: { url: 'x', fetched_at: iso8(gen === genA ? fetchedA : fetchedB), ...(reusedMeta ? { ok: false, degraded: true, attempted_at: iso8(t0) } : { ok: true }) } } });
     const routes = async (p) => {
       await p.route('**/data/meta.json*', (r) => (metaFail ? r.fulfill({ status: 503, body: '' }) : jsonRoute(metaOf())(r)));
       await p.route('**/version.json*', (r) => jsonRoute({ code: 'c1' })(r));
@@ -3825,6 +3826,26 @@ async function run(browser) {
     await pm.click('[data-testid="lang-toggle"]');
     await pm.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 3000 });
     const en = await bar();
+    // #56 r4: while the CDC data is reused (the latest download failed), "nothing newer on the site" is not "latest",
+    // and a new publish that still carries the old CDC data is "loaded", not "updated to"
+    gen = genA;
+    alertsBroken = false;
+    reusedMeta = true;
+    const pr = await ctx.newPage();
+    pr.on('pageerror', (e) => errs.push(e.message));
+    await routes(pr);
+    await pr.goto(new URL('m.html?lang=zh&role=officer#/c/JP', BASE_URL).href, { waitUntil: 'load' });
+    await pr.waitForSelector('[data-testid="m-databar"] [data-testid="m-data-refresh"]', { timeout: 10000 });
+    const rpress = async (want) => {
+      await pr.click('[data-testid="m-data-refresh"]');
+      await pr.waitForFunction((w) => document.querySelector('[data-testid="m-databar"]').dataset.state === w && !document.querySelector('[data-testid="m-data-refresh"]').hasAttribute('aria-busy'), want, { timeout: 8000 });
+      return pr.$eval('[data-testid="m-data-notice"]', (n) => n.textContent);
+    };
+    const reused = { cur: await rpress('current') };
+    gen = genB;
+    reused.applied = await rpress('applied');
+    reusedMeta = false;
+    await pr.close();
     // board
     gen = genA;
     alertsBroken = false;
@@ -3852,6 +3873,7 @@ async function run(browser) {
     await ctx.close();
     assert(first.src.includes(`疾管署資料 ${shown(fetchedA)}`) && /查詢 \d\d:\d\d/.test(first.checked), `first ${JSON.stringify(first)}`);
     assert(current.note === '已是最新資料' && current.focus === 'm-data-refresh', `current ${JSON.stringify(current)}`);
+    assert(/沒有更新的資料/.test(reused.cur) && /不是最新/.test(reused.cur) && !/已是最新/.test(reused.cur) && /已載入新版/.test(reused.applied) && /不是最新/.test(reused.applied) && !/已更新至/.test(reused.applied), `reused CDC data ${JSON.stringify(reused)}`);
     assert(applied.note.includes(`已更新至 ${shown(fetchedB)}`) && /已更新至/.test(applied.toast) && /測試新疫病/.test(applied.card) && applied.keep && applied.role === 'officer' && applied.hash === '#/c/JP' && applied.focus === 'm-data-refresh', `applied ${JSON.stringify({ ...applied, card: '' })}`);
     assert(/無法檢查新資料/.test(failed.note) && failed.note.includes(shown(fetchedB)) && failed.stale && /無法檢查/.test(failed.toast), `failed ${JSON.stringify({ ...failed, card: '' })}`);
     assert(still.state === 'failed' && /無法檢查新資料/.test(still.note), `notice did not stay ${JSON.stringify({ ...still, card: '' })}`);
