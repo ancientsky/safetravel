@@ -3372,14 +3372,17 @@ async function run(browser) {
         // map → the destination's trip check (the panel's link)
         await p.goto(new URL(`?lang=${lang}#/country/JP`, BASE_URL).href, { waitUntil: 'load' });
         await p.waitForSelector('[data-testid="panel-trip-link"]', { state: 'attached', timeout: 30000 });
-        const a = await follow(p, () => p.$eval('[data-testid="panel-trip-link"]', (el) => el.click()), /trip\.html/);
+        // found and clicked in one step: the panel can be drawn again between two calls, and a link that has left the
+        // page still navigates when clicked from script, without the page ever seeing the click
+        const clickNow = (sel) => p.evaluate((s) => document.querySelector(s).click(), sel);
+        const a = await follow(p, () => clickNow('[data-testid="panel-trip-link"]'), /trip\.html/);
         await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
         const tripLang = await p.evaluate(() => document.documentElement.lang);
         // map → help (the footer link)
         await p.goto(new URL(`?lang=${lang}`, BASE_URL).href, { waitUntil: 'load' });
         const helpSel = 'a[href="help.html"]';
         await p.waitForSelector(helpSel, { state: 'attached', timeout: 15000 });
-        const b = await follow(p, () => p.$eval(helpSel, (el) => el.click()), /help\.html/);
+        const b = await follow(p, () => clickNow(helpSel), /help\.html/);
         // board row → trip card
         await p.goto(new URL(`arrivals.html?lang=${lang}`, BASE_URL).href, { waitUntil: 'load' });
         await p.waitForSelector('#arrivals .arr-hit[data-iso]', { timeout: 15000 });
