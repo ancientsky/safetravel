@@ -78,6 +78,10 @@ jobs:
         run: node tests/malaria-calc.test.mjs
       - name: Arrival-board disease chip order (level, then vector-borne / respiratory first)
         run: node tests/disease-routes.test.mjs
+      - name: Trip research CSV (fixed columns, levels per scope, reasons when data is missing)
+        run: node tests/trip-csv.test.mjs
+      - name: Polling rule (up to 20 % early, doubling backoff on failures, never two requests at once)
+        run: node tests/poll.test.mjs
       - name: Stamp the code version (open pages reload themselves when it changes)
         run: .github/scripts/stamp-version.sh
       - name: Only plain files are published (no symbolic links)

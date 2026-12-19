@@ -88,6 +88,13 @@ def today() -> date:
     return now().date()
 
 
+def record_day() -> date:
+    """The latest day a maintainer's dated record (reviewed_on, verified_on) may carry: the real Taipei calendar day,
+    or the SAFETRAVEL_NOW day when that is later. A replay of an older day (tests, re-runs) must not turn today's
+    review into "a date in the future"."""
+    return max(today(), datetime.now(TAIPEI).date())
+
+
 def window_start(d: date | None = None) -> date:
     d = d or today()
     try:

@@ -90,7 +90,7 @@ function renderStamps() {
   const cdc = cdcSourceState(app.meta);
   const cdcAt = cdc ? fmtStamp(cdc.at) : ''; // unknown stays "unknown", never alerts.json's export time
   const items = [
-    [t('stamp_mofa'), W ? fmtStamp(W.sources?.mofa?.fetched_at) || fmtStamp(W.generated_at) : ''],
+    [t('stamp_mofa'), W ? fmtStamp(W.sources?.mofa?.fetched_at) : ''], // unknown stays unknown, never the export time (#56)
     [t('stamp_cdc'), cdcAt, A && cdc?.failed ? t('stamp_cdc_failed', { time: cdcAt || t('stamp_unknown') }) : ''],
     [t('stamp_mac'), fmtDay(W?.sources?.mac?.confirmed)],
   ];
@@ -334,7 +334,10 @@ async function main() {
   if (!warnings) { console.warn('trip: warnings.json unavailable', w.reason); notice('notice_no_warnings'); }
   if (!alerts) { console.warn('trip: alerts.json unavailable', a.reason || 'malformed'); notice('notice_no_alerts'); }
   if (!warnings && !alerts) notice('notice_failed');
-  app.model = buildModel({ warnings, alerts, countries: val(c), meta: app.meta });
+  // why a file is missing, for the research CSV's reason columns (#46)
+  const why = (r, ok) => (ok ? 'ok' : r.status === 'rejected' ? 'load_failed' : 'malformed');
+  const state = { warnings: why(w, !!warnings), alerts: why(a, !!alerts) };
+  app.model = buildModel({ warnings, alerts, countries: val(c), meta: app.meta, state });
   bindLevels(warnings, alerts);
   search.setModel(app.model);
   weather.setModel(app.model);

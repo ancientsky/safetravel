@@ -32,9 +32,13 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    (JSON list, one object per input item, same order) with keys
    `hash` (copied), `headline_en`, `description_en`, `summary_zh`, `summary_en`.
    Delegate to Haiku sub-agents, at most 6 chunks per agent, following the **translation rules** below.
-2. **Overviews** — for each `/tmp/pend/overviews/in/countries_NN.json`, write the country overviews and merge them into
-   `/tmp/pend/overviews/out/all.json` as `{ISO2: {"zh": ..., "en": ...}}` following the **overview rules** below.
-   Delegate to Sonnet sub-agents, one per input file.
+   Items that carry a `"held"` list were translated before but the fact checks hold that translation back (the site
+   shows the Chinese until it is fixed or a person accepts it): translate them afresh, paying attention to the reasons
+   listed.
+2. **Overviews** — not now: they are written in step 6, from inputs made *after* this run's translations are
+   imported. An overview is written from the countries' Chinese one-line summaries, so a translation imported after
+   `pending` changes what the overview must be based on, and the importer refuses an overview whose inputs changed
+   ("changed since pending"). Ignore `/tmp/pend/overviews/in/` from the first `pending`.
 3. **Disease names** — if `/tmp/pend/diseases/in/names.json` exists (a JSON list of Chinese disease names that have no
    English name yet), write `/tmp/pend/diseases/out/names.json` as `{zh: en}` covering every name, using the standard
    WHO / US CDC English name in a short tag form (e.g. `沙門氏菌感染症` → `Salmonellosis`, `急性病毒性A型肝炎` →
@@ -52,31 +56,59 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
 5. **Validate** every output: parses as JSON, same count and hash order as the input, no empty field,
    `summary_zh` ≤ 40 chars, `summary_en` ≤ 30 words, no Kangxi-radical characters (U+2F00–U+2FD5, U+2E80–U+2EF3);
    travel-warning `en` has no Chinese characters and `zh` is byte-identical to the input (the importer re-hashes it).
-   Travel prescription text: run
-   `python pipeline/import_translations.py travelmed /tmp/pend/travelmed/out/lines.json --check` (writes nothing).
-   Every `refused` line must be fixed. Every `check:` line names a month or number of the Chinese that is missing
-   from the English: compare the two yourself and fix the English, unless the number is written as a word
-   ("第3劑" → "third dose", "過去1年" → "the past year"). Re-run until only such accepted `check:` lines remain.
-   Digests and MOFA warnings get the same number/month comparison: run
-   `python pipeline/import_translations.py translations /tmp/pend/translations/out --check` and
-   `python pipeline/import_translations.py warnings /tmp/pend/warnings/out --check` (both write nothing; exit status 1
-   while anything is listed). Each `check:` line names a month or number of CDC's Chinese (CDC forms such as 8萬4,369,
-   1.6萬, 5成, 去(2025)年 are normalised first) that is missing from `headline_en` / `description_en` / `en`: compare by
-   hand and fix the English, unless the number is written as a word or the date is only rephrased (2023-24年 → 2023–24).
-   The same files are also checked for polarity: 陰性/陽性 ↔ negative/positive, 無/未 ↔ no/not/none, 解除 ↔ lifted,
-   increase ↔ decrease (summaries for reversals only). A normal import blocks every flagged item, prints it as
-   `blocked: <key> … | reason` and imports the rest; the blocked item stays pending (or keeps its old translation).
-   Fix the English and import again, or, when a person has compared the two and the English is right, add
-   `--accept <key>` (content hash or epidemic id; for travelmed the printed `tm-…` key).
-6. **Import, export, verify**
+   Then run the fact checks (they write nothing):
    ```bash
+   python pipeline/import_translations.py translations /tmp/pend/translations/out --check
+   python pipeline/import_translations.py warnings /tmp/pend/warnings/out --check
+   [ -f /tmp/pend/travelmed/out/lines.json ] && python pipeline/import_translations.py travelmed /tmp/pend/travelmed/out/lines.json --check
+   ```
+   Each exits 1 while anything is listed. The checks compare the English with CDC's / MOFA's Chinese
+   (`pipeline/factcheck.py`; CDC forms such as 8萬4,369, 1.6萬, 5成, 去(2025)年 are normalised first):
+   - numbers and months; units (14天, 4週, 6個月, 5歲, %, 倍, 劑, 公里, 毫克 — the number must keep its unit);
+   - contact details: URLs, e-mail addresses and phone numbers, character by character / digit by digit;
+   - polarity: 陰性/陽性 ↔ negative/positive, 無/未 ↔ no/not/none, 解除 ↔ lifted, increase ↔ decrease;
+   - obligation and prohibition: 必須/應/須/務必/強制/規定 ↔ must / should / required, 禁止/不得/嚴禁/勿/不可/避免 ↔
+     prohibited / must not / avoid, and no "must" or "prohibited" in the English that the Chinese does not have;
+   - attribution: a count tied to a different place than in the Chinese;
+   - summaries (`summary_zh`, `summary_en`) only for reversals, since a summary may leave things out.
+
+   Every flagged item is printed as `blocked: <key> <id or kind> <field>: <English> | <reason>`. Compare it with the
+   Chinese yourself and fix the English, unless the number is written as a word ("第3劑" → "third dose", "過去1年" →
+   "the past year") or the date is only rephrased (2023-24年 → 2023–24). Re-run until nothing is listed, or only items
+   a person has compared and found right; those are imported with `--accept <key>` (content hash or epidemic id; for
+   travelmed the printed `tm-…` key), and `--reviewer NAME` records who checked them. For travel-prescription text,
+   every `refused (...)` line must be fixed; `note:` lines (digits the English writes as words) are information only.
+   A normal import blocks every flagged item, imports the rest, and the blocked item stays pending (or keeps its old
+   translation).
+6. **Import, then overviews, export, verify** — in this order:
+   ```bash
+   # a. this run's translations first (they change the Chinese summaries the overviews are written from)
    python pipeline/import_translations.py translations /tmp/pend/translations/out --model claude-haiku-routine
-   python pipeline/import_translations.py overviews /tmp/pend/overviews/out/all.json --model claude-sonnet-routine   # checked against /tmp/pend/overviews/hashes.json (--hashes); "changed since pending" countries are left for the next run
    [ -f /tmp/pend/diseases/out/names.json ] && python pipeline/import_translations.py diseases /tmp/pend/diseases/out/names.json --model claude-routine
    python pipeline/import_translations.py warnings /tmp/pend/warnings/out --model claude-haiku-routine
    [ -f /tmp/pend/travelmed/out/lines.json ] && python pipeline/import_translations.py travelmed /tmp/pend/travelmed/out/lines.json
+   # b. fresh overview inputs and fingerprints (replaces overviews/in/countries_*.json and overviews/hashes.json)
+   rm -f /tmp/pend/overviews/out/*.json
+   python -m pipeline pending --out /tmp/pend --only overviews
+   ```
+   c. For each new `/tmp/pend/overviews/in/countries_NN.json`, write the country overviews and merge them into
+   `/tmp/pend/overviews/out/all.json` as `{ISO2: {"zh": ..., "en": ...}}` following the **overview rules** below.
+   Delegate to Sonnet sub-agents, one per input file. Skip this if there are no input files.
+   ```bash
+   # d. import the overviews (checked against /tmp/pend/overviews/hashes.json, found next to out/; --hashes FILE to
+   #    name it). Without that file nothing is imported and the run exits 1. A country listed as
+   #    "changed since pending: ISO …" is left for the next run.
+   [ -f /tmp/pend/overviews/out/all.json ] && python pipeline/import_translations.py overviews /tmp/pend/overviews/out/all.json --model claude-sonnet-routine
+   # e. export and validate
    python -m pipeline export && python -m pipeline validate
    ```
+   Held translations: the export never publishes a stored translation that fails the fact checks and has no recorded
+   review for that exact text — the site shows CDC's / MOFA's Chinese (labelled "Translation pending · Chinese original
+   shown" in English) and the next `pending` offers the item again with its `held` reasons. To see them:
+   `python pipeline/import_translations.py review` (prints `held: <key> <kind> <id> <field>: … | <reasons>` and
+   "review: N translations held back (Chinese shown), accepted now M"). Only a person who has compared the two may run
+   `python pipeline/import_translations.py review --accept <key> --reviewer NAME` (repeat `--accept` for several); the
+   routine never accepts on its own. An accepted text that is later edited needs a new review.
 7. **Commit and push** — only `data/safetravel.db`, `web/data/` and `data/manual/travelmed_lines_en.json`, staged by
    name (never `git add -A` or `git commit -a`, which would sweep up any other modified file):
    ```bash
@@ -91,8 +123,10 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    If the check stops the run, do not "fix" it by reverting or committing the other files: report what changed and
    end the run, so a person can look.
    On a non-fast-forward rejection (`data/safetravel.db` is binary and also written by the Actions workflow, so a rebase
-   never merges it meaningfully): `git pull --rebase -X theirs origin main`, then **redo the whole import**: re-run
-   `import_translations.py` for every kind (translations, overviews, diseases, warnings, travelmed), `python -m pipeline export`,
+   never merges it meaningfully): `git pull --rebase -X theirs origin main`, then **redo the whole of step 6**: re-run
+   `import_translations.py` for translations, diseases, warnings and travelmed, then `pending --only overviews`; import
+   the overviews you wrote only for the countries whose inputs did not change (the importer skips the others),
+   `python -m pipeline export`,
    `python -m pipeline validate`, commit the result, and only then push again. Never push an export that was not
    validated after the rebase. Up to 3 attempts.
    Pushing `web/**` triggers the Pages deploy automatically; that workflow runs `python -m pipeline validate` first and
@@ -117,7 +151,8 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
 
 ## Overview rules
 
-- Input per country: `iso`, `name_zh`, `name_en`, `notice_count`, `notices[]` (date, disease, summary) for the past two years.
+- Input per country: `iso`, `name_zh`, `name_en`, `notice_count`, `notices[]` (date, disease, Chinese one-line summary)
+  — the newest 80 notices of the past two years, exactly what the overview's fingerprint covers.
 - `zh`: Traditional Chinese, 2–3 sentences, ≤ 120 characters. `en`: 2–3 sentences, ≤ 70 words.
 - Describe which diseases recurred or mattered, rough magnitude/trend when the notices say so, and the most recent
   notable event with month and year. Mention the notice count naturally ("近兩年共 23 則疫情通報" / "23 notices in the past two years").

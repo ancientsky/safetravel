@@ -192,35 +192,66 @@ MIME 類型：網站需要 `.json`（`application/json`）、`.js`（`applicatio
 | 重新取得 git 資料（例如磁碟出錯） | `sudo rm -rf /srv/safetravel/repo && sudo systemctl start safetravel-sync.service` |
 | 更新同步程式本身 | `cd /opt/safetravel-src && sudo git pull && sudo bash scripts/mirror/install.sh`（這個資料夾是用 `sudo` 複製的、擁有者為 root，所以 `git pull` 也要加 `sudo`；不加會出現 `detected dubious ownership`） |
 
-`status.json` 範例：
+`status.json` 範例（欄位格式依同步程式；數值為示意）：
 
 ```json
 {
-  "last_attempt": "2026-11-03T15:29:41+0800",
+  "last_attempt": "2026-12-19T15:29:41+0800",
   "result": "ok",
-  "message": "published 20261103T072941Z-b331180",
-  "last_success": "2026-11-03T15:29:41+0800",
+  "message": "published 20261219T072941Z-b331180",
+  "source": {"repo": "https://github.com/ancientsky/safetravel.git", "site": "https://ancientsky.github.io/safetravel"},
+  "last_success": "2026-12-19T15:29:41+0800",
   "commit": "b331180ef2d2e8dbf609b0d95acc140ef0e48612",
-  "release": "20261103T072941Z-b331180",
-  "data_generated_at": "2026-11-03T11:54:19+08:00",
-  "arrivals_generated_at": "2026-11-03T15:30:00+08:00"
+  "published_commit": "b331180ef2d2e8dbf609b0d95acc140ef0e48612",
+  "published_seen_at": "2026-12-19T15:24:40+0800",
+  "release": "20261219T072941Z-b331180",
+  "data_generated_at": "2026-12-19T11:54:19+08:00",
+  "arrivals_generated_at": "2026-12-19T15:30:00+08:00",
+  "provenance": "data/sources.json",
+  "health": {
+    "status": "OK",
+    "checked_at": "2026-12-19T15:29:42+08:00",
+    "sources": {
+      "sync":     {"status": "OK", "detail": "synced 0 min ago"},
+      "data":     {"status": "OK", "detail": "data 3 h old"},
+      "cdc":      {"status": "OK", "detail": "Taiwan CDC downloaded 12/19 11:17"},
+      "flights":  {"status": "OK", "detail": "route map flights 2026-12-19"},
+      "arrivals": {"status": "OK", "detail": "arrivals 4 min old (limit 25 min, day cadence 10 min)"},
+      "version":  {"status": "OK", "detail": "serving b331180, same as the public site"}
+    }
+  }
 }
 ```
 
+- `published_commit`／`published_seen_at`：GitHub Pages 公開站目前發布的提交，以及這台主機第一次看到它的時間（版本檢查用）。
+- `provenance`：資料來源與授權清單的位置（`/safetravel/data/sources.json`，每個來源的授權、版本、標示方式與下載時間，以及每個檔案的大小、SHA-256 與來源）。
+- `health`：與 `--check` 相同的逐項判斷（見下）。
+
 ### 監控（`--check`）
 
-輸出一行文字，結束碼 0＝OK、1＝WARNING、2＝CRITICAL（Nagios／Zabbix／NRPE 皆可直接使用）：
+第一行是總狀態與所有不是 OK 的項目（全部 OK 時列出全部），接著每個項目一行；結束碼 0＝OK、1＝WARNING、2＝CRITICAL、3＝UNKNOWN（健康檢查本身失敗），Nagios／Zabbix／NRPE 皆可直接使用：
 
 ```
-OK - SafeTravel mirror: synced 2 min ago data 3 h old release 20261103T072941Z-b331180
-WARNING - SafeTravel mirror: last successful sync 45 min ago …
-CRITICAL - SafeTravel mirror: last successful sync 180 min ago …
+WARNING - SafeTravel mirror: cdc WARNING: Taiwan CDC alerts: reusing the snapshot downloaded 12/18 21:17 (latest update failed: download_failed); release 20261219T072941Z-b331180
+  sync     OK       synced 2 min ago
+  data     OK       data 3 h old
+  cdc      WARNING  Taiwan CDC alerts: reusing the snapshot downloaded 12/18 21:17 (latest update failed: download_failed)
+  flights  OK       route map flights 2026-12-19
+  arrivals OK       arrivals 4 min old (limit 25 min, day cadence 10 min)
+  version  OK       serving b331180, same as the public site
 ```
 
-- 同步失敗超過 30 分鐘 → WARNING、超過 120 分鐘 → CRITICAL（`WARN_AFTER_MIN`／`CRIT_AFTER_MIN`）。
-- 資料（`meta.json`）超過 26 小時沒更新 → WARNING：代表上游（GitHub Actions）的每日更新停了，請通知網站維護者；署內主機本身沒有問題。
-- 入境航班（`data/arrivals.json` 的 `generated_at`）超過 `ARR_WARN_MIN` 分鐘（預設 60，設 0 關閉），或檔案缺少、無法讀取 → WARNING，並指出是入境航班看板過舊：整站同步正常不代表看板是即時的（航班下載失敗時會沿用舊檔，上游排程停止時下載到的也是舊檔），此時請改查機場官方航班資訊。檔案時間新、但內容不能用時（例如「arrivals.json has no airports」「N of M flight rows lack…」「airport flight counts … do not match」「lists 0 flights」）也是 WARNING；`ARR_MIN_FLIGHTS`（預設 1，設 0 只檢查結構）是可接受的最少班數。CRITICAL 仍優先。
+逐項規則：
+
+- `sync`：同步失敗超過 30 分鐘 → WARNING、超過 120 分鐘 → CRITICAL（`WARN_AFTER_MIN`／`CRIT_AFTER_MIN`）；從未成功同步 → CRITICAL。
+- `data`：資料（`meta.json` 的 `generated_at`）超過 26 小時沒更新（`DATA_WARN_HOURS`）→ WARNING：代表上游（GitHub Actions）的每日更新停了，請通知網站維護者；署內主機本身沒有問題。
+- `cdc`：`meta.json` 的 `sources.alerts`／`sources.epidemics` 顯示最近一次疾管署更新失敗、沿用舊資料（`ok: false` 或 `degraded: true`）→ WARNING，並寫出沿用的下載時間與錯誤代碼。
+- `flights`：航線雷達用的 TDX 航線資料更新失敗或改用備用資料 → WARNING。
+- `arrivals`：入境航班（`data/arrivals.json` 的 `tdx_updated`，沒有時用 `generated_at`）依看板自己的規則判斷：超過 `refresh_minutes` 間隔（白天 `day`、臺北時間 05:00 前 `night`）的兩倍再加 5 分鐘 → WARNING（`ARR_WARN_MIN=auto`，預設；設數字改用固定分鐘數，設 0 關閉）。注意：同步程式判斷夜間固定以 05:00 為界，不讀 `arrivals.json` 的 `refresh_minutes.night_until`。檔案缺少、無法讀取或沒有時間也是 WARNING，並指出是入境航班看板過舊：整站同步正常不代表看板是即時的（航班下載失敗時會沿用舊檔，上游排程停止時下載到的也是舊檔），此時請改查機場官方航班資訊。檔案時間新、但內容不能用時（例如「arrivals.json has no airports」「N of M flight rows lack…」「airport flight counts … do not match」「lists 0 flights」）也是 WARNING；`ARR_MIN_FLIGHTS`（預設 1，設 0 只檢查結構）是可接受的最少班數。
+- `version`：這台主機提供的版本（`version.json` 的 `commit`）與公開站發布的版本不同，且已持續 `VERSION_WARN_MIN` 分鐘（預設 30）以上 → WARNING（主機落後：執行一次同步並查看 journal）。
+- 測試時可用 `SAFETRAVEL_CHECK_NOW`（Unix 秒數）取代目前時間。CRITICAL 仍優先。
 - Zabbix 範例：`UserParameter=safetravel.mirror,/opt/safetravel/safetravel-sync.sh --check`（任何帳號都可執行，只讀取狀態檔）。
+- 容量與故障演練（多台 kiosk 同時開機、來源故障、退避與復原）見 [DRILL.md](DRILL.md)；只能對本機或維護者核准的鏡像測試主機執行（核准的主機名稱待維護者填入）。
 
 ### 失敗時會怎樣
 
@@ -251,7 +282,7 @@ CRITICAL - SafeTravel mirror: last successful sync 180 min ago …
 
 An intranet mirror that serves the whole site from a Linux host with nginx **without fetching any source twice**: GitHub Actions remains the only process that talks to Taiwan CDC, MOFA/BOCA, MAC, TDX and CWA, and the mirror copies its output.
 
-- `scripts/mirror/safetravel-sync.sh` (systemd timer, every 5 min, user `safetravel`): reads the commit the public site serves from `version.json` on GitHub Pages and makes a shallow, sparse, blob-less `git fetch` of `web/` at that commit (`FOLLOW=published`, the default — the mirror never runs ahead of the public site's deploy checks; `FOLLOW=branch` takes the tip of `main` as older versions did), plus `data/arrivals.json` from GitHub Pages (the only file not in git). Nothing new → no-op. Otherwise it builds `releases/<UTC time>-<commit>` with `rsync --link-dest` (unchanged files hard-linked), refuses symbolic links and submodules (plain files only), checks required files and that every JSON parses, then switches `www/safetravel` with an atomic rename (600/600 requests returned 200 during 600 switches). A failed check keeps the current release. Keeps 12 releases; `--rollback` serves the previous one; `--check` is a Nagios/Zabbix-style probe (sync age, upstream data age, and the age of `data/arrivals.json` `generated_at`: older than `ARR_WARN_MIN` minutes (default 60; 0 = off), missing or unreadable → WARNING naming the stale board; a fresh file that is structurally unusable — no airports, rows missing fields, counts that disagree, fewer than `ARR_MIN_FLIGHTS` flights (default 1; 0 = structure only) — is also a WARNING, and the sync keeps the previous copy instead of such a download; a release must contain `data/sources.json` and `data/static.html`, and files that differ from sources.json are warned about, not refused); `state/status.json` is also served at `/safetravel/_mirror/status.json`.
+- `scripts/mirror/safetravel-sync.sh` (systemd timer, every 5 min, user `safetravel`): reads the commit the public site serves from `version.json` on GitHub Pages and makes a shallow, sparse, blob-less `git fetch` of `web/` at that commit (`FOLLOW=published`, the default — the mirror never runs ahead of the public site's deploy checks; `FOLLOW=branch` takes the tip of `main` as older versions did), plus `data/arrivals.json` from GitHub Pages (the only file not in git). Nothing new → no-op. Otherwise it builds `releases/<UTC time>-<commit>` with `rsync --link-dest` (unchanged files hard-linked), refuses symbolic links and submodules (plain files only), checks required files and that every JSON parses, then switches `www/safetravel` with an atomic rename (600/600 requests returned 200 during 600 switches). A failed check keeps the current release. Keeps 12 releases; `--rollback` serves the previous one; `--check` is a Nagios/Zabbix-style probe with one status per source — `sync` (age of the last successful sync, `WARN_AFTER_MIN` 30 / `CRIT_AFTER_MIN` 120), `data` (`meta.json` `generated_at` older than `DATA_WARN_HOURS` 26), `cdc` (a reused Taiwan CDC snapshot: `ok:false` or `degraded:true`), `flights` (route-map TDX data failed or fallback), `arrivals` and `version` (serving another commit than the public site for `VERSION_WARN_MIN` 30 minutes or more) — printing a summary line `STATUS - SafeTravel mirror: <non-OK sources, or all>; release X` and then one line per source, exit 0/1/2 and 3 when the check itself fails; `SAFETRAVEL_CHECK_NOW` replaces the clock in tests. For `arrivals`, `data/arrivals.json` (`tdx_updated`, else `generated_at`) is late by the board's own rule, 2 × `refresh_minutes` day/night + 5 min (`ARR_WARN_MIN=auto`, the default; a number overrides, 0 = off; the night hour is fixed at before 05:00 and does not read `night_until`); missing, unreadable or without a time → WARNING naming the stale board; a fresh file that is structurally unusable — no airports, rows missing fields, counts that disagree, fewer than `ARR_MIN_FLIGHTS` flights (default 1; 0 = structure only) — is also a WARNING, and the sync keeps the previous copy instead of such a download; a release must contain `data/sources.json` and `data/static.html`, and files that differ from sources.json are warned about, not refused); `state/status.json` (with `health` — the same per-source evaluation — `published_commit`, `published_seen_at` and `provenance: "data/sources.json"`) is also served at `/safetravel/_mirror/status.json`. Capacity and failure drill: [DRILL.md](DRILL.md) (local server or the maintainer-approved test host only; the host name is to be filled in by the maintainer).
 - `scripts/mirror/nginx-safetravel.conf`: HTTPS (80 → 443), `/safetravel/` sub-path like GitHub Pages, `Cache-Control: no-cache` for text (cheap 304s, as file names are not fingerprinted) and 1 h for images, gzip, basic security headers, a CSP header for pages with `frame-ancestors 'self'` and a few fixed directives only, no `script-src`/`default-src` (the pages carry their own CSP meta with a script hash), `server_tokens off` in both server blocks (no nginx version or "(Ubuntu)" in the port-80 redirect either), TLS 1.2 limited to ECDHE with AES-GCM/ChaCha20-Poly1305, a strict CSP header (`default-src 'none'`) on everything that is not a page and on the redirects (which also get `no-store`), hidden files answered 404 like missing ones (a 403 there made a scanner report Apache's CVE-2024-38474), no `open_file_cache`.
 - `scripts/mirror/install.sh`: user, directories, units, SELinux labels, nginx template (not enabled automatically; written with `http2 on;` when nginx is 1.25.1 or newer), first sync. `safetravel-sync.sh --selftest` checks a host in a temporary directory (tools, atomic switch, hard links, symlink refusal, pruning, status file, reachability of GitHub); the switch and the date arithmetic run in python3, so GNU coreutils and the Rust coreutils of Ubuntu 26.04 both work. `safetravel-cert.sh <dir>` installs or replaces the TLS certificate from `fullchain.pem` + `privkey.pem`: it checks chain order, that the key is unencrypted and belongs to the certificate, the host name and the expiry, installs the pair in `/etc/nginx/tls`, runs `nginx -t` (putting the previous pair back if that fails), reloads nginx and confirms the new certificate is the one served; `--check` reports on the installed one. Step-by-step for Ubuntu 26.04, including TLS, unattended upgrades and the firewall request: `MIRROR_UBUNTU2604.md`.
 - Sizing for 30–50 kiosks: steady state ≈ 80 requests/min and well under 1 Mbps; the twice-daily data reload peaks at a few hundred MB over 1–3 minutes in the worst case. 1 vCPU / 1 GB / 10 GB is enough; 2 vCPU / 2–4 GB / 40 GB recommended; for high availability run two VMs behind a load balancer or keepalived VIP, each syncing on its own. Outbound HTTPS to `github.com` and `ancientsky.github.io` only; set `HTTPS_PROXY` in `/etc/safetravel/mirror.env` if needed. Serve kiosks over HTTPS (Screen Wake Lock needs a secure context) and keep kiosk clocks on NTP. The sync also writes `version.json` (hash of the site's code files, identical to the GitHub deploys' `.github/scripts/stamp-version.sh`); the map, trip and poster pages poll it and reload themselves at a quiet moment, so kiosks never need a manual refresh.

@@ -2,7 +2,7 @@
 <html lang="zh-Hant" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <title>瘧疾預防用藥試算（試行版）· SafeTravel TW</title>
@@ -16,6 +16,7 @@
   <script src="js/boot-guard.js"></script>
   <link rel="stylesheet" href="trip.css">
   <link rel="stylesheet" href="malaria.css">
+  <noscript><link rel="stylesheet" href="noscript.css"></noscript>
   <script src="vendor/d3.min.js" defer></script>
   <script src="vendor/topojson-client.min.js" defer></script>
   <script type="module" src="js/malaria.js"></script>
@@ -141,6 +142,8 @@
       <p><a href="trip.html" data-back data-i18n="back">出國前旅遊安全查詢</a> · <a href="trip.html#clinics" data-i18n="foot_clinics">旅遊醫學門診</a></p>
     </div>
   </footer>
-  <noscript><p class="noscript">本頁需要啟用 JavaScript。This page needs JavaScript.</p></noscript>
+  <noscript><div class="noscript" data-testid="noscript"><p>本頁需要啟用 JavaScript。This page needs JavaScript.</p>
+    <iframe class="noscript-brief" src="data/static-brief.html" title="旅遊疫情基本警示與資料日期（不需 JavaScript） Basic travel health warnings and data date, no JavaScript needed" width="100%" height="380"></iframe>
+    <p><a href="data/static.html">精簡版：等級與警示清單（不需 JavaScript）Basic page: levels and warnings, no JavaScript needed</a><br><a href="https://www.cdc.gov.tw/">疾管署網站 Taiwan CDC: www.cdc.gov.tw</a></p></div></noscript>
 </body>
 </html>

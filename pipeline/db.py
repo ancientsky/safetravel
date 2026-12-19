@@ -86,12 +86,22 @@ CREATE TABLE IF NOT EXISTS mofa_changes (
 
 CREATE TABLE IF NOT EXISTS source_state (
   name TEXT PRIMARY KEY,                -- alerts | epidemics | flights
-  url TEXT, fetched_at TEXT, rows INTEGER, date TEXT, ok INTEGER, reason TEXT
+  url TEXT, fetched_at TEXT, rows INTEGER, date TEXT, ok INTEGER, reason TEXT,
+  attempted_at TEXT,                    -- last attempt, successful or not (#56)
+  changed_at TEXT                       -- last successful download whose content differed from the previous one
 );
 
 CREATE TABLE IF NOT EXISTS ai_failures (
   kind TEXT NOT NULL, key TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, last_error TEXT, updated TEXT,
   PRIMARY KEY (kind, key)
+);
+
+CREATE TABLE IF NOT EXISTS translation_reviews (  -- a person compared a flagged translation with the Chinese (#53)
+  kind TEXT NOT NULL,                   -- digest | warning
+  key TEXT NOT NULL,                    -- epidemics.content_hash | mofa text hash
+  text_hash TEXT NOT NULL,              -- hash of the exact translation accepted; a changed text needs a new review
+  reviewed_by TEXT, reviewed_at TEXT, notes TEXT,
+  PRIMARY KEY (kind, key, text_hash)
 );
 
 CREATE TABLE IF NOT EXISTS run_log (
@@ -112,18 +122,26 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
     if "url" not in {r["name"] for r in conn.execute("PRAGMA table_info(mofa_levels)")}:
         conn.execute("ALTER TABLE mofa_levels ADD COLUMN url TEXT")
         conn.commit()
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(source_state)")}
+    for col in ("attempted_at", "changed_at"):  # #56
+        if col not in have:
+            conn.execute(f"ALTER TABLE source_state ADD COLUMN {col} TEXT")
+            conn.commit()
     return conn
 
 
 # ---------------------------------------------------------------- source state
 def set_source_state(conn, name: str, **fields) -> None:
     cur = conn.execute("SELECT * FROM source_state WHERE name=?", (name,)).fetchone()
-    row = dict(cur) if cur else {"name": name, "url": None, "fetched_at": None, "rows": None, "date": None, "ok": 1, "reason": None}
+    row = dict(cur) if cur else {"name": name, "url": None, "fetched_at": None, "rows": None, "date": None, "ok": 1, "reason": None,
+                                 "attempted_at": None, "changed_at": None}
     row.update({k: v for k, v in fields.items() if k in row})
     conn.execute(
-        "INSERT INTO source_state(name,url,fetched_at,rows,date,ok,reason) VALUES(:name,:url,:fetched_at,:rows,:date,:ok,:reason)"
+        "INSERT INTO source_state(name,url,fetched_at,rows,date,ok,reason,attempted_at,changed_at)"
+        " VALUES(:name,:url,:fetched_at,:rows,:date,:ok,:reason,:attempted_at,:changed_at)"
         " ON CONFLICT(name) DO UPDATE SET url=excluded.url, fetched_at=excluded.fetched_at, rows=excluded.rows,"
-        " date=excluded.date, ok=excluded.ok, reason=excluded.reason", row)
+        " date=excluded.date, ok=excluded.ok, reason=excluded.reason, attempted_at=excluded.attempted_at,"
+        " changed_at=excluded.changed_at", row)
     conn.commit()
 
 
@@ -159,6 +177,17 @@ def put_translation(conn, content_hash: str, *, headline_en, summary_zh, summary
         " model=excluded.model, created_at=excluded.created_at",
         (content_hash, headline_en, summary_zh, summary_en, description_en, model, C.iso_ts()))
     conn.commit()
+
+
+def put_review(conn, kind: str, key: str, text_hash: str, reviewed_by: str, notes: str = "") -> None:
+    conn.execute("INSERT OR REPLACE INTO translation_reviews(kind,key,text_hash,reviewed_by,reviewed_at,notes)"
+                 " VALUES(?,?,?,?,?,?)", (kind, key, text_hash, reviewed_by, C.iso_ts(), notes))
+    conn.commit()
+
+
+def reviewed(conn, kind: str) -> set[tuple[str, str]]:
+    """{(key, text_hash)} of translations of this kind a person accepted."""
+    return {(r[0], r[1]) for r in conn.execute("SELECT key, text_hash FROM translation_reviews WHERE kind=?", (kind,))}
 
 
 def put_overview(conn, iso: str, items_hash: str, zh: str, en: str, n_items: int, model: str) -> None:

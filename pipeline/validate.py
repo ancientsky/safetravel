@@ -53,33 +53,74 @@ class V:
             self.err(where, f"{label} {str(v)[:40]!r} has the wrong format")
 
 
+CLOCK_KEYS = ["ok", "reason", "attempted_at", "changed_at", "period", "error", "degraded"]
+
+
+def _check_clock(v: V, w: str, k: str, s: dict, gen) -> None:
+    """One meta.json sources.<id> clock set (#56): attempted_at / fetched_at / changed_at kept apart, never later than
+    the publish time, degraded exactly when the latest attempt failed or there never was a successful download."""
+    from datetime import datetime
+    for f in ("fetched_at", "attempted_at", "changed_at"):
+        if s.get(f) is not None:
+            v.pat(w, s[f], TS, f"{k}.{f}")
+    if "ok" in s:
+        v.typ(w, s["ok"], bool, f"{k}.ok")
+        if s["ok"] is False and not s.get("reason"):
+            v.err(w, f"{k}.ok=false requires a reason")
+    if "degraded" in s:  # the #56 format: every field checked
+        v.typ(w, s["degraded"], bool, f"{k}.degraded")
+        if s["degraded"] != (s.get("ok") is False or not s.get("fetched_at")):
+            v.err(w, f"{k}.degraded must be true exactly when ok is false or fetched_at is unknown")
+        if s.get("ok") is False and not s.get("error"):
+            v.err(w, f"{k}.ok=false requires an error code")
+        if s.get("ok") is True and "error" in s:
+            v.err(w, f"{k}.error only when ok is false")
+    p = s.get("period")
+    if p is not None and not (isinstance(p, dict) and DATE.match(str(p.get("from", ""))) and DATE.match(str(p.get("to", "")))
+                              and p["from"] <= p["to"]):
+        v.err(w, f"{k}.period must be {{from, to}} dates, from <= to")
+
+    def t(x):
+        try:
+            return datetime.fromisoformat(str(x))
+        except ValueError:
+            return None
+    g = t(gen)
+    for f in ("fetched_at", "attempted_at", "changed_at"):
+        x = t(s.get(f)) if s.get(f) else None
+        if x and g and x > g:
+            v.err(w, f"{k}.{f} {s[f]} is later than generated_at {gen}: a source time cannot come after the publish time")
+    fa, ca = t(s.get("fetched_at")) if s.get("fetched_at") else None, t(s.get("changed_at")) if s.get("changed_at") else None
+    if ca and fa and ca > fa:
+        v.err(w, f"{k}.changed_at is later than its fetched_at (content can only change with a successful download)")
+
+
 def check_meta(v: V, m):
     w = "meta.json"
-    if not v.keys(w, m, ["generated_at", "model", "sources", "counts"]):
+    if not v.keys(w, m, ["generated_at", "model", "sources", "counts"], ["degraded"]):
         return
     v.pat(w, m["generated_at"], TS, "generated_at")
     v.typ(w, m["model"], str, "model")
     s = m["sources"]
     if v.keys(w + ".sources", s, ["alerts", "epidemics", "flights"]):
         for k in ("alerts", "epidemics"):
-            # ok / reason: optional so a meta.json exported before they existed still validates (deploys of code only)
-            if v.keys(f"{w}.sources.{k}", s[k], ["url", "fetched_at", "rows"], ["ok", "reason"]):
+            # ok / reason / clocks: optional so a meta.json exported before they existed still validates (code deploys)
+            if v.keys(f"{w}.sources.{k}", s[k], ["url", "fetched_at", "rows"], CLOCK_KEYS):
                 v.typ(w, s[k].get("url"), str, f"{k}.url")
-                if s[k].get("fetched_at") is not None:  # null: never fetched successfully
-                    v.pat(w, s[k]["fetched_at"], TS, f"{k}.fetched_at")
                 v.typ(w, s[k].get("rows"), int, f"{k}.rows")
-                if "ok" in s[k]:
-                    v.typ(w, s[k]["ok"], bool, f"{k}.ok")
-                    if s[k]["ok"] is False and not s[k].get("reason"):
-                        v.err(w, f"{k}.ok=false requires a reason")
+                _check_clock(v, w, k, s[k], m.get("generated_at"))
         f = s["flights"]
-        if v.keys(w + ".sources.flights", f, ["url", "fetched_at", "date", "ok"], ["reason"]):
+        if v.keys(w + ".sources.flights", f, ["url", "fetched_at", "date", "ok"], CLOCK_KEYS):
             v.typ(w, f["url"], str, "flights.url")
-            v.pat(w, f["fetched_at"], TS, "flights.fetched_at")
-            v.pat(w, f["date"], DATE, "flights.date")
-            v.typ(w, f["ok"], bool, "flights.ok")
-            if f["ok"] is False and not f.get("reason"):
-                v.err(w, "flights.ok=false requires a reason")
+            if f["fetched_at"] is not None or "degraded" not in f:  # null only in the #56 format (never fetched)
+                v.pat(w, f["fetched_at"], TS, "flights.fetched_at")
+            if f["date"] is not None or "degraded" not in f:
+                v.pat(w, f["date"], DATE, "flights.date")
+            _check_clock(v, w, "flights", f, m.get("generated_at"))
+    if "degraded" in m:
+        want = sorted(k for k, x in (s or {}).items() if isinstance(x, dict) and x.get("degraded"))
+        if not isinstance(m["degraded"], list) or sorted(m["degraded"]) != want:
+            v.err(w, f"degraded {m['degraded']!r} must list exactly the sources marked degraded {want!r}")
     c = m["counts"]
     keys = ["countries_with_alerts", "level3", "level2", "level1", "epidemic_items", "ai_translated"]
     if v.keys(w + ".counts", c, keys):
@@ -111,7 +152,7 @@ def _alert_items(v, where, alerts, diseases):
 
 def check_alerts(v: V, a):
     w = "alerts.json"
-    if not v.keys(w, a, ["generated_at", "levels", "diseases", "global", "countries", "unmapped"]):
+    if not v.keys(w, a, ["generated_at", "levels", "diseases", "global", "country_count", "countries", "unmapped"]):
         return
     v.pat(w, a["generated_at"], TS, "generated_at")
     if v.keys(w + ".levels", a["levels"], ["1", "2", "3"]):
@@ -131,22 +172,45 @@ def check_alerts(v: V, a):
         v.err(w, "diseases must be an object")
         dis = {}
     gl = a["global"]
-    gkeys = set()
+    gkeys, gexcl, gall = set(), {}, set()
     if isinstance(gl, list):
         for i, g in enumerate(gl):
-            if v.keys(f"{w}.global[{i}]", g, ["disease", "level", "effective", "countries"], ["applied_to_all"]):
+            gw = f"{w}.global[{i}]"
+            if v.keys(gw, g, ["disease", "level", "effective", "countries", "status"],
+                      ["applied_to_all", "basis", "source_url", "source_text", "verified_by", "verified_at", "excluded"]):
                 v.typ(w, g["level"], int, "global.level")
                 v.pat(w, g["effective"], DATE, "global.effective")
                 v.typ(w, g["countries"], int, "global.countries")
                 if g["disease"] not in dis:
                     v.err(w, f"global disease {g['disease']!r} missing from diseases")
-                gkeys.add((g["disease"], g["level"]))
+                gall.add((g["disease"], g["level"]))
+                # #62: worldwide scope is declared by CDC and verified by a person, never inferred from a count
+                if g.get("status") == "confirmed":
+                    for f in ("source_url", "source_text", "verified_by", "verified_at"):
+                        if not isinstance(g.get(f), str) or not g.get(f):
+                            v.err(gw, f"confirmed global advisory needs {f}")
+                    if isinstance(g.get("source_url"), str) and not CDC_URL.match(g["source_url"]):
+                        v.err(gw, "source_url must be https on cdc.gov.tw")
+                    v.pat(gw, g.get("verified_at", ""), DATE, "verified_at")
+                    ex = g.get("excluded", [])
+                    if not isinstance(ex, list) or not all(isinstance(c, str) and ISO2.match(c) for c in ex):
+                        v.err(gw, "excluded must be a list of ISO alpha-2")
+                        ex = []
+                    gkeys.add((g["disease"], g["level"]))
+                    gexcl[(g["disease"], g["level"])] = set(ex)
+                elif g.get("status") == "unconfirmed":
+                    if not isinstance(g.get("basis"), str) or not g.get("basis"):
+                        v.err(gw, "unconfirmed global candidate needs a basis (the evidence it was listed on)")
+                else:
+                    v.err(gw, f"status must be 'confirmed' or 'unconfirmed', got {g.get('status')!r}")
     else:
         v.err(w, "global must be a list")
     cs = a["countries"]
     if not isinstance(cs, dict):
         v.err(w, "countries must be an object")
         cs = {}
+    if "country_count" in a and (not isinstance(a["country_count"], int) or isinstance(a["country_count"], bool) or a["country_count"] != len(cs)):
+        v.err(w, f"country_count {a['country_count']!r} != number of countries {len(cs)}")
     for iso, c in cs.items():
         cw = f"{w}.countries.{iso}"
         if not ISO2.match(iso):
@@ -165,8 +229,14 @@ def check_alerts(v: V, a):
         if lv and c["max_level"] != max(lv):
             v.err(cw, f"max_level {c['max_level']} != max of alerts {max(lv)}")
         for x in c["alerts"]:
-            if isinstance(x, dict) and (x.get("disease"), x.get("level")) in gkeys and not x.get("global"):
+            if not isinstance(x, dict):
+                continue
+            k = (x.get("disease"), x.get("level"))
+            if k in gkeys and iso not in gexcl.get(k, ()) and not x.get("global"):
                 v.err(cw, f"global advisory {x.get('disease')!r} must carry global: true")
+            if x.get("global") and (k not in gkeys or iso in gexcl.get(k, ())):
+                v.err(cw, f"{x.get('disease')!r} level {x.get('level')} carries global: true without a confirmed "
+                          "declaration in alerts.json global (#62)")
     um = a["unmapped"]
     if isinstance(um, list):
         for i, c in enumerate(um):
@@ -259,6 +329,25 @@ def check_epidemics(v: V, e, alerts):
             v.err(w, f"country {iso} has items but no overview")
 
 
+def check_excerpt(v: V, where: str, val: dict) -> None:
+    """A country excerpt of a multi-country notice (#58): {"zh": [segments], "en": [segments]}, every segment a verbatim,
+    non-empty slice of the entry's own official Chinese text / stored translation (never rewritten), zh not empty."""
+    ex = val.get("excerpt")
+    if not v.keys(where + ".excerpt", ex, ["zh", "en"]) or any(k not in ex for k in ("zh", "en")):
+        return
+    for lang in ("zh", "en"):
+        segs = ex[lang]
+        src = val.get(lang) if isinstance(val.get(lang), str) else ""
+        if not isinstance(segs, list) or not all(isinstance(x, str) and x.strip() for x in segs):
+            v.err(where, f"excerpt.{lang} must be a list of non-empty strings")
+            continue
+        for x in segs:
+            if x not in src:
+                v.err(where, f"excerpt.{lang} segment is not in the {lang} text: {x[:24]!r}")
+    if isinstance(ex["zh"], list) and not ex["zh"]:
+        v.err(where, "excerpt.zh is empty")
+
+
 def check_epidemic_details(v: V, d: Path, e):
     """epidemics/<KEY>.json files must agree with epidemics.json (ids, has_full, per-country placement)."""
     w = "epidemics/"
@@ -284,9 +373,11 @@ def check_epidemic_details(v: V, d: Path, e):
             continue
         files[p.stem] = body
         for iid, val in body.items():
-            if v.keys(f"{w}{p.name}.{iid}", val, ["zh", "en"]):
-                v.typ(f"{w}{p.name}", val["zh"], str, f"{iid}.zh")
-                v.typ(f"{w}{p.name}", val["en"], str, f"{iid}.en")
+            if v.keys(f"{w}{p.name}.{iid}", val, ["zh", "en"], ["excerpt"]):
+                v.typ(f"{w}{p.name}", val.get("zh"), str, f"{iid}.zh")
+                v.typ(f"{w}{p.name}", val.get("en"), str, f"{iid}.en")
+                if "excerpt" in val:
+                    check_excerpt(v, f"{w}{p.name}.{iid}", val)
     ids = {it.get("id") for it in items if isinstance(it, dict)}
     for key, body in files.items():
         for iid in body:
@@ -401,10 +492,13 @@ def check_arrivals(v: V, a):
         v.pat(w, win["to"], TS_ARR, "window.to")
         if _ts(win["from"]) and _ts(win["to"]) and _ts(win["from"]) >= _ts(win["to"]):
             v.err(w, "window.from must be before window.to")
-    if v.keys(w + ".refresh_minutes", a["refresh_minutes"], ["day", "night"]):
+    if v.keys(w + ".refresh_minutes", a["refresh_minutes"], ["day", "night"], ["night_until"]):
         for k in ("day", "night"):
-            if v.typ(w, a["refresh_minutes"][k], int, f"refresh_minutes.{k}") and a["refresh_minutes"][k] <= 0:
+            if k in a["refresh_minutes"] and v.typ(w, a["refresh_minutes"][k], int, f"refresh_minutes.{k}") and a["refresh_minutes"][k] <= 0:
                 v.err(w, f"refresh_minutes.{k} must be positive")
+        nu = a["refresh_minutes"].get("night_until", 5)  # Taipei hour the night cadence ends (#42)
+        if v.typ(w, nu, int, "refresh_minutes.night_until") and not 0 <= nu <= 23:
+            v.err(w, "refresh_minutes.night_until must be an hour 0-23")
     q = a["quota"]
     if v.keys(w + ".quota", q, ["month", "calls_month", "cap_month", "day", "calls_day"]):
         v.pat(w, q["month"], re.compile(r"^\d{4}-\d{2}$"), "quota.month")
@@ -507,9 +601,10 @@ def check_arrivals(v: V, a):
 
 def check_watch(v: V, w, today: str | None = None):
     """web/data/watch.json (outbreak route watch), optional. today: YYYY-MM-DD (Asia/Taipei), default common.today()."""
+    latest = today  # the latest day reviewed_on may carry
     if today is None:
-        from .common import today as _today
-        today = _today().isoformat()
+        from .common import record_day, today as _today
+        today, latest = _today().isoformat(), record_day().isoformat()
     if not v.keys("watch.json", w, ["sets"]):
         return
     if not isinstance(w["sets"], list):
@@ -519,14 +614,41 @@ def check_watch(v: V, w, today: str | None = None):
         where = f"watch.json.sets[{i}]"
         if not v.keys(where, s, ["id", "hub", "routes", "totals", "as_of", "title_zh", "title_en", "reason_zh", "reason_en",
                                   "source_zh", "source_en", "hub_zh", "hub_en"],
-                      ["source_url", "outbreak_source_zh", "outbreak_source_en", "outbreak_url", "outbreak_as_of", "review_by"]):
+                      ["source_url", "outbreak_source_zh", "outbreak_source_en", "outbreak_url", "outbreak_as_of", "review_by",
+                       "status", "owner_zh", "owner_en", "reviewed_by", "reviewed_on"]):
             continue
         for k in ("source_url", "outbreak_url"):
             if k in s and not str(s[k]).startswith("https://"):
                 v.err(where, f"{k} must be an https:// URL")
-        for k in ("outbreak_as_of", "review_by"):  # YYYY-MM-DD or "" (not given)
+        for k in ("outbreak_as_of", "review_by", "reviewed_on"):  # YYYY-MM-DD or "" (not given)
             if s.get(k):
                 v.pat(where, s[k], DATE, k)
+        # #51: confirmation level + review. Only "confirmed" AND reviewed (named reviewer + review day, not in the future,
+        # not after review_by) is drawn as current; anything else is listed but never drawn (the page decides by date).
+        sid = s.get("id")
+        st = s.get("status")
+        if st is None:
+            v.warn(where, f"watch {sid!r} has no status: the map treats it as unconfirmed and does not draw it")
+        elif st not in ("confirmed", "unconfirmed", "historical"):
+            v.err(where, f"status {st!r} must be confirmed, unconfirmed or historical")
+        ro = str(s.get("reviewed_on") or "")
+        rby = str(s.get("reviewed_by") or "").strip()
+        if DATE.fullmatch(ro):
+            if ro > latest:
+                v.err(where, f"reviewed_on {ro} is in the future")
+            if DATE.fullmatch(str(s.get("review_by") or "")) and ro > s["review_by"]:
+                v.err(where, f"reviewed_on {ro} is after review_by {s['review_by']}")
+            if not rby:
+                v.err(where, "reviewed_on is set but reviewed_by (who reviewed it) is empty")
+        elif rby:
+            v.err(where, "reviewed_by is set but reviewed_on (when) is missing")
+        if st == "confirmed" and not (rby and ro):
+            v.warn(where, f"watch {sid!r} is confirmed but not reviewed (reviewed_by + reviewed_on in data/manual/watch/): "
+                          "the map does not draw it until someone reviews it")
+        if st == "confirmed" and not s.get("outbreak_url"):
+            v.err(where, "a confirmed outbreak needs outbreak_url (the public-health source that confirms it)")
+        if not str(s.get("owner_zh") or "").strip():
+            v.warn(where, f"watch {sid!r} has no owner (owner_zh / owner_en): name who keeps it up to date")
         # past review_by (or none): the page stops drawing the network and shows "needs review" (#51)
         rb = str(s.get("review_by") or "")
         if not rb:
@@ -906,19 +1028,23 @@ def check_published(v: V, d: Path, meta: dict) -> None:
     import hashlib
     from . import published as P
     gen = meta.get("generated_at")
-    sp = d / P.STATIC_FILE
-    if not sp.is_file():
-        v.err(P.STATIC_FILE, "missing (python -m pipeline static)")
-    else:
+    bad = sorted(k for k, x in (meta.get("sources") or {}).items() if isinstance(x, dict) and x.get("degraded") and k in ("alerts", "epidemics"))
+    for name in (P.STATIC_FILE, P.BRIEF_FILE):
+        sp = d / name
+        if not sp.is_file():
+            v.err(name, "missing (python -m pipeline static)")
+            continue
         html = sp.read_text(encoding="utf-8")
         m = STATIC_TIME.search(html)
         if not m or m.group(1) != gen:
-            v.err(P.STATIC_FILE, f"data time {m.group(1) if m else None!r} is not meta.json generated_at {gen!r} "
-                                 "(rebuild: python -m pipeline static)")
+            v.err(name, f"data time {m.group(1) if m else None!r} is not meta.json generated_at {gen!r} "
+                        "(rebuild: python -m pipeline static)")
         if re.search(r"<script\b|\sstyle\s*=|\son[a-z]+\s*=", html, re.I):
-            v.err(P.STATIC_FILE, "must work without JavaScript: no script, inline style or event handler")
+            v.err(name, "must work without JavaScript: no script, inline style or event handler")
         if "Content-Security-Policy" not in html:
-            v.err(P.STATIC_FILE, "no Content-Security-Policy meta")
+            v.err(name, "no Content-Security-Policy meta")
+        if bad and 'role="status"' not in html:  # #56: a reused CDC snapshot is marked on the page without JavaScript too
+            v.err(name, f"meta.json marks {bad} degraded but the page does not say the data is reused (rebuild: python -m pipeline static)")
     w = P.SOURCES_FILE
     try:
         src = json.loads((d / w).read_text(encoding="utf-8"))
@@ -928,7 +1054,7 @@ def check_published(v: V, d: Path, meta: dict) -> None:
     except ValueError as e:
         v.err(w, f"cannot parse: {e}")
         return
-    if not v.keys(w, src, ["generated_at", "about_zh", "about_en", "licences", "sources", "files"]):
+    if not v.keys(w, src, ["generated_at", "about_zh", "about_en", "licences", "sources", "files"], ["degraded"]):
         return
     if src["generated_at"] != gen:
         v.err(w, f"generated_at {src['generated_at']!r} is not meta.json's {gen!r} (rebuild: python -m pipeline static)")
@@ -941,20 +1067,36 @@ def check_published(v: V, d: Path, meta: dict) -> None:
             v.err(f"{w}.licences.{k}", "empty name")
     for k, s in srcs.items():
         sw = f"{w}.sources.{k}"
-        if not v.keys(sw, s, ["name_zh", "name_en", "url", "licence", "redistribution", "fetched_at"]):
+        if not v.keys(sw, s, ["name_zh", "name_en", "url", "licence", "redistribution", "fetched_at", "version", "attribution"],
+                      ["attempted_at", "ok", "degraded"]):
             continue
         if s["licence"] not in lic:
             v.err(sw, f"licence {s['licence']!r} not in licences")
-        r = s["redistribution"]
-        if not (isinstance(r, dict) and r.get("zh") and r.get("en")):
-            v.err(sw, "redistribution needs zh and en")
+        for fld in ("redistribution", "version", "attribution"):  # #57: reuse scope, upstream version, required credit
+            r = s[fld]
+            if not (isinstance(r, dict) and r.get("zh") and r.get("en")):
+                v.err(sw, f"{fld} needs zh and en")
+        if k != "safetravel" and s["licence"] == "apache-2.0":
+            v.err(sw, "the site's Apache licence must not be put on third-party data")
+    want_bad = sorted(k for k, s in srcs.items() if isinstance(s, dict) and s.get("degraded"))
+    if "degraded" in src and src["degraded"] != want_bad:
+        v.err(w, f"degraded {src['degraded']!r} must list exactly the sources marked degraded {want_bad!r}")
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     listed = set()
     for i, f in enumerate(src["files"]):
         fw = f"{w}.files[{i}]"
-        if not v.keys(fw, f, ["path", "sources", "licences"], ["bytes", "sha256", "data_time", "files", "note_zh", "note_en"]):
+        if not v.keys(fw, f, ["path", "sources", "licences"],
+                      ["bytes", "sha256", "data_time", "files", "note_zh", "note_en", "entries", "degraded"]):
             continue
         path = str(f["path"])
+        if "apache-2.0" in (f.get("licences") or []):
+            v.err(fw, f"{path}: the site's Apache licence must not be listed as a data licence")
+        if "degraded" in src and isinstance(f.get("sources"), list) and len(f["sources"]) > 1:  # the #57 format
+            e = f.get("entries")
+            if not (isinstance(e, dict) and e.get("rule_zh") and e.get("rule_en")):
+                v.err(fw, f"{path}: mixes sources {f['sources']!r}, so it needs entries{{rule_zh, rule_en}} telling each entry's origin")
+        if f.get("degraded") is not None and (not isinstance(f["degraded"], list) or any(x not in want_bad for x in f["degraded"])):
+            v.err(fw, f"{path}: degraded must list sources marked degraded")
         if not path.startswith("data/") or ".." in path:
             v.err(fw, f"path {path!r} must be under data/")
             continue
@@ -1080,7 +1222,10 @@ def validate_dir(d: Path) -> list[str]:
 SLIDE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$", re.I)
 SLIDE_ASSET = re.compile(r"^slides/assets/[A-Za-z0-9._-]+\.(png|webp|jpe?g|svg|gif|avif)$")
 SLIDE_HTML = re.compile(r"<\s*/?\s*[a-zA-Z]")
-SLIDE_BASE = {"id", "template", "active", "lang", "from", "until", "duration", "alt"}
+SLIDE_BASE = {"id", "template", "active", "lang", "from", "until", "duration", "alt", "measure"}
+# temporary border measure on a poster (#63): the official bulletin (link + date), who checked it and when; the
+# Taiwan-time end date is the slide's own `until`. Every active alert poster is a temporary measure.
+MEASURE_KEYS = ("bulletin_url", "bulletin_date", "verified_by", "verified_on")
 # template -> (required fields, optional fields)
 SLIDE_FIELDS = {
     "alert": ({"kicker", "disease", "country", "rule"},
@@ -1164,6 +1309,57 @@ def _slide_date(v: V, where: str, s) -> str | None:
     return s
 
 
+def _slide_measure(v: V, where: str, ms, s: dict, until: str | None, today: str | None = None) -> None:
+    """#63: a temporary-measure poster names its official bulletin (Taiwan CDC https link + bulletin date), who checked
+    it and when, and ends on the slide's `until` (Asia/Taipei). Missing link / until / keys, bad or impossible dates
+    are violations; a field left empty for the maintainer (bulletin date, checker name, check date) is a warning."""
+    latest = today  # the latest day verified_on may carry
+    if today is None:
+        from .common import record_day, today as _today
+        today, latest = _today().isoformat(), record_day().isoformat()
+    if not isinstance(ms, dict):
+        v.err(where, "must be an object {bulletin_url, bulletin_date, verified_by, verified_on}")
+        return
+    for k in MEASURE_KEYS:
+        if k not in ms:
+            v.err(where, f"missing key {k!r}")
+    for k in ms:
+        if k not in MEASURE_KEYS and not str(k).startswith("_"):
+            v.err(where, f"unexpected key {k!r}")
+    if not until:
+        v.err(where, "a temporary measure needs the slide's 'until' date (end of the measure, Asia/Taipei)")
+    url = ms.get("bulletin_url")
+    if not (isinstance(url, str) and CDC_URL.match(url)):
+        v.err(f"{where}.bulletin_url", "the official bulletin: an https link on cdc.gov.tw")
+    days = {}
+    for k in ("bulletin_date", "verified_on"):
+        x = ms.get(k, "")
+        if x in ("", None):
+            days[k] = None
+            continue
+        days[k] = _slide_date(v, f"{where}.{k}", x)
+    who = ms.get("verified_by", "")
+    if not isinstance(who, str):
+        v.err(f"{where}.verified_by", "must be a string (the name of who checked the bulletin)")
+        who = ""
+    if s.get("active") is not False:
+        if days.get("bulletin_date") is None and "bulletin_date" in ms:
+            v.warn(where, f"{s.get('id')}: bulletin_date is empty: enter the date of the bulletin that sets {until}")
+        if not who.strip() and "verified_by" in ms:
+            v.warn(where, f"{s.get('id')}: verified_by is empty: name who checked the bulletin")
+        if days.get("verified_on") is None and "verified_on" in ms:
+            v.warn(where, f"{s.get('id')}: verified_on is empty: enter the day the bulletin was checked")
+    vo, bd = days.get("verified_on"), days.get("bulletin_date")
+    if vo and vo > latest:
+        v.err(f"{where}.verified_on", f"{vo} is in the future")
+    if vo and bd and vo < bd:
+        v.err(f"{where}.verified_on", f"{vo} is before the bulletin date {bd}")
+    if vo and not who.strip():
+        v.err(f"{where}.verified_by", "verified_on is set but nobody is named")
+    if bd and until and bd > until:
+        v.err(f"{where}.bulletin_date", f"{bd} is after the end date {until}")
+
+
 def check_slides(v: V, m, web: Path) -> None:
     w = "slides.json"
     if not v.keys(w, m, ["version", "slides"], ["interval", "brand"]):
@@ -1216,9 +1412,12 @@ def check_slides(v: V, m, web: Path) -> None:
             v.err(where, "lang must be 'zh', 'en' or 'bi'")
         d1 = _slide_date(v, f"{where}.from", s["from"]) if "from" in s else None
         d2 = _slide_date(v, f"{where}.until", s["until"]) if "until" in s else None
-        if tpl == "alert" and "until" not in s and s.get("active") is not False:
-            # alert posters show temporary border measures: they must leave the screens when the measure ends
-            v.warn(where, "alert slide has no 'until' date: set it to the end date of the announced measure (Asia/Taipei)")
+        if tpl == "alert" and "measure" not in s and s.get("active") is not False:
+            # alert posters show temporary border measures: bulletin, checker and end date are required (#63)
+            v.err(where, "alert slide (temporary border measure) needs 'measure': {bulletin_url, bulletin_date, "
+                         "verified_by, verified_on} and an 'until' date (Asia/Taipei)")
+        if "measure" in s:
+            _slide_measure(v, f"{where}.measure", s["measure"], s, d2)
         if d1 and d2 and d1 > d2:
             v.err(where, "from is after until")
         if "duration" in s and not (isinstance(s["duration"], int) and not isinstance(s["duration"], bool) and 2 <= s["duration"] <= 600):

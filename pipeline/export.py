@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
@@ -92,31 +93,83 @@ def resolve_iso(row, territories: dict) -> str:
 
 def _row_order(r) -> tuple:
     """Version order of alerts_raw rows that share an `effective` timestamp (CDC's CSV has no version field).
-    The CSV lists newer rows first, and load_alerts inserts in CSV order, so within one load a lower id is newer;
-    a row first seen in a later load is newer than every row of earlier loads."""
+    A row first seen in a later download is newer than every row of earlier downloads; within one download the CSV
+    order decides (load_alerts inserts in CSV order and CDC lists newer rows first, so a lower id is newer)."""
     return (r["first_seen"] or "", -r["id"])
 
 
-def latest_alerts(conn) -> list[dict]:
-    """Latest row per (disease, iso-or-area, areaDetail), lifted (解除, level 0) rows included. Ties on the
-    `effective` timestamp resolve by CSV row order (_row_order), never by level. 嚴重特殊傳染性肺炎 rows are
-    discarded entirely."""
+def _basis(win, lose) -> str:
+    """Why row `win` replaced row `lose` of the same key (see latest_alerts)."""
+    if _ts(win["effective"]) != _ts(lose["effective"]):
+        return "later_effective"
+    if (win["first_seen"] or "") != (lose["first_seen"] or ""):
+        return "same_effective_later_download"
+    return "same_effective_csv_order"
+
+
+def resolve_alerts(conn, now: datetime | None = None) -> list[dict]:
+    """Every (disease, iso-or-area, areaDetail) key with its current row and the reason (#62).
+
+    Rules, in order: a row whose `effective` is still in the future (Asia/Taipei) is not current yet and takes over
+    on the first export at or after that time; among the others the latest `effective` wins; on equal `effective` a
+    row first seen in a later download wins (a correction or lift CDC publishes with the old timestamp); within one
+    download CDC's CSV order decides. The level never decides. Returns [{"key", "iso", "chosen": row, "basis",
+    "rows": [all raw rows of the key, newest first], "future": [rows not yet in effect]}]. 嚴重特殊傳染性肺炎 rows
+    are discarded entirely; rows with an unknown severity are skipped."""
+    now = now or C.now()
     territories = _manual("territories.json")
     territories["_name_fix"] = _name_fix()
-    latest: dict[tuple, dict] = {}
+    keys: dict[tuple, dict] = {}
     for r in conn.execute("SELECT * FROM alerts_raw WHERE alert_disease != ?", (C.COVID_OLD,)):
-        level = C.LEVEL_OF.get(r["severity_level"])
-        if level is None:
+        if C.LEVEL_OF.get(r["severity_level"]) is None:
             C.log.warning("unknown severity_level %r", r["severity_level"])
             continue
         iso = resolve_iso(r, territories)
         key = (r["alert_disease"], iso or r["areaDesc"], r["areaDetail"])
-        ts = _ts(r["effective"])
-        cur = latest.get(key)
-        if cur is None or (ts, _row_order(r)) > (cur["ts"], _row_order(cur["row"])):
-            latest[key] = {"ts": ts, "level": level, "iso": iso, "row": r, "disease": r["alert_disease"],
-                           "k": iso or r["areaDesc"]}
-    return list(latest.values())
+        keys.setdefault(key, {"key": key, "iso": iso, "rows": []})["rows"].append(r)
+    out = []
+    for k in keys.values():
+        rows = sorted(k["rows"], key=lambda r: (_ts(r["effective"]), _row_order(r)), reverse=True)
+        k["rows"] = rows
+        k["future"] = [r for r in rows if _ts(r["effective"]) > now]
+        cur = [r for r in rows if _ts(r["effective"]) <= now]
+        if not cur:
+            continue  # nothing in effect yet: the key appears once its first row takes effect
+        k["chosen"] = cur[0]
+        k["basis"] = _basis(cur[0], cur[1]) if len(cur) > 1 else "only_row"
+        if len(cur) > 1 and k["basis"] == "same_effective_csv_order" and cur[0]["severity_level"] != cur[1]["severity_level"]:
+            k["basis"] = "same_effective_csv_order_conflict"
+        out.append(k)
+    return out
+
+
+def latest_alerts(conn, now: datetime | None = None) -> list[dict]:
+    """Current row per (disease, iso-or-area, areaDetail) as resolved by resolve_alerts, lifted (解除, level 0) rows
+    included. Ties on the `effective` timestamp resolve by download, then CSV row order (_row_order), never by level;
+    rows not yet in effect are left out."""
+    out = []
+    for k in resolve_alerts(conn, now):
+        r = k["chosen"]
+        out.append({"ts": _ts(r["effective"]), "level": C.LEVEL_OF[r["severity_level"]], "iso": k["iso"], "row": r,
+                    "disease": r["alert_disease"], "k": k["iso"] or r["areaDesc"], "basis": k["basis"]})
+    return out
+
+
+def alerts_report(conn, now: datetime | None = None) -> list[dict]:
+    """`python -m pipeline alerts-report`: for every key, the row in effect, why, and every raw row behind it (#62)."""
+    def raw(r):
+        return {"id": r["id"], "effective": r["effective"], "level": C.LEVEL_OF.get(r["severity_level"]),
+                "severity_level": r["severity_level"], "first_seen": r["first_seen"], "areaDesc": r["areaDesc"],
+                "ISO3166": r["ISO3166"], "areaDetail": r["areaDetail"]}
+    out = []
+    for k in resolve_alerts(conn, now):
+        d, _, detail = k["key"]
+        out.append({"disease": d, "iso": k["iso"], "area": k["key"][1], "area_detail": detail,
+                    "level": C.LEVEL_OF[k["chosen"]["severity_level"]], "effective": k["chosen"]["effective"],
+                    "basis": k["basis"], "chosen_id": k["chosen"]["id"], "rows": [raw(r) for r in k["rows"]],
+                    "not_yet_effective": [r["id"] for r in k["future"]]})
+    out.sort(key=lambda x: (x["disease"], x["area"], x["area_detail"]))
+    return out
 
 
 def active_alerts(conn, latest: list[dict] | None = None) -> list[dict]:
@@ -124,19 +177,79 @@ def active_alerts(conn, latest: list[dict] | None = None) -> list[dict]:
     return [v for v in (latest if latest is not None else latest_alerts(conn)) if v["level"] > 0]
 
 
+GLOBAL_SCOPE_FILE = "global_scope.json"
+_CDC_PAGE = re.compile(r"^https://(?:www\.)?cdc\.gov\.tw/\S+$")
+
+
+def global_declarations() -> tuple[dict[tuple, dict], list[str]]:
+    """data/manual/global_scope.json -> ({(disease, level): declaration}, problems). A declaration counts only when
+    complete: scope "global", the CDC page (https on cdc.gov.tw), CDC's wording, who verified it and when (a date
+    not after today). An incomplete one is ignored (listed in problems; that disease + level stays unconfirmed)."""
+    d = C.load_json(C.manual_dir() / GLOBAL_SCOPE_FILE, {}) or {}
+    out, problems = {}, []
+    for i, x in enumerate(d.get("declarations") or []):
+        if not isinstance(x, dict):
+            problems.append(f"declarations[{i}]: not an object")
+            continue
+        miss = [f for f in ("disease", "level", "scope", "source_url", "source_text", "verified_by", "verified_at")
+                if x.get(f) in (None, "")]
+        why = []
+        if miss:
+            why.append("missing " + ", ".join(miss))
+        if x.get("scope") not in (None, "", "global"):
+            why.append("scope must be 'global'")
+        if x.get("level") not in (None, "") and x.get("level") not in (1, 2, 3):
+            why.append("level must be 1, 2 or 3")
+        if x.get("source_url") and not _CDC_PAGE.match(str(x["source_url"])):
+            why.append("source_url must be an https page on cdc.gov.tw")
+        va = str(x.get("verified_at") or "")
+        if va:
+            try:
+                if date.fromisoformat(va) > C.today():
+                    why.append("verified_at is in the future")
+            except ValueError:
+                why.append("verified_at must be YYYY-MM-DD")
+        exc = x.get("exclude") or []
+        if not isinstance(exc, list) or not all(isinstance(e, str) and re.fullmatch(r"[A-Z]{2}", e) for e in exc):
+            why.append("exclude must be a list of upper-case ISO alpha-2 codes")
+        if why:
+            problems.append(f"declarations[{i}] ({x.get('disease')!r} level {x.get('level')!r}): " + "; ".join(why))
+            continue
+        out[(C.nfkc(x["disease"]), x["level"])] = dict(x, disease=C.nfkc(x["disease"]), exclude=sorted(set(exc)))
+    return out, problems
+
+
 def build_alerts(conn, generated_at: str, names: Names) -> dict:
     latest = latest_alerts(conn)
     act = active_alerts(conn, latest)
-    # "global" advisories: same disease+level listed for >= 150 countries (e.g. 新冠併發重症 L1). This only groups
-    # them for display; each country keeps exactly the rows CDC lists — the advisory is never extended to a
-    # country or territory CDC did not list (#62: e.g. Palestine, Åland, Jersey stay without it)
+    # "global" scope (#62) is declared, never inferred: a disease + level is global only when data/manual/
+    # global_scope.json holds a verified declaration of CDC's own worldwide wording. Then its rows carry
+    # "global": true (except in countries the declaration excludes). A disease + level CDC lists for >= 150 places
+    # without such a declaration is only a candidate: its rows stay ordinary national rows and alerts.json "global"
+    # lists it with status "unconfirmed" and the count as the evidence. Either way each country keeps exactly the
+    # rows CDC lists: an advisory is never extended to a place CDC did not list (e.g. Palestine, Åland, Jersey).
     groups: dict[tuple, list] = {}
     for a in act:
         groups.setdefault((a["disease"], a["level"]), []).append(a)
-    global_keys = {k for k, g in groups.items() if len({a["k"] for a in g}) >= C.GLOBAL_MIN_COUNTRIES}
-    glob = [{"disease": d, "level": lv, "effective": max(a["ts"] for a in groups[(d, lv)]).date().isoformat(),
-             "countries": len({a["k"] for a in groups[(d, lv)]}), "applied_to_all": False} for d, lv in sorted(global_keys)]
-    # such rows stay in each listed country's own list, flagged "global": true
+    decl, problems = global_declarations()
+    for p in problems:
+        C.log.warning("global_scope.json: %s (ignored)", p)
+    count = {k: len({a["k"] for a in g}) for k, g in groups.items()}
+    confirmed = {k: decl[k] for k in decl if k in groups}
+    candidates = {k for k, n in count.items() if n >= C.GLOBAL_MIN_COUNTRIES and k not in confirmed}
+    glob = []
+    for d, lv in sorted(set(confirmed) | candidates):
+        g = {"disease": d, "level": lv, "effective": max(a["ts"] for a in groups[(d, lv)]).date().isoformat(),
+             "countries": count[(d, lv)], "applied_to_all": False}
+        if (d, lv) in confirmed:
+            x = confirmed[(d, lv)]
+            g.update({"status": "confirmed", "source_url": x["source_url"], "source_text": C.nfkc(x["source_text"]),
+                      "verified_by": C.nfkc(x["verified_by"]), "verified_at": x["verified_at"], "excluded": x["exclude"]})
+        else:
+            g.update({"status": "unconfirmed",
+                      "basis": f"listed for {count[(d, lv)]} places; no verified Taiwan CDC statement of worldwide "
+                               f"scope in data/manual/{GLOBAL_SCOPE_FILE}"})
+        glob.append(g)
 
     cnames_geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     cnames_manual = _manual("country_names.json")
@@ -158,7 +271,8 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
         it = {"disease": a["disease"], "level": a["level"], "effective": a["ts"].date().isoformat(),
               "area_zh": r["areaDetail"], "area_en": names.area_en(r["areaDetail"]) if r["areaDetail"] else "",
               "iso_sub": r["ISO3166_2"]}
-        if (a["disease"], a["level"]) in global_keys:
+        x = confirmed.get((a["disease"], a["level"]))
+        if x and a["iso"] not in x["exclude"]:
             it["global"] = True
         return it
 
@@ -194,7 +308,7 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
     unmapped_list = sorted(unmapped.values(), key=lambda c: (-c["max_level"], c["name_zh"]))
 
     return {"generated_at": generated_at, "levels": LEVELS, "diseases": {},  # diseases filled by export_all
-            "global": glob, "countries": countries, "unmapped": unmapped_list}
+            "global": glob, "country_count": len(countries), "countries": countries, "unmapped": unmapped_list}
 
 
 def _neg(datestr: str) -> str:
@@ -222,32 +336,114 @@ def _translation_hash(t: dict | None) -> str:
     return C.sha1(*(str(t.get(k) or "") for k in ("headline_en", "summary_zh", "summary_en", "description_en")))[:16]
 
 
-def overview_fingerprint(rows, trans: dict) -> str:
-    """Fingerprint of what an overview was made from (#55): every epidemics row of the country as id + content_hash
-    (a correction CDC publishes under the same id changes it) + a hash of its stored translation (a corrected
-    translation, Chinese summary or English, changes it; the model reads summary_zh, and the English page shows the
-    translation beside the overview). Stored as overviews.items_hash."""
+_check_cache: dict[tuple, list] = {}
+
+
+def translation_text_hash(t: dict | None) -> str:
+    """Hash of a stored digest translation's text (what a review in translation_reviews accepts)."""
+    return _translation_hash(t)
+
+
+def held_translations(conn, trans: dict | None = None) -> dict[str, list]:
+    """{content_hash: [(field, notes)]} for stored digest translations that fail the high-risk fact checks
+    (factcheck.digest_checks: numbers, months, units, contact details, polarity, obligation / prohibition, place /
+    number attribution) and that no person accepted (translation_reviews, kind "digest", for that exact text).
+    Such a translation is not published: the export shows CDC's Chinese (ai: false), the overview payload uses the
+    Chinese, and `pending` offers the item for translation again (#53, Chinese original first). A translation that
+    got in before a rule existed, or by hand, is caught here too."""
+    from . import factcheck
+    trans = db.get_translations(conn) if trans is None else trans
+    if not trans:
+        return {}
+    ok = db.reviewed(conn, "digest")
+    out = {}
+    for r in conn.execute("SELECT content_hash, headline, description FROM epidemics"):
+        t = trans.get(r["content_hash"])
+        if not t:
+            continue
+        th = _translation_hash(t)
+        k = (r["content_hash"], th)
+        if k not in _check_cache:
+            _check_cache[k] = factcheck.digest_checks(r["headline"], r["description"], t)
+        if _check_cache[k] and k not in ok:
+            out[r["content_hash"]] = _check_cache[k]
+    return out
+
+
+def published_translations(conn) -> dict:
+    """db.get_translations without the held ones (held_translations): what the site, the overview payload and the
+    overview fingerprint use."""
+    trans = db.get_translations(conn)
+    held = held_translations(conn, trans)
+    return {k: v for k, v in trans.items() if k not in held}
+
+
+def overview_fingerprint_v2(rows, trans: dict) -> str:
+    """Previous fingerprint (stored as "v2:..."): every row as id + content_hash + a hash of its translation."""
     return "v2:" + C.sha1(*sorted(f"{r['id']}:{r['content_hash']}:{_translation_hash(trans.get(r['content_hash']))}"
                                  for r in rows))
 
 
-def overview_current(o, rows, trans: dict) -> bool:
-    """Whether the stored overview `o` (an overviews row) was made from exactly the country's current items and
-    translations. Overviews stored before the "v2:" fingerprint count as current while the legacy id + content_hash
-    fingerprint matches and none of the items got a translation on a later day than the overview."""
+OVERVIEW_MAX_NOTICES = 80  # notices per country handed to the model (newest first)
+
+
+def overview_payload(iso: str, rows, trans: dict, geo: dict | None = None) -> dict:
+    """Exactly what the model receives for one country's overview (gemini.SYS_OVERVIEW, `pipeline pending`):
+    country names, the number of notices in the two-year window and the newest OVERVIEW_MAX_NOTICES of them in order,
+    each as date, disease and a one-line Chinese summary (the stored summary_zh, else the first sentence of CDC's
+    description)."""
+    if geo is None:
+        geo = C.load_json(C.web_data() / "countries.json", {}) or {}
+    items = []
+    for r in rows[:OVERVIEW_MAX_NOTICES]:
+        t = trans.get(r["content_hash"])
+        items.append({"date": _day(r["effective"]), "disease": r["disease"],
+                      "summary": (t and t["summary_zh"]) or first_sentence(r["description"], r["headline"], 80)})
+    return {"iso": iso, "name_zh": geo.get(iso, {}).get("zh", iso), "name_en": geo.get(iso, {}).get("en", iso),
+            "notice_count": len(rows), "notices": items}
+
+
+def overview_fingerprint(rows, trans: dict, iso: str, geo: dict | None = None) -> str:
+    """Fingerprint of what an overview is made from (#55), stored as overviews.items_hash ("v3:..."): the exact payload
+    the model receives (overview_payload: names, count, order, dates, diseases, summaries; a notice ageing out of the
+    two-year window changes it) plus the CDC version (id:content_hash) of each notice in it, so a correction CDC
+    publishes under the same id, or a revised Chinese summary, changes it. Text the model never sees (the English
+    translations of the notices, notices beyond the newest OVERVIEW_MAX_NOTICES other than through the count) does not."""
+    p = overview_payload(iso, rows, trans, geo)
+    return "v3:" + C.sha1(json.dumps(p, ensure_ascii=False, sort_keys=True),
+                          *(f"{r['id']}:{r['content_hash']}" for r in rows[:OVERVIEW_MAX_NOTICES]))
+
+
+def overview_current(o, rows, trans: dict, iso: str, geo: dict | None = None) -> bool:
+    """Whether the stored overview `o` (an overviews row) was made from exactly what the model would receive now.
+    "v3:" fingerprints compare directly. Older ones ("v2:", and the first id + content_hash form) cover the CDC text
+    of every notice but not their dates / diseases / Chinese summaries: they count as current only while they match
+    and no notice row changed (epidemics.updated_at) or got a translation on a later day than the overview."""
     if not o:
         return False
     h = o["items_hash"] or ""
+    if h.startswith("v3:"):
+        return h == overview_fingerprint(rows, trans, iso, geo)
     if h.startswith("v2:"):
-        return h == overview_fingerprint(rows, trans)
-    if h != overview_hash(rows):
+        if h != overview_fingerprint_v2(rows, trans):
+            return False
+    elif h != overview_hash(rows):
         return False
     day = o["updated"] or ""
     for r in rows:
+        if _day(_row_get(r, "updated_at") or "") > day:
+            return False
         t = trans.get(r["content_hash"])
         if t and t.get("created_at") and _day(t["created_at"]) > day:
             return False
     return True
+
+
+def _row_get(r, k):
+    try:
+        return r[k]
+    except (KeyError, IndexError):
+        return None
 
 
 def rows_by_country(rows) -> dict[str, list]:
@@ -263,7 +459,11 @@ def rows_by_country(rows) -> dict[str, list]:
 
 def build_epidemics(conn, generated_at: str, names: Names, start: date | None = None) -> dict:
     start = start or C.window_start()
-    trans = db.get_translations(conn)
+    all_trans = db.get_translations(conn)
+    held = held_translations(conn, all_trans)
+    if held:
+        C.log.warning("translations held back by the fact check (Chinese shown until fixed or reviewed): %d", len(held))
+    trans = {k: v for k, v in all_trans.items() if k not in held}
     items = []
     erows = epidemic_rows(conn, start)
     for r in erows:
@@ -290,11 +490,12 @@ def build_epidemics(conn, generated_at: str, names: Names, start: date | None = 
             by_c.setdefault(c, []).append(it)
     ov_rows = {r["iso"]: r for r in conn.execute("SELECT * FROM overviews")}
     src_rows = rows_by_country(erows)
+    geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     overviews = {}
     for iso in sorted(by_c):
         its = by_c[iso]
         o = ov_rows.get(iso)
-        if o and o["zh"] and o["en"] and overview_current(o, src_rows.get(iso, []), trans):
+        if o and o["zh"] and o["en"] and overview_current(o, src_rows.get(iso, []), trans, iso, geo):
             overviews[iso] = {"zh": o["zh"], "en": o["en"], "items": len(its), "updated": o["updated"], "ai": True}
         else:
             # no AI overview, or one made from items CDC has since corrected, added or removed, or from a translation
@@ -351,6 +552,176 @@ def recent_epidemics(index: dict, days: int = RECENT_DAYS) -> dict:
             "details_dir": index["details_dir"], "items": items}
 
 
+# ------------------------------------------------------- per-country excerpts of multi-country notices (#58)
+# One CDC notice can cover several countries (the CSV row's ISO list = its official scope) while its one-line summary is
+# about one of them. For the country cards, each listed country gets the sentences of the official Chinese text that
+# name it, by rule; English only when the stored translation has a matching passage that passes a check. Every
+# excerpt is a verbatim slice of the stored text (validate checks that), never a rewrite. No excerpt → the card shows
+# the "multi-country report" note and the link to the full text.
+EXCERPT_ALIASES = {  # names the notices use besides countries.json (zh, en)
+    "US": (["美國"], ["United States", "USA", "U.S."]), "GB": (["英國"], ["United Kingdom", "UK", "Britain"]),
+    "KR": (["韓國", "南韓"], ["South Korea", "Republic of Korea"]), "KP": (["北韓"], ["North Korea"]),
+    "CD": (["剛果民主共和國", "剛果(金)", "民主剛果", "DRC"], ["Democratic Republic of the Congo", "DR Congo", "DRC"]),
+    "CG": (["剛果共和國", "剛果(布)"], ["Republic of the Congo"]), "AU": (["澳洲", "澳大利亞"], ["Australia"]),
+    "CZ": (["捷克"], ["Czechia", "Czech Republic"]), "AE": (["阿聯", "阿拉伯聯合大公國"], ["United Arab Emirates", "UAE"]),
+    "SA": (["沙烏地阿拉伯", "沙國"], ["Saudi Arabia"]), "NL": (["荷蘭"], ["Netherlands"]), "PH": (["菲律賓"], ["Philippines"]),
+    "MM": (["緬甸"], ["Myanmar"]), "LA": (["寮國"], ["Laos"]), "CN": (["中國大陸", "中國"], ["China", "Mainland China"]),
+    "VN": (["越南"], ["Vietnam", "Viet Nam"]), "DO": (["多明尼加"], ["Dominican Republic"]), "TR": (["土耳其"], ["Türkiye", "Turkey"]),
+}
+_RADICAL = {"⺠": "民", "⻔": "門", "⻑": "長", "⻄": "西", "⻘": "青", "⻝": "食", "⻢": "馬", "⻤": "鬼"}
+
+
+def _fold1(text: str) -> str:
+    """Same-length fold for name matching: CJK radical look-alikes → the normal character (offsets stay valid)."""
+    out = []
+    for ch in text:
+        if ch in _RADICAL:
+            ch = _RADICAL[ch]
+        elif 0x2F00 <= ord(ch) <= 0x2FDF:
+            n = unicodedata.normalize("NFKC", ch)
+            ch = n if len(n) == 1 else ch
+        out.append(ch)
+    return "".join(out)
+
+
+def excerpt_names(countries: dict | None = None) -> dict[str, tuple[list[str], list[str]]]:
+    """iso → (Chinese names, English names) for matching: countries.json (zh / en) + EXCERPT_ALIASES."""
+    if countries is None:
+        countries = C.load_json(C.web_data() / "countries.json", {}) or {}
+    out: dict[str, tuple[list[str], list[str]]] = {}
+    for iso, c in countries.items():
+        if re.fullmatch(r"[A-Z]{2}", iso) and isinstance(c, dict):
+            out[iso] = ([x for x in [c.get("zh")] if x], [x for x in [c.get("en")] if x])
+    for iso, (zh, en) in EXCERPT_ALIASES.items():
+        z, e = out.setdefault(iso, ([], []))
+        z.extend(x for x in zh if x not in z)
+        e.extend(x for x in en if x not in e)
+    return out
+
+
+def _matcher(names: dict, lang: int):
+    """Regex over every country name of one language; longest first, so 印度尼西亞 is not 印度 and the DRC not CG."""
+    pairs = sorted({(n, iso) for iso, v in names.items() for n in v[lang] if len(n) >= 2}, key=lambda p: -len(p[0]))
+    owner = {}
+    for n, iso in pairs:
+        owner.setdefault(n, iso)
+    alt = "|".join(re.escape(n) for n in owner)
+    rx = re.compile(alt) if lang == 0 else re.compile(rf"(?<![A-Za-z])(?:{alt})(?![A-Za-z])")
+    return rx, owner
+
+
+def _mentions(rx, owner, text: str) -> set[str]:
+    return {owner[m.group(0)] for m in rx.finditer(_fold1(text))}
+
+
+_ANAPHORA = re.compile(r"^\s*(另|此外|而)?(該國|該州|該地|當地|其|同時該國)")
+_CONTINUES = re.compile(r"^\s*(目前|累計|截至|另|此外|該國|該州|該地|當地|當局|其中|同時)")  # a paragraph that goes on about the same place
+
+
+def _zh_units(text: str) -> list[str]:
+    """Sentences of the Chinese text (ending in 。！？), verbatim, whitespace kept at the end of each."""
+    return [u for u in re.findall(r"[^。！？]+[。！？]?\s*", text) if u.strip()]
+
+
+def _paragraphs(text: str) -> list[str]:
+    """Paragraphs: CDC separates them with a space or line break after the full stop."""
+    return [p for p in re.split(r"(?<=[。！？])\s+", text) if p.strip()]
+
+
+def _en_units(text: str) -> list[str]:
+    return [u for u in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9“\"(])", text) if u.strip()]
+
+
+def _nums(text: str, zh: bool) -> set[int]:
+    """Whole numbers of 100 or more, not dates (12/5) or decimals; 4萬1,515 → 41515."""
+    out = set()
+    pat = r"(?<![\d./,])(\d+(?:,\d{3})*)(?:萬(\d+(?:,\d{3})*)?)?(?![\d/]|[.,]\d)" if zh else r"(?<![\d./,])(\d+(?:,\d{3})*)(?![\d/]|[.,]\d)"
+    for m in re.finditer(pat, text):
+        v = int(m.group(1).replace(",", ""))
+        if zh and "萬" in m.group(0):
+            v = v * 10000 + int((m.group(2) or "0").replace(",", ""))
+        if v >= 100:
+            out.add(v)
+    return out
+
+
+def country_excerpt(desc_zh: str, desc_en: str, iso: str, listed: list[str], names: dict, rx=None) -> dict | None:
+    """{"zh": [segments], "en": [segments]} for one listed country of a multi-country notice, or None.
+
+    zh: a paragraph that names `iso` and no other listed country, whole (with the paragraphs right after it that name
+    no listed country and open as a continuation: 目前 / 累計 / 另 / 該國 …); in a paragraph that names several, the
+    sentences that name `iso` plus a directly following sentence that refers back to it (該國 / 當地 …) and names no
+    other listed country. en: the run of translated sentences from one that names `iso` up to the next that names
+    another listed country — kept only when the zh excerpt exists and both contain the same numbers of 100 or more.
+    """
+    rz, oz = rx[0] if rx else _matcher(names, 0)
+    re_, oe = rx[1] if rx else _matcher(names, 1)
+    others = set(listed) - {iso}
+    segs: list[str] = []
+    whole = False  # the previous paragraph was about `iso` alone: a following paragraph naming no country continues it
+    for para in _paragraphs(desc_zh or ""):
+        men = _mentions(rz, oz, para)
+        if (iso in men and not (men & others)) or (whole and not (men & set(listed)) and _CONTINUES.match(para)):
+            segs.append(para.strip())
+            whole = True
+            continue
+        whole = False
+        if iso not in men:
+            continue
+        take = False
+        for u in _zh_units(para):
+            um = _mentions(rz, oz, u)
+            if iso in um or (take and not (um & others) and _ANAPHORA.match(u)):
+                segs.append(u.strip())
+                take = True
+            else:
+                take = False
+    if not segs:
+        return None
+    en: list[str] = []
+    run = False
+    for u in _en_units(desc_en or ""):
+        um = _mentions(re_, oe, u)
+        if iso in um:
+            run = True
+        elif um & others:
+            run = False
+        if run:
+            en.append(u.strip())
+    if en and _nums("".join(segs), True) != _nums(" ".join(en), False):
+        en = []  # the translation does not line up with the Chinese excerpt: no English excerpt
+    return {"zh": segs, "en": en}
+
+
+def country_excerpts(items: list[dict], names: dict | None = None) -> dict[str, dict]:
+    """{item id: {iso: {"zh": [..], "en": [..]}}} for the multi-country items of build_epidemics()."""
+    names = names if names is not None else excerpt_names()
+    rx = (_matcher(names, 0), _matcher(names, 1))
+    out: dict[str, dict] = {}
+    for it in items:
+        listed = list(it.get("countries") or [])
+        if len(listed) < 2:
+            continue
+        per = {}
+        for iso in listed:
+            ex = country_excerpt(it.get("description_zh") or "", it.get("description_en") or "", iso, listed, names, rx)
+            if ex:
+                per[iso] = ex
+        if per:
+            out[it["id"]] = per
+    return out
+
+
+def add_country_excerpts(items: list[dict], details: dict[str, dict], names: dict | None = None) -> None:
+    """Put each country's excerpt into its own epidemics/<ISO>.json entry: {"zh", "en", "excerpt": {"zh": [segments],
+    "en": [segments]}} (en may be empty). The country card loads that file only when it shows a multi-country item."""
+    for iid, per in country_excerpts(items, names).items():
+        for iso, ex in per.items():
+            entry = details.get(iso, {}).get(iid)
+            if entry is not None:
+                entry["excerpt"] = ex
+
+
 def write_epidemic_details(out_dir: Path, details: dict[str, dict]) -> None:
     """Write <out_dir>/epidemics/<KEY>.json and delete *.json files from earlier runs that were not rewritten."""
     d = Path(out_dir) / DETAILS_DIR.rstrip("/")
@@ -367,11 +738,12 @@ def build_flights(conn, generated_at: str, previous: dict | None):
     """Return (flights.json dict or None to keep the previous file, info for meta)."""
     day = db.latest_flights_day(conn)
     st = db.get_source_state(conn, "flights")
-    if not day:
-        return None, {"url": (previous or {}).get("source") or C.FLIGHT_PAGE_URL,
-                      "fetched_at": (previous or {}).get("fetched_at") or generated_at,
-                      "date": (previous or {}).get("date") or C.today().isoformat(),
-                      "ok": False, "reason": st.get("reason") or "no flight data has been fetched yet"}
+    if not day:  # nothing stored: unknown times stay unknown, never the export time (#56)
+        info = source_clock(dict(st, ok=0, fetched_at=st.get("fetched_at") or (previous or {}).get("fetched_at"),
+                                 reason=st.get("reason") or "no flight data has been fetched yet",
+                                 url=st.get("url") or (previous or {}).get("source")), C.FLIGHT_PAGE_URL)
+        info["date"] = (previous or {}).get("date") or None
+        return None, info
     airports = C.load_json(C.web_data() / "airports.json", {}) or {}
     routes, unmatched = [], 0
     src = fetched = None
@@ -400,9 +772,10 @@ def build_flights(conn, generated_at: str, previous: dict | None):
     if day != C.today().isoformat():
         ok = False
         reason = reason or f"latest flight data is from {day}"
-    info = {"url": out["source"], "fetched_at": out["fetched_at"], "date": day, "ok": ok}
-    if not ok:
-        info["reason"] = reason or "unknown"
+    # fetched_at: when the published day was downloaded (its rows' time), not the last attempt
+    info = source_clock(dict(st, fetched_at=fetched or st.get("fetched_at"), ok=1 if ok else 0, reason=reason,
+                             url=out["source"]), C.FLIGHT_PAGE_URL, {"from": day, "to": day})
+    info["date"] = day
     return out, info
 
 
@@ -446,29 +819,95 @@ def build_hubs(conn, airports: dict, tpe_day: str) -> dict:
 
 
 # --------------------------------------------------------------------- meta
-def cdc_source_info(st: dict, default_url: str) -> dict:
-    """meta.json sources.alerts / sources.epidemics. fetched_at is the last *successful* CDC download (a failed
-    fetch keeps the previous snapshot and leaves fetched_at alone; see __main__.do_fetch), null when there never was
-    one. It is never filled in with the export time, so a re-export of an old snapshot does not look fresh.
-    ok=false (+ reason) when the latest attempt failed."""
-    ok = bool(st.get("ok", 1)) if st else True
-    info = {"url": st.get("url") or default_url, "fetched_at": st.get("fetched_at") or None, "rows": st.get("rows") or 0,
-            "ok": ok}
+def error_code(reason: str | None) -> str:
+    """meta.json sources.<id>.error: a short machine code for why the latest attempt failed (#56); `reason` keeps the
+    full text."""
+    r = (reason or "").lower()
+    if not r:
+        return "unknown"
+    if r.startswith("crash"):
+        return "crash"
+    if "fewer rows" in r or "smaller than" in r or "shrunk" in r:
+        return "shrunk"
+    if r.startswith("rejected") or "header mismatch" in r or "truncated" in r or "malformed" in r or "no data rows" in r:
+        return "rejected"
+    if r.startswith("download failed") or "timeout" in r or "timed out" in r or r.startswith("http "):
+        return "download_failed"
+    if "not set" in r or "no key" in r:
+        return "not_configured"
+    if "never" in r or "no flight data" in r:
+        return "never_fetched"
+    if "static" in r or "fallback" in r:
+        return "fallback"
+    if "latest flight data is from" in r:
+        return "old_day"
+    return "failed"
+
+
+def source_clock(st: dict, default_url: str, period: dict | None = None) -> dict:
+    """One meta.json sources.<id> entry with its four clocks kept apart (#56):
+
+    - attempted_at: the last download attempt, successful or not (null when none was ever recorded);
+    - fetched_at: the last *successful* download (null when there never was one). A failed attempt leaves it alone,
+      and it is never filled in with the export time or a file's time, so a re-export of an old snapshot does not look
+      fresh;
+    - changed_at: the last successful download whose content differed from the one before (omitted when unknown);
+    - period: {from, to}, the dates the data itself covers (omitted when unknown).
+
+    ok: whether the latest attempt succeeded (false, error "never_fetched", when none ever did); error / reason: why
+    not. degraded: true whenever the published snapshot is not a successful download of the latest attempt (failed,
+    or never fetched): every screen, export and the mirror mark it as reused data."""
+    st = st or {}
+    fetched = st.get("fetched_at") or None
+    attempted = st.get("attempted_at") or None
+    ok = bool(st.get("ok", 1)) if st else False
+    reason = st.get("reason")
+    if not fetched and ok:  # no successful download on record (first run without a snapshot, or loaded from disk)
+        ok, reason = False, reason or "never fetched successfully"
+    info = {"url": st.get("url") or default_url, "fetched_at": fetched, "attempted_at": attempted, "ok": ok}
+    if st.get("changed_at"):
+        info["changed_at"] = st["changed_at"]
+    if period and period.get("from") and period.get("to"):
+        info["period"] = {"from": period["from"], "to": period["to"]}
     if not ok:
-        info["reason"] = st.get("reason") or "unknown"
+        info["error"] = "never_fetched" if not fetched and not attempted else error_code(reason)
+        info["reason"] = reason or "unknown"
+    info["degraded"] = (not ok) or not fetched
     return info
 
 
+def cdc_source_info(st: dict, default_url: str, period: dict | None = None) -> dict:
+    """meta.json sources.alerts / sources.epidemics (source_clock + rows)."""
+    info = source_clock(st, default_url, period)
+    info["rows"] = (st or {}).get("rows") or 0
+    return info
+
+
+def _alerts_period(alerts: dict) -> dict:
+    days = [a.get("effective") for c in list((alerts.get("countries") or {}).values()) + list(alerts.get("unmapped") or [])
+            for a in c.get("alerts") or [] if a.get("effective")]
+    return {"from": min(days), "to": max(days)} if days else {}
+
+
+def _epid_period(epid: dict) -> dict:
+    days = [i.get("date") for i in epid.get("items") or [] if i.get("date")]
+    return {"from": epid.get("window_start") or min(days), "to": max(days)} if days else {}
+
+
 def build_meta(conn, generated_at: str, alerts: dict, epid: dict, flights_info: dict) -> dict:
+    """generated_at is the publish (export) time only; each source's own clocks are in sources.<id> (#56)."""
     sa, se = db.get_source_state(conn, "alerts"), db.get_source_state(conn, "epidemics")
     cs = alerts["countries"].values()
+    sources = {
+        "alerts": cdc_source_info(sa, C.ALERTS_URL, _alerts_period(alerts)),
+        "epidemics": cdc_source_info(se, C.EPID_URL, _epid_period(epid)),
+        "flights": flights_info,
+    }
     return {
         "generated_at": generated_at, "model": C.model_name(),
-        "sources": {
-            "alerts": cdc_source_info(sa, C.ALERTS_URL),
-            "epidemics": cdc_source_info(se, C.EPID_URL),
-            "flights": flights_info,
-        },
+        "sources": sources,
+        # the sources whose published snapshot is reused (latest update failed, or never fetched)
+        "degraded": [k for k, v in sources.items() if v.get("degraded")],
         "counts": {
             "countries_with_alerts": len(alerts["countries"]),
             "level3": sum(c["max_level"] == 3 for c in cs), "level2": sum(c["max_level"] == 2 for c in cs),
@@ -503,6 +942,7 @@ def export_all(conn, out_dir=None) -> dict:
     C.write_json(out_dir / "alerts.json", alerts)
     C.write_json(out_dir / "epidemics.json", epid)
     C.write_json(out_dir / "epidemics-recent.json", recent_epidemics(epid))
+    add_country_excerpts(epid_full["items"], epid_details)  # #58
     write_epidemic_details(out_dir, epid_details)
     if flights is not None:
         C.write_json(out_dir / "flights.json", flights)

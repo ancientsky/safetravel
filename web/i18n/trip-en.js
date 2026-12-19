@@ -445,4 +445,20 @@ export default {
   csv_src_cdc: 'Taiwan CDC',
   csv_src_mofa: 'MOFA',
   csv_src_mac: 'MAC',
+  // #46: research CSV status labels (label columns *_status_zh / _en; the machine columns carry the codes)
+  csv_st_ok: 'Obtained',
+  csv_st_not_listed: 'Obtained, not listed (level 0)',
+  csv_st_unavailable: 'Not obtained',
+  csv_st_sep: ': ',
+  csv_rs_warnings_load_failed: 'travel-warning data could not be loaded',
+  csv_rs_warnings_malformed: 'travel-warning data incomplete',
+  csv_rs_alerts_load_failed: 'Taiwan CDC level data could not be loaded',
+  csv_rs_alerts_malformed: 'Taiwan CDC level data incomplete or malformed',
+  csv_rs_refresh_failed: 'the last refresh failed; data from the last successful download',
+  csv_rs_fetch_time_unknown: 'download time unknown',
+  csv_rs_meta_unavailable: 'data-time file not loaded; download time unknown',
+  // #53: translation status of Taiwan CDC outbreak items on the English card
+  card_epi_tr_ai: 'AI translation · Chinese original prevails',
+  card_epi_tr_pending: 'Translation pending · Chinese original shown',
+  card_epi_link_orig: 'Taiwan CDC original (Chinese)',
 };

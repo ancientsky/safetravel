@@ -94,19 +94,45 @@ def test_alert_routes_need_known_airports(tmp_path):
     assert "'XXX' is not in web/slides/airports.json" in msgs and "2-4 airport codes" in msgs
 
 
-def test_alert_slide_without_until_warns(tmp_path):
-    """Alert posters carry temporary border measures: every active one needs an end date (#63)."""
+def test_alert_slide_is_a_temporary_measure_with_bulletin_checker_and_end_date(tmp_path, monkeypatch):
+    """#63: every active alert poster is a temporary border measure: official bulletin (cdc.gov.tw link + date), who
+    checked it and when, and the slide's Taiwan-time `until`. Missing parts are violations; fields left empty for the
+    maintainer (bulletin date, checker, check day) are warnings."""
+    monkeypatch.setenv("SAFETRAVEL_NOW", "2026-12-19T12:00:00+08:00")
     web = make_web(tmp_path)
-    warns: list[str] = []
-    assert VAL.validate_slides(web, warns) == [] and warns == []  # the committed alerts all have `until`
     p = web / "slides" / "slides.json"
-    m = json.loads(p.read_text(encoding="utf-8"))
-    alerts = [s for s in m["slides"] if s["template"] == "alert"]
-    assert alerts and all(s.get("until") for s in alerts)
-    for s in alerts:
-        del s["until"]
-    alerts[0]["active"] = False  # a paused poster is not shown: no warning
+    real = json.loads(p.read_text(encoding="utf-8"))
+    alerts = [s for s in real["slides"] if s["template"] == "alert"]
+    assert alerts and all(s.get("until") and s.get("measure", {}).get("bulletin_url", "").startswith("https://www.cdc.gov.tw/")
+                          for s in alerts)
+    warns: list[str] = []
+    assert VAL.validate_slides(web, warns) == []
+    # the shipped posters: the bulletin date and the checker are left for the maintainer (not invented)
+    assert all(not s["measure"]["verified_by"] for s in alerts)
+    assert any("verified_by is empty" in w for w in warns) and any("bulletin_date is empty" in w for w in warns)
+
+    def errors(mutate) -> str:
+        m = json.loads(json.dumps(real))
+        mutate(next(s for s in m["slides"] if s["template"] == "alert"))
+        p.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+        return " ".join(VAL.validate_slides(web))
+
+    assert "needs 'measure'" in errors(lambda s: s.pop("measure"))
+    assert "needs the slide's 'until'" in errors(lambda s: s.pop("until"))
+    assert "bulletin_url" in errors(lambda s: s["measure"].update(bulletin_url="https://example.com/x"))
+    assert "missing key 'verified_by'" in errors(lambda s: s["measure"].pop("verified_by"))
+    assert "unexpected key 'note'" in errors(lambda s: s["measure"].update(note="x"))
+    assert "must be YYYY-MM-DD" in errors(lambda s: s["measure"].update(bulletin_date="2026/11/24"))
+    assert "after the end date" in errors(lambda s: s["measure"].update(bulletin_date="2027-03-01"))
+    assert "nobody is named" in errors(lambda s: s["measure"].update(verified_on="2026-12-01"))
+    assert "in the future" in errors(lambda s: s["measure"].update(verified_by="A", verified_on="2999-01-01"))
+    assert "before the bulletin date" in errors(lambda s: s["measure"].update(bulletin_date="2026-11-24", verified_by="A", verified_on="2026-11-01"))
+    assert errors(lambda s: s.update(active=False, measure=None) or s.pop("measure")) == ""  # a paused poster needs nothing
+    # filled in completely: no violation, no warning for that poster
+    m = json.loads(json.dumps(real))
+    for s in m["slides"]:
+        if s["template"] == "alert":
+            s["measure"].update(bulletin_date="2026-11-24", verified_by="A Checker", verified_on="2026-12-01")
     p.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
     warns = []
-    assert VAL.validate_slides(web, warns) == []  # a warning, not a violation
-    assert len(warns) == len(alerts) - 1 and all("no 'until' date" in w for w in warns)
+    assert VAL.validate_slides(web, warns) == [] and warns == []

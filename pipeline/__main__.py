@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from . import common as C
 from . import db
@@ -42,18 +43,35 @@ def _store_flights(conn, res: dict) -> None:
         stored = db.replace_flights_day(conn, res["day"], res["routes"], res["source"], res["fetched_at"])
         if stored:
             db.set_source_state(conn, "flights", url=res["source"], fetched_at=res["fetched_at"], date=res["day"],
-                                ok=0 if res.get("warn") else 1, reason=res.get("warn"))
+                                attempted_at=res["fetched_at"], ok=0 if res.get("warn") else 1, reason=res.get("warn"))
             return
         res["reason"] = "new snapshot much smaller than the stored one for the same day"
     st = db.get_source_state(conn, "flights")
+    # a failed attempt keeps the last successful download time; unknown stays unknown (#56)
     db.set_source_state(conn, "flights", ok=0, reason=res.get("reason") or "unknown",
-                        fetched_at=st.get("fetched_at") or res.get("fetched_at"), url=st.get("url") or C.FLIGHT_PAGE_URL)
+                        attempted_at=res.get("fetched_at") or C.iso_ts(), fetched_at=st.get("fetched_at"),
+                        url=st.get("url") or C.FLIGHT_PAGE_URL)
     apply_static_fallback(conn)
+
+
+def record_fetch(conn, name: str, st: dict, attempted: str) -> None:
+    """Source state after one download attempt (#56). Every attempt sets attempted_at. Only a success moves
+    fetched_at (the last *successful* download) and, when the content differed from the previous file, changed_at; a
+    failure keeps both, so the previous snapshot is published as it was and marked as reused (ok=0 + reason)."""
+    if st.get("ok"):
+        fields = {"url": st["url"], "fetched_at": st.get("fetched_at") or attempted, "attempted_at": attempted,
+                  "ok": 1, "reason": None}
+        if st.get("changed"):  # a source that does not say whether its content changed leaves changed_at unknown
+            fields["changed_at"] = fields["fetched_at"]
+        db.set_source_state(conn, name, **fields)
+    else:
+        db.set_source_state(conn, name, url=st.get("url"), attempted_at=attempted, ok=0, reason=st.get("reason") or "unknown")
 
 
 def do_fetch(conn, only: str | None = None) -> dict:
     from . import fetch
     out = {}
+    attempted = C.iso_ts()
     if only in (None, "cdc"):
         try:
             out["cdc"] = fetch.fetch_cdc()
@@ -63,26 +81,18 @@ def do_fetch(conn, only: str | None = None) -> dict:
             out["cdc"] = {n: {"name": n, "url": u, "ok": False, "changed": False, "rows": None, "reason": reason, "fetched_at": None}
                           for n, u in (("alerts", C.ALERTS_URL), ("epidemics", C.EPID_URL))}
         for name, st in out["cdc"].items():
-            if st["ok"]:
-                db.set_source_state(conn, name, url=st["url"], fetched_at=st["fetched_at"], ok=1, reason=None)
-            else:
-                db.set_source_state(conn, name, url=st["url"], ok=0, reason=st["reason"])
+            record_fetch(conn, name, st, attempted)
     if only in (None, "boca"):
         from . import mofa
         st = mofa.fetch()
         out["boca"] = st
-        if st["ok"]:
-            db.set_source_state(conn, "boca", url=st["url"], fetched_at=st["fetched_at"], ok=1, reason=None)
-        else:
-            db.set_source_state(conn, "boca", url=st["url"], ok=0, reason=st["reason"])
+        record_fetch(conn, "boca", st, attempted)
     if only in (None, "cwa"):
         from . import weather
         st = weather.fetch()
         out["cwa"] = st
-        if st["ok"]:
-            db.set_source_state(conn, "cwa", url=st["url"], fetched_at=st["fetched_at"], ok=1, reason=None)
-        elif st["reason"] != "CWA_API_KEY not set":
-            db.set_source_state(conn, "cwa", url=st["url"], ok=0, reason=st["reason"])
+        if st["ok"] or st["reason"] != "CWA_API_KEY not set":
+            record_fetch(conn, "cwa", st, attempted)
     if only in (None, "travelmed"):
         from . import travelmed
         try:
@@ -100,10 +110,7 @@ def do_fetch(conn, only: str | None = None) -> dict:
         except Exception as e:  # pragma: no cover
             C.log.exception("travel prescription pages crashed: %s", e)
         out["travelmed"] = st
-        if st["ok"]:
-            db.set_source_state(conn, "travelmed", url=st["url"], fetched_at=st["fetched_at"], ok=1, reason=None)
-        else:
-            db.set_source_state(conn, "travelmed", url=st["url"], ok=0, reason=st["reason"])
+        record_fetch(conn, "travelmed", st, attempted)
     if only in (None, "flights"):
         try:
             res = fetch.fetch_flights(cached_names=db.get_airport_names(conn))
@@ -238,9 +245,32 @@ def cmd_static(args) -> int:
     return 0
 
 
+def cmd_alerts_report(args) -> int:
+    """Which CDC advisory row is in effect for each disease / place and why, with every raw row behind it (#62)."""
+    import json
+    from . import export
+    rep = export.alerts_report(db.connect())
+    if args.iso:
+        rep = [r for r in rep if r["iso"] == args.iso.upper() or r["area"] == args.iso]
+    if args.disease:
+        rep = [r for r in rep if r["disease"] == args.disease]
+    if args.conflicts:
+        rep = [r for r in rep if r["basis"] != "only_row" and r["basis"] != "later_effective" or r["not_yet_effective"]]
+    decl, problems = export.global_declarations()
+    body = json.dumps({"generated_at": C.iso_ts(), "global_declarations": len(decl), "global_problems": problems,
+                       "keys": rep}, ensure_ascii=False, indent=1)
+    if args.out:
+        Path(args.out).write_text(body + "\n", encoding="utf-8")
+        print(f"wrote {len(rep)} keys to {args.out}")
+    else:
+        print(body)
+    return 0
+
+
 def cmd_pending(args) -> int:
     from . import pending
-    return pending.main(["--out", args.out, "--chunk", str(args.chunk), "--overview-batch", str(args.overview_batch)])
+    return pending.main(["--out", args.out, "--chunk", str(args.chunk), "--overview-batch", str(args.overview_batch)]
+                        + (["--only", args.only] if args.only else []))
 
 
 def main(argv=None) -> int:
@@ -287,10 +317,18 @@ def main(argv=None) -> int:
     sub.add_parser("watch", help="rebuild web/data/watch.json (outbreak route watch)").set_defaults(fn=cmd_watch)
     sub.add_parser("static", help="rebuild web/data/static.html and sources.json from the data files (no database)"
                    ).set_defaults(fn=cmd_static)
+    p = sub.add_parser("alerts-report", help="which CDC advisory row is in effect per disease/place, and why (JSON)")
+    p.add_argument("--iso", help="only this ISO alpha-2 (or CDC area name)")
+    p.add_argument("--disease", help="only this disease (Chinese, as in the CSV)")
+    p.add_argument("--conflicts", action="store_true",
+                   help="only keys decided on an equal timestamp, or with rows not yet in effect")
+    p.add_argument("--out", help="write to this file instead of stdout")
+    p.set_defaults(fn=cmd_alerts_report)
     p = sub.add_parser("pending", help="export untranslated digests / stale overviews for an external translator")
     p.add_argument("--out", required=True)
     p.add_argument("--chunk", type=int, default=25)
     p.add_argument("--overview-batch", type=int, default=30)
+    p.add_argument("--only", choices=["overviews"], help="write only the overview inputs and hashes.json (#55)")
     p.set_defaults(fn=cmd_pending)
 
     args = ap.parse_args(argv)

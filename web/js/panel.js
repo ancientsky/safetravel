@@ -10,6 +10,7 @@ import {
   esc, clean, reducedMotion, safeUrl, levelNum, $, storageGet, storageSet, todayTaipei, textScale,
 } from './util.js';
 import { toast } from './toast.js';
+import { cdcStampHtml } from './source-stamp.js';
 import { qrSvg } from './qr.js';
 import { flagParam } from './params.js';
 import { consumeBack, panelEntryId, markDeadPanel } from './backstack.js';
@@ -148,6 +149,8 @@ export function createPanel({ root, map }) {
 
   function aiChip(ov) {
     if (!ov) return '';
+    // #55: the AI overview no longer matches the CDC notices; the text says so and the notices are listed below
+    if (ov.pending === true) return `<span class="chip chip-pending" data-testid="ov-pending-chip">${esc(t('ov_pending_chip'))}</span>`;
     const meta = state.data.meta;
     const ai = ov.ai === true || (ov.ai !== false && (meta?.counts?.ai_translated ?? 0) > 0);
     return ai
@@ -457,6 +460,7 @@ export function createPanel({ root, map }) {
     return `
       <section class="psec" aria-labelledby="psec-${idx.toLowerCase()}">
         ${secHead(idx, 'panel_sec_advisories', levelsKnown() ? `<span class="count mono">${fmtNum(groups.length)}</span>` : '')}
+        ${cdcStampHtml(state.data.meta, { cls: 'cdc-stamp empty', always: false }) /* #56: reused CDC snapshot */}
         ${!levelsKnown() ? levelsFailedNote('empty') : list.length ? `<ol class="adv-list">${items}</ol>` : `<p class="empty">${esc(t('panel_no_advisory'))}</p>`}
         ${hidden ? `<button type="button" class="btn show-all-groups">${esc(t('panel_show_all', { n: groups.length }))}</button>` : ''}
       </section>`;
@@ -564,15 +568,20 @@ export function createPanel({ root, map }) {
       const dis = isEn() ? clean(it.disease_en || it.disease_zh) : clean(it.disease_zh);
       const href = safeUrl(it.url); // only https *.cdc.gov.tw; anything else renders no link
       const zhOnly = isEn() && (head.fallback || sum.fallback);
+      // #53: English UI says whether a digest is an AI translation or (not translated yet, or held back by the
+      // fact check) CDC's Chinese original, and links the original
+      const trTag = !isEn() ? '' : !it.ai || zhOnly
+        ? `<span class="tag tag-muted" data-testid="tr-pending">${esc(t('tr_pending_tag'))}</span>`
+        : `<span class="tag tag-muted" data-testid="tr-ai">${esc(t('tr_ai_tag'))}</span>`;
       return `
         <li class="tl-item">
           <time class="tl-date mono" datetime="${esc(it.date)}">${esc(fmtDay(it.date, 'short'))}</time>
           <div class="tl-body">
-            <div class="tl-tags">${dis ? `<span class="tag">${esc(dis)}</span>` : ''}${zhOnly ? `<span class="tag tag-muted">${esc(t('panel_zh_only'))}</span>` : ''}</div>
+            <div class="tl-tags">${dis ? `<span class="tag">${esc(dis)}</span>` : ''}${trTag}</div>
             <h4${isEn() && head.fallback ? ' lang="zh-Hant"' : ''}>${esc(head.text)}</h4>
-            ${sum.text ? `<p class="tl-sum">${esc(sum.text)}</p>` : ''}
+            ${sum.text ? `<p class="tl-sum"${isEn() && sum.fallback ? ' lang="zh-Hant"' : ''}>${esc(sum.text)}</p>` : ''}
             ${it.has_full ? `<div class="tl-full" data-id="${esc(it.id)}">${fullHtml(it)}</div>` : ''}
-            ${href ? `<a class="tl-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(t('panel_source'))} ↗</a>` : ''}
+            ${href ? `<a class="tl-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(t(isEn() ? 'tr_source_orig' : 'panel_source'))} ↗</a>` : ''}
           </div>
         </li>`;
     }).join('');
