@@ -568,7 +568,8 @@ export default {
   watch_outbreak_none: 'Outbreak source not given',
   watch_review_by: ({ d }) => `review by ${d}`,
   watch_review_tag: 'Needs review',
-  watch_review_due: 'Outbreak info needs review',
+  watch_review_note: ({ d }) => `Past its review date (${d}): the outbreak information has not been re-checked, so the route network is not shown on the map. Follow the latest report from the outbreak source below.`,
+  watch_review_note_none: 'No review date set: the outbreak information is unverified, so the route network is not shown on the map. Follow the latest report from the outbreak source below.',
   // arrivals.html: short source line in the header, always visible on the board (#61)
   board_disclaimer: 'Sources: Taiwan CDC, MOFA, MOTC TDX · Official announcements prevail',
   // m.html quick check: traveller first screen, staff entry, settings on narrow phones, card next steps (#68);

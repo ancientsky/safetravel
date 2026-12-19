@@ -257,6 +257,13 @@ async function run(browser) {
 
   // 10. Outbreak route watch: menu switch draws the Irkutsk network and switching it off removes it
   await check('outbreak route watch (from the menu) toggles the map layer and marks the menu button', async () => {
+    // keep the sets within their review date whatever today is (past review_by they cannot be switched on, #51)
+    await page.route('**/data/watch.json*', async (r) => {
+      const res = await r.fetch();
+      const d = await res.json();
+      for (const s of d.sets) s.review_by = '2999-12-31';
+      await r.fulfill({ response: res, json: d });
+    });
     await page.locator('[data-testid="menu-toggle"]').click();
     await page.locator('#phone-menu [data-proxy="watch-toggle"]').click();
     await page.locator('[data-testid="watch-menu"] .wt-switch').first().click();
@@ -271,8 +278,9 @@ async function run(browser) {
   });
 
   // 10b. Outbreak route watch: the outbreak's own source/date sits on its own line, apart from the route source;
-  // a set past its review_by day is tagged "needs review" and its reason is not shown as current on the map/legend (#51)
-  await check('outbreak route watch: outbreak source line, missing source, needs-review after review_by', async () => {
+  // a set past its review_by day is not drawn: its switch is disabled and the menu shows the review notice with the
+  // source links, also when a ?watch= deep link asks for it (#51)
+  await check('outbreak route watch: outbreak source line, missing source, past review_by not drawn (#51)', async () => {
     const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 800 } });
     const pw = await ctx.newPage();
     const errs = [];
@@ -289,34 +297,57 @@ async function run(browser) {
     const u = new URL(BASE_URL);
     u.search = '?watch=irkutsk,kinshasa';
     await pw.goto(u.href, { waitUntil: 'load' });
-    await pw.waitForFunction(() => document.querySelectorAll('.watch-layer:not([hidden]) .wt-hub').length === 2, null, { timeout: 30000, polling: 250 });
-    await pw.locator('[data-testid="menu-toggle"]').click();
-    await pw.locator('#phone-menu [data-proxy="watch-toggle"]').click();
-    await pw.waitForSelector('[data-testid="watch-menu"] .wt-osrc', { timeout: 8000 });
-    const got = await pw.evaluate(() => {
-      const subs = [...document.querySelectorAll('.wt-hub-sub')].map((e) => ({ t: e.textContent, stale: e.classList.contains('is-stale') }));
+    await pw.waitForFunction(() => document.querySelectorAll('.watch-layer:not([hidden]) .wt-hub').length >= 1, null, { timeout: 30000, polling: 250 });
+    // the deep link names a set past its review date: the menu opens by itself with the notice
+    await pw.waitForSelector('[data-testid="watch-menu"]:not([hidden]) .wt-review-note', { timeout: 8000 });
+    const read = () => pw.evaluate(() => {
+      const hubs = [...document.querySelectorAll('.watch-layer:not([hidden]) .wt-hub-label')].map((e) => e.textContent);
+      const subs = [...document.querySelectorAll('.watch-layer:not([hidden]) .wt-hub-sub')].map((e) => e.textContent);
       const sets = [...document.querySelectorAll('[data-testid="watch-menu"] .wt-set')].map((sec) => ({
         id: sec.querySelector('.wt-switch')?.dataset.set,
+        disabled: !!sec.querySelector('.wt-switch')?.disabled,
+        checked: sec.querySelector('.wt-switch')?.getAttribute('aria-checked'),
         review: sec.querySelector('.wt-review')?.textContent || '',
+        note: sec.querySelector('.wt-review-note')?.textContent || '',
         osrc: sec.querySelector('.wt-osrc')?.textContent || '',
         olink: sec.querySelector('.wt-osrc a')?.href || '',
         rsrc: [...sec.querySelectorAll('.wt-src:not(.wt-osrc)')].map((e) => e.textContent).join('|'),
+        rlink: sec.querySelector('.wt-src:not(.wt-osrc) a')?.href || '',
       }));
       const legend = [...document.querySelectorAll('#legend .lg-watch small')].map((e) => e.textContent);
-      return { subs, sets, legend };
+      return { hubs, subs, sets, legend };
     });
-    await ctx.close();
+    const got = await read();
     const ikt = got.sets.find((s) => s.id === 'irkutsk') || {};
     const fih = got.sets.find((s) => s.id === 'kinshasa') || {};
     const j = JSON.stringify(got);
-    assert(ikt.review === '待複核' && /who\.int\/.*DON620/.test(ikt.olink) && /疫情來源：.*2026-10-10/.test(ikt.osrc), `irkutsk menu ${j}`);
-    assert(!/FlightConnections/.test(ikt.osrc) && /航線來源：FlightConnections/.test(ikt.rsrc), `route vs outbreak source ${j}`);
-    assert(!fih.review && /疫情來源未附/.test(fih.osrc) && !fih.olink, `kinshasa menu ${j}`);
-    assert(got.subs.some((s) => s.t === '疫情資訊待複核' && s.stale) && got.subs.some((s) => /伊波拉/.test(s.t) && !s.stale), `hub labels ${j}`);
-    assert(!got.subs.some((s) => /鼠疫|肺炎/.test(s.t)), `stale reason still on the map ${j}`);
-    assert(got.legend.includes('疫情資訊待複核') && !got.legend.some((t) => /肺炎/.test(t)), `legend ${j}`);
+    assert(got.hubs.length === 1 && /FIH/.test(got.hubs[0]) && !got.hubs.some((h) => /IKT/.test(h)), `drawn hubs ${j}`);
+    assert(ikt.disabled && ikt.checked === 'false' && ikt.review === '待複核' && /複核期限 2026-01-01/.test(ikt.note) && /不顯示於地圖/.test(ikt.note), `irkutsk notice ${j}`);
+    assert(/who\.int\/.*DON620/.test(ikt.olink) && /疫情來源：.*2026-10-10/.test(ikt.osrc), `irkutsk outbreak source ${j}`);
+    assert(!/FlightConnections/.test(ikt.osrc) && /航線來源：FlightConnections/.test(ikt.rsrc) && /flightconnections\.com/.test(ikt.rlink), `route vs outbreak source ${j}`);
+    assert(!fih.review && !fih.disabled && fih.checked === 'true' && /疫情來源未附/.test(fih.osrc) && !fih.olink, `kinshasa menu ${j}`);
+    assert(got.subs.length === 1 && /伊波拉/.test(got.subs[0]) && !got.subs.some((s) => /鼠疫|肺炎/.test(s)), `hub labels ${j}`);
+    assert(got.legend.length === 1 && !got.legend.some((t) => /肺炎/.test(t)), `legend ${j}`);
+    // clicking the stale entry (switch or name) does not draw it
+    await pw.locator('[data-testid="watch-menu"] .wt-set.is-review .wt-name').click();
+    await pw.locator('[data-testid="watch-menu"] .wt-set.is-review .wt-switch').click({ force: true });
+    await pw.waitForTimeout(300);
+    const after = await read();
+    assert(after.hubs.length === 1 && !after.hubs.some((h) => /IKT/.test(h)), `drawn after click ${JSON.stringify(after.hubs)}`);
+    // a deep link to the expired set alone: no network on the map at all, the notice instead
+    u.search = '?watch=irkutsk&lang=en';
+    await pw.goto(u.href, { waitUntil: 'load' });
+    await pw.waitForSelector('[data-testid="watch-menu"]:not([hidden]) .wt-review-note', { timeout: 30000 });
+    const solo = await pw.evaluate(() => ({
+      layerHidden: document.querySelector('.watch-layer')?.hidden !== false,
+      arcs: document.querySelectorAll('.watch-layer:not([hidden]) .wt-arc').length,
+      note: document.querySelector('.wt-review-note')?.textContent || '',
+      on: document.body.classList.contains('watch-on'),
+    }));
+    await ctx.close();
+    assert(solo.layerHidden && !solo.arcs && !solo.on && /Past its review date \(2026-01-01\)/.test(solo.note), `solo ${JSON.stringify(solo)}`);
     assert(!errs.length, errs[0]);
-    return 'stale reason tagged; sources split';
+    return 'past review_by: not drawn, notice + sources in the menu';
   });
 
   // 11. Map layer switch: MOFA/MAC travel warnings re-colour the map and add a panel section

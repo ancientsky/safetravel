@@ -1,4 +1,5 @@
 import json
+from datetime import date, timedelta
 
 from pipeline import watch as W
 from pipeline import validate as VAL
@@ -74,3 +75,20 @@ def test_outbreak_fields_optional_and_checked(tmp_path):
     v = VAL.V()
     VAL.check_watch(v, {"sets": [s]})
     assert any("outbreak_url" in e for e in v.errors) and any("review_by" in e for e in v.errors)
+
+
+def test_validate_warns_when_review_by_passed():
+    """#51: a set past its review_by (Asia/Taipei) or without one is reported, never an error."""
+    doc = json.loads((W.C.web_data() / "watch.json").read_text(encoding="utf-8"))
+    s = doc["sets"][0]
+    rb = s["review_by"]
+    v = VAL.V()
+    VAL.check_watch(v, {"sets": [s]}, today=rb)  # the review day itself: still current
+    assert v.errors == [] and not any("review_by" in w for w in v.warnings)
+    v = VAL.V()
+    day_after = (date.fromisoformat(rb) + timedelta(days=1)).isoformat()
+    VAL.check_watch(v, {"sets": [s]}, today=day_after)
+    assert v.errors == [] and any("review_by" in w and "has passed" in w for w in v.warnings), v.warnings
+    v = VAL.V()
+    VAL.check_watch(v, {"sets": [{**s, "review_by": ""}]}, today=rb)
+    assert v.errors == [] and any("no review_by" in w for w in v.warnings), v.warnings

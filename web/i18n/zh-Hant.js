@@ -565,7 +565,8 @@ export default {
   watch_outbreak_none: '疫情來源未附',
   watch_review_by: ({ d }) => `複核期限 ${d}`,
   watch_review_tag: '待複核',
-  watch_review_due: '疫情資訊待複核',
+  watch_review_note: ({ d }) => `已超過複核期限 ${d}：疫情資訊尚未重新查證，航線網路暫不顯示於地圖。請以下方疫情來源的最新公告為準。`,
+  watch_review_note_none: '未設定複核期限：疫情資訊尚未查證，航線網路不顯示於地圖。請以下方疫情來源的最新公告為準。',
   // arrivals.html: short source line in the header, always visible on the board (#61)
   board_disclaimer: '資料來源：疾管署、外交部、交通部 TDX・以各機關最新公告為準',
   // m.html quick check: traveller first screen, staff entry, settings on narrow phones, card next steps (#68);
