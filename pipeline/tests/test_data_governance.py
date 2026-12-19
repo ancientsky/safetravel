@@ -315,7 +315,8 @@ def test_translation_checks_flag_a_changed_number(conn):
     assert I.translation_checks(conn, [good]) == []
     bad = dict(good, description_en="As of 1 October, 8,736 confirmed cases (4,042 deaths); CFR 48.3%.")
     checks = I.translation_checks(conn, [bad])
-    assert [(c["id"], c["field"], c["notes"]) for c in checks] == [("e1", "description_en", ["number 8376 not in the English"])]
+    assert [(c["id"], c["field"], c["notes"]) for c in checks] == [
+        ("e1", "description_en", ["number 8376 not in the English", "number 8736 in the English, not in the Chinese source"])]
     # #53: a changed number blocks that item; it stays pending (no translation row)
     ok, skipped, blocked = I.import_translations(conn, [bad], "m")
     assert (ok, skipped) == (0, 0) and [c["id"] for c in blocked] == ["e1"]

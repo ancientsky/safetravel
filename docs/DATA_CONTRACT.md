@@ -169,7 +169,17 @@ Rules:
   numbers, months, units, contact details, polarity, obligation / prohibition words, number-to-place attribution) and
   has no review for that exact text in the database table `translation_reviews` is not published: the item shows
   CDC's Chinese with `ai: false`, and the overview payload uses the Chinese (`export.held_translations`). Travel-warning
-  translations are held the same way (`mofa.held_translations`).
+  translations are held the same way (`mofa.held_translations`). The number rules (`factcheck.translation_number_notes`)
+  also cover numbers the English adds, decimals, qualifiers (逾 / 至少 / 近 ↔ more than / at least / nearly), cases ↔
+  deaths, 無死亡 ↔ a death count, dates and ordinals; digest summaries (`summary_zh`, `summary_en`) may leave facts out
+  and round (逾13萬 for 130,355), but every number they give must come from the notice (`factcheck.summary_notes`).
+- Held overviews (#53): a current AI overview whose Chinese or English gives a number that is not in what it was
+  written from (`export.overview_source`: the notices' dates, diseases, summaries and CDC text, and the notice count;
+  `factcheck.overview_notes`) and has no review (`translation_reviews`, kind `overview`, for that exact zh + en) is
+  not published: the entry is the fallback with `"ai": false, "pending": true, "held": true`, its text starting with
+  「AI 概況待人工確認…」 / "AI overview held for review…". `held` appears only with `pending: true`. The Gemini job does
+  not store such an overview (`ai_failures`, "high-risk check: …"); the routine's import stores it and
+  `import_translations review --accept ISO` records the review.
 
 ## `sources.json` (per-file sources and licences, #57)
 

@@ -360,6 +360,16 @@ def _overview_batch(conn, client, batch: list[dict], stats: dict) -> None:
         iso = _str(o.get("iso")).upper() if isinstance(o, dict) else ""
         b = by_iso.get(iso)
         if b and _str(o.get("zh")) and _str(o.get("en")):
+            # every number must come from the notices it was written from (#53); otherwise it is not stored, the
+            # country stays pending (export shows the CDC notices) and is retried, like a blocked translation
+            risk = factcheck.overview_notes(X.overview_source(iso, b["_rows"], b["_trans"], b["_geo"]),
+                                            _str(o["zh"]), _str(o["en"]))
+            if risk:
+                C.log.warning("overview: %s blocked: %s", iso, "; ".join(risk)[:200])
+                db.ai_failure_add(conn, "overview", iso, "high-risk check: " + "; ".join(risk))
+                stats["blocked"] = stats.get("blocked", 0) + 1
+                by_iso.pop(iso)
+                continue
             db.put_overview(conn, iso, b["_hash"], _str(o["zh"]), _str(o["en"]), b["notice_count"], client.model)
             db.ai_failure_clear(conn, "overview", iso)
             stats["overviews"] += 1

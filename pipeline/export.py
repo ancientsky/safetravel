@@ -414,6 +414,46 @@ def overview_fingerprint(rows, trans: dict, iso: str, geo: dict | None = None) -
                           *(f"{r['id']}:{r['content_hash']}" for r in rows[:OVERVIEW_MAX_NOTICES]))
 
 
+def overview_source(iso: str, rows, trans: dict, geo: dict | None = None) -> str:
+    """What an overview's facts may come from (#53, factcheck.overview_notes): the payload the model receives (notice
+    count, each notice's date written as 2026年3月2日, disease and Chinese summary), CDC's own headline and text of
+    those notices, and the two-year window the count covers."""
+    p = overview_payload(iso, rows, trans, geo)
+    parts = [f"近兩年 2年 notice_count {p['notice_count']} 則"]
+    for it, r in zip(p["notices"], rows[:OVERVIEW_MAX_NOTICES]):
+        y, m, d = (it["date"] + "--").split("-")[:3]
+        parts.append(f"{int(y)}年{int(m)}月{int(d)}日 {it['disease']} {it['summary']} {r['headline'] or ''} {r['description'] or ''}"
+                     if y.isdigit() and m.isdigit() and d.isdigit() else f"{it['disease']} {it['summary']}")
+    return "\n".join(parts)
+
+
+def held_overviews(conn, rows_by_iso: dict, trans: dict, geo: dict | None = None) -> dict[str, list[str]]:
+    """{iso: notes} for stored overviews whose numbers do not come from what they were written from
+    (factcheck.overview_notes, #53) and that no person accepted (translation_reviews, kind "overview", for that exact
+    zh + en). Such an overview is not published: the export shows the CDC notices instead, as for a stale one."""
+    from . import factcheck
+    if geo is None:
+        geo = C.load_json(C.web_data() / "countries.json", {}) or {}
+    ok = db.reviewed(conn, "overview")
+    out = {}
+    for o in conn.execute("SELECT iso, zh, en FROM overviews"):
+        rs = rows_by_iso.get(o["iso"])
+        if not rs or not o["zh"] or not o["en"]:
+            continue
+        th = overview_text_hash(o["zh"], o["en"])
+        k = ("ov", o["iso"], th, overview_fingerprint(rs, trans, o["iso"], geo))
+        if k not in _check_cache:
+            _check_cache[k] = factcheck.overview_notes(overview_source(o["iso"], rs, trans, geo), o["zh"], o["en"])
+        if _check_cache[k] and (o["iso"], th) not in ok:
+            out[o["iso"]] = _check_cache[k]
+    return out
+
+
+def overview_text_hash(zh: str, en: str) -> str:
+    """Hash of an overview's text (what a review in translation_reviews, kind "overview", accepts)."""
+    return C.sha1(C.nfkc(zh or ""), C.nfkc(en or ""))[:16]
+
+
 def overview_current(o, rows, trans: dict, iso: str, geo: dict | None = None) -> bool:
     """Whether the stored overview `o` (an overviews row) was made from exactly what the model would receive now.
     "v3:" fingerprints compare directly. Older ones ("v2:", and the first id + content_hash form) cover the CDC text
@@ -491,25 +531,37 @@ def build_epidemics(conn, generated_at: str, names: Names, start: date | None = 
     ov_rows = {r["iso"]: r for r in conn.execute("SELECT * FROM overviews")}
     src_rows = rows_by_country(erows)
     geo = C.load_json(C.web_data() / "countries.json", {}) or {}
+    ov_held = held_overviews(conn, src_rows, trans, geo)
+    if ov_held:
+        C.log.warning("overviews held back by the fact check (CDC notices shown until fixed or reviewed): %s",
+                      " ".join(sorted(ov_held)))
     overviews = {}
     for iso in sorted(by_c):
         its = by_c[iso]
         o = ov_rows.get(iso)
-        if o and o["zh"] and o["en"] and overview_current(o, src_rows.get(iso, []), trans, iso, geo):
+        current = bool(o and o["zh"] and o["en"] and overview_current(o, src_rows.get(iso, []), trans, iso, geo))
+        if current and iso not in ov_held:
             overviews[iso] = {"zh": o["zh"], "en": o["en"], "items": len(its), "updated": o["updated"], "ai": True}
         else:
             # no AI overview, or one made from items CDC has since corrected, added or removed, or from a translation
-            # corrected since (#55): never publish it beside the new items; fall back to the CDC notices themselves
+            # corrected since (#55): never publish it beside the new items; fall back to the CDC notices themselves.
+            # A current one whose numbers do not come from its notices (held_overviews, #53) falls back the same way.
             pending = bool(o and o["zh"] and o["en"])
+            held = current and iso in ov_held
             overviews[iso] = {
-                "zh": (f"AI 概況更新中（疾管署更正或新增公告），請以下方疾管署公告為準。" if pending else "")
+                "zh": ("AI 概況待人工確認（數字與疾管署公告不符），請以下方疾管署公告為準。" if held
+                       else "AI 概況更新中（疾管署更正或新增公告），請以下方疾管署公告為準。" if pending else "")
                       + f"近兩年共 {len(its)} 則疫情摘要，最新為「{its[0]['headline_zh']}」。",
-                "en": ("AI overview being updated (Taiwan CDC corrected or added a notice); rely on the CDC notices "
-                       "below. " if pending else "")
+                "en": ("AI overview held for review (its figures do not match the CDC notices); rely on the CDC "
+                       "notices below. " if held
+                       else "AI overview being updated (Taiwan CDC corrected or added a notice); rely on the CDC "
+                       "notices below. " if pending else "")
                       + f"{len(its)} epidemic digests in the past two years; latest: {its[0]['headline_en']}.",
                 "items": len(its), "updated": C.today().isoformat(), "ai": False}
             if pending:
                 overviews[iso]["pending"] = True
+            if held:
+                overviews[iso]["held"] = True
     return {"generated_at": generated_at, "window_start": start.isoformat(), "items": items, "overviews": overviews}
 
 

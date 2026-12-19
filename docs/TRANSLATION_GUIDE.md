@@ -106,7 +106,11 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    review for that exact text — the site shows CDC's / MOFA's Chinese (labelled "Translation pending · Chinese original
    shown" in English) and the next `pending` offers the item again with its `held` reasons. To see them:
    `python pipeline/import_translations.py review` (prints `held: <key> <kind> <id> <field>: … | <reasons>` and
-   "review: N translations held back (Chinese shown), accepted now M"). Only a person who has compared the two may run
+   "review: N translations held back (Chinese shown), accepted now M; overviews held back (CDC notices shown): K").
+   AI overviews are checked the same way (#53): every number of the Chinese and of the English must come from the
+   notices in the input file (a notice's date, count, summary or CDC text, or the notice count; totals of listed counts
+   and rounding with the right 逾 / 近 are fine). The import stores a failing overview but the export shows the CDC
+   notices (`held: ISO overview: …`) until it is rewritten or accepted with `--accept ISO`. Only a person who has compared the two may run
    `python pipeline/import_translations.py review --accept <key> --reviewer NAME` (repeat `--accept` for several); the
    routine never accepts on its own. An accepted text that is later edited needs a new review.
 7. **Commit and push** — only `data/safetravel.db`, `web/data/` and `data/manual/travelmed_lines_en.json`, staged by
@@ -148,6 +152,9 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
 - Country names in standard short English form; `data/manual/country_names.json` is the reference. Truncated source
   abbreviations: `日` next to 尼日 in the area list = Niger; `印` with 印尼 in the area list = Indonesia; `泊爾` = Nepal.
 - Keep source inconsistencies as written; do not reconcile numbers across items.
+- Summaries may leave numbers out but not change them (#53): every number in `summary_zh` / `summary_en` must be in the
+  notice (rounded only towards its 逾 / 近: 逾13萬 for 130,355, never 逾3000 for 2,746), with the same noun (cases stay
+  cases, deaths stay deaths); a total of two or three listed counts is accepted.
 
 ## Overview rules
 
@@ -158,6 +165,8 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
   notable event with month and year. Mention the notice count naturally ("近兩年共 23 則疫情通報" / "23 notices in the past two years").
 - Strictly from the notices: no invented facts, no medical advice. When notices are regional or global roundups that
   merely mention the country, say so instead of attributing figures to it.
+- Every number (count, date, notice count, percentage) must be one the notices give, with the same 逾 / 近 and the same
+  noun; the fact check holds an overview that does not (#53, see step 6).
 
 ## Travel-warning rules (MOFA / BOCA)
 

@@ -181,6 +181,14 @@ def held_items(conn: sqlite3.Connection) -> list[dict]:
                         "zh": (r[2] if r else "") or "", "notes": notes})
     for h, (zh, en, notes) in mofa.held_translations(conn).items():
         out.append({"kind": "warning", "hash": h, "id": "", "field": "en", "zh": zh, "en": en, "notes": notes})
+    # country overviews whose figures do not come from their notices (#53): keyed by ISO, accepted for that exact text
+    conn.row_factory = sqlite3.Row
+    rows_by_iso = X.rows_by_country(X.epidemic_rows(conn, C.window_start()))
+    ovs = {r["iso"]: r for r in conn.execute("SELECT iso, zh, en FROM overviews")}
+    for iso, notes in sorted(X.held_overviews(conn, rows_by_iso, X.published_translations(conn)).items()):
+        o = ovs[iso]
+        out.append({"kind": "overview", "hash": iso, "id": iso, "field": "overview", "zh": o["zh"], "en": o["en"],
+                    "notes": notes})
     return out
 
 
@@ -195,6 +203,9 @@ def review(conn: sqlite3.Connection, accept=(), reviewer: str = "") -> tuple[lis
             if it["hash"] in accept or (it["id"] and it["id"] in accept):
                 if it["kind"] == "digest":
                     db.put_review(conn, "digest", it["hash"], X.translation_text_hash(trans[it["hash"]]),
+                                  reviewer or "manual (review)", "; ".join(it["notes"]))
+                elif it["kind"] == "overview":
+                    db.put_review(conn, "overview", it["hash"], X.overview_text_hash(it["zh"], it["en"]),
                                   reviewer or "manual (review)", "; ".join(it["notes"]))
                 else:
                     db.put_review(conn, "warning", it["hash"], C.sha1(C.nfkc(it["en"])), reviewer or "manual (review)",
@@ -264,6 +275,13 @@ def _print_blocked(blocked: list[dict], accepted: list[dict], check: bool) -> No
               "re-run with --accept <key> for each")
 
 
+def data_isos(path) -> set[str]:
+    try:
+        return set(json.loads(Path(path).read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("kind", choices=["translations", "overviews", "diseases", "warnings", "travelmed", "review"])
@@ -286,7 +304,9 @@ def main() -> None:
             print(f"accepted by hand: {h}")
         for it in left:
             print(f"held: {it['hash']} {it['kind']} {it['id']} {it['field']}: {str(it['zh'])[:60]} | {'; '.join(it['notes'])}")
-        print(f"review: {len({i['hash'] for i in left})} translations held back (Chinese shown), accepted now {len(done)}")
+        n_ov = len({i["hash"] for i in left if i["kind"] == "overview"})
+        print(f"review: {len({i['hash'] for i in left if i['kind'] != 'overview'})} translations held back (Chinese shown), "
+              f"accepted now {len(done)}; overviews held back (CDC notices shown): {n_ov}")
         return
     if not a.path:
         ap.error("path is required")
@@ -334,7 +354,14 @@ def main() -> None:
         for iso in changed:
             print(f"changed since pending: {iso} (CDC corrected, added, removed or aged out a notice, or its Chinese "
                   "summary changed, e.g. translated after pending); not imported, still pending")
-        print(f"{a.kind}: imported {ok}, skipped {skipped}, changed since pending {len(changed)}")
+        conn = db.connect(a.db)  # creates translation_reviews on databases older than the table
+        held = [it for it in held_items(conn) if it["kind"] == "overview" and it["hash"] in data_isos(a.path)]
+        for it in held:
+            print(f"held: {it['hash']} overview: {'; '.join(it['notes'])}")
+        if held:
+            print("held overviews are stored but not published (the CDC notices are shown) until the overview is "
+                  "rewritten, or checked by hand and accepted: python -m pipeline.import_translations review --accept ISO")
+        print(f"{a.kind}: imported {ok}, skipped {skipped}, changed since pending {len(changed)}, held {len(held)}")
         return
     print(f"{a.kind}: imported {ok}, skipped {skipped}")
 
