@@ -1139,3 +1139,9 @@ button.chg:hover { background: var(--surface-2); border-color: var(--border); }
   .mal-table td.mal-flag:empty { display: none; }
 }
 @media print { .mal-cta { display: none; } }
+
+/* multi-country outbreak report: the whole reminder is visible text, also on phones (#58) */
+.epi-multi { cursor: default; }
+.epi-multi-note { margin: 2px 0 4px; padding-left: 8px; border-left: 3px solid var(--border-strong); color: var(--fg-dim); font-size: calc(13.5px * var(--ts)); }
+/* CDC levels unknown (alerts.json missing or incomplete, #41): like "none", dashed, but with its own text */
+.big.c-n .big-n { border-style: dashed; color: var(--fg-mute); }

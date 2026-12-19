@@ -423,4 +423,11 @@ export default {
   csv_cdc_time: '疾管署資料時間',
   // #71: the 5-minute refresh changed the "in session now" list (announced in the count line)
   cl_count_changed: '時段已變動，依公告本時段有門診的院所更新為 {n} 家',
+  // #40: footnote for mainland China / Hong Kong / Macau (Mainland Affairs Council ratings)
+  card_disclaimer_mac: '中國大陸、香港、澳門的旅遊警示燈號由陸委會發布，為參考資訊；是否前往請自行審慎評估，最新燈號以陸委會公告為準。',
+  // #47: city / airport index not loaded yet in the search box
+  search_places_loading: '正在載入城市與機場清單…',
+  search_places_failed: '城市與機場清單暫時無法載入，稍後自動重試（國名仍可搜尋）',
+  // #41: CDC levels unknown on the card (alerts.json missing or incomplete)
+  card_cdc_unknown: '等級無法判定（資料未載入）',
 };

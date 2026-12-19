@@ -586,4 +586,15 @@ export default {
   m_set_dark: 'Dark',
   m_airport_label: ({ name, code }) => (name ? `${name} ${code}` : code),
   m_airport_nodata: ({ ap }) => `No flight data for ${ap} right now, so upcoming flights cannot be checked (this does not mean none are risky). See all flights or pick another airport.`,
+  // #40: mainland China / Hong Kong / Macau are rated by the Mainland Affairs Council, not MOFA
+  m_mac_title: 'MAC travel advisory (mainland China, Hong Kong, Macau)',
+  wl_legend_title_mac: 'MAC travel advisory level',
+  panel_wl_note_mac: 'Travel advisories for mainland China, Hong Kong and Macau are issued by the Mainland Affairs Council (MAC) as reference information. Check the latest MAC notice before you travel.',
+  // #41: alerts.json missing or incomplete on the map page
+  panel_brief_health_unknown: 'Advisory levels could not be loaded, so Taiwan CDC’s level for this destination cannot be determined right now (this does not mean there is no notice).',
+  // #47: city / airport index not loaded yet in a search box
+  places_loading: 'Loading cities and airports…',
+  places_failed: 'City and airport list unavailable, retrying shortly (country names still work)',
+  // #48: new advisory data applied in place
+  m_data_updated: 'Advisory data updated',
 };

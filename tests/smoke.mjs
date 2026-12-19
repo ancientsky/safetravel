@@ -36,13 +36,17 @@ function record(name, ok, detail = '') {
 }
 
 // Runs one named check. Errors are recorded and the remaining checks still run.
+// ONLY=<regex> (env) runs just the checks whose name matches (the others are skipped, not recorded).
+const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 async function check(name, fn) {
+  if (ONLY && !ONLY.test(name)) return true;
   try {
     const detail = await fn();
     record(name, true, typeof detail === 'string' ? detail : '');
     return true;
   } catch (err) {
     record(name, false, (err && err.message ? err.message : String(err)).split('\n')[0]);
+    if (process.env.DEBUG_STACK) console.log(err?.stack);
     return false;
   }
 }
@@ -1394,10 +1398,28 @@ async function run(browser) {
     const add = async (r) => { const res = await r.fetch(); const j = await res.json(); j.items = [multi, single, ...(j.items || [])]; return r.fulfill({ response: res, json: j }); };
     await pm.route('**/data/epidemics-recent.json*', add);
     await pm.route('**/data/epidemics.json*', add);
-    const mItems = () => pm.$$eval('[data-testid="country-card"] .n-item', (lis) => lis.slice(0, 2).map((li) => ({
-      h: li.querySelector('h3').textContent, tag: li.querySelector('[data-testid="news-multi"]')?.getAttribute('title') || '',
+    // the reminder is visible text inside the item (not a tooltip), on screen at phone widths (#58)
+    // (pages have a strict CSP: no eval, so the visibility test is written out in each evaluator)
+    const mItems = () => pm.$$eval('[data-testid="country-card"] .n-item', (lis) => { const seenF = (el) => { if (!el) return ''; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth + 1 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('.sr-only') ? el.textContent : ''; };
+    return lis.slice(0, 2).map((li) => ({
+      h: li.querySelector('h3').textContent, tag: seenF(li.querySelector('[data-testid="news-multi-note"]')),
       text: li.querySelector('[data-testid="news-multi"]')?.textContent || '',
-      chips: [...li.querySelectorAll('.m-chip[data-iso]')].map((c) => c.dataset.iso).join(), src: !!li.querySelector('a[href*="cdc.gov.tw"]') })));
+      chips: [...li.querySelectorAll('.m-chip[data-iso]')].map((c) => c.dataset.iso).join(), src: !!li.querySelector('a[href*="cdc.gov.tw"]') })); });
+    const tripItems = () => pm.$$eval('#card .epi-item', (lis) => { const seenF = (el) => { if (!el) return ''; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth + 1 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('.sr-only') ? el.textContent : ''; };
+    return lis.slice(0, 2).map((li) => ({
+      h: li.querySelector('.epi-title').textContent, tag: seenF(li.querySelector('[data-testid="epi-multi-note"]')), src: !!li.querySelector('a[href*="cdc.gov.tw"]') })); });
+    await pm.setViewportSize({ width: 320, height: 640 });
+    await pm.goto(new URL('m.html?role=public#/c/VN', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="country-card"] .n-item', { timeout: 10000 });
+    await pm.locator('[data-testid="country-card"] .n-item').first().scrollIntoViewIfNeeded();
+    const vn320 = await mItems();
+    await pm.goto(new URL('trip.html?lang=en#VN', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#card .epi-list:not([aria-busy]) .epi-item', { timeout: 10000 });
+    await pm.locator('#card .epi-item').first().scrollIntoViewIfNeeded();
+    const trip320en = await tripItems();
+    await pm.setViewportSize({ width: 390, height: 844 });
     await pm.goto(new URL('m.html?role=public#/c/VN', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('[data-testid="country-card"] .n-item', { timeout: 10000 });
     const vn = await mItems();
@@ -1409,16 +1431,300 @@ async function run(browser) {
     const usEn = await mItems();
     await pm.goto(new URL('trip.html?lang=zh-Hant#VN', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('#card .epi-list:not([aria-busy]) .epi-item', { timeout: 10000 });
-    const trip = await pm.$$eval('#card .epi-item', (lis) => lis.slice(0, 2).map((li) => ({
-      h: li.querySelector('.epi-title').textContent, tag: li.querySelector('[data-testid="epi-multi"]')?.getAttribute('title') || '', src: !!li.querySelector('a[href*="cdc.gov.tw"]') })));
+    await pm.locator('#card .epi-item').first().scrollIntoViewIfNeeded();
+    const trip = await tripItems();
     await ctx.close();
+    assert(/摘要不一定/.test(vn320[0]?.tag) && !vn320[1]?.tag, `m.html 320 px reminder ${JSON.stringify(vn320)}`);
+    assert(/another country/.test(trip320en[0]?.tag) && !trip320en[1]?.tag, `trip.html 320 px en reminder ${JSON.stringify(trip320en)}`);
     assert(/測試全球/.test(vn[0]?.h) && /摘要不一定/.test(vn[0].tag) && vn[0].text.startsWith('多國報導') && vn[0].chips.startsWith('VN,') && vn[0].src, `VN multi ${JSON.stringify(vn[0])}`);
     assert(/測試越南/.test(vn[1]?.h) && !vn[1].tag && vn[1].chips === 'VN', `VN single ${JSON.stringify(vn[1])}`);
     assert(us[0]?.chips.startsWith('US,') && us[0].tag, `US ${JSON.stringify(us[0])}`);
     assert(usEn[0]?.text.startsWith('Multi-country report') && /another country/.test(usEn[0].tag), `US en ${JSON.stringify(usEn[0])}`);
     assert(/測試全球/.test(trip[0]?.h) && /摘要不一定/.test(trip[0].tag) && trip[0].src && /測試越南/.test(trip[1]?.h) && !trip[1].tag, `trip ${JSON.stringify(trip)}`);
     assert(!errs.length, errs[0]);
-    return 'VN / US cards (zh, en) and trip.html#VN: multi-country tag only on the 5-country report, card country first, CDC link present';
+    return 'VN / US cards (zh, en) and trip.html#VN (320 / 390 px): multi-country tag + visible reminder only on the 5-country report, card country first, CDC link present';
+  });
+
+  // ---- reopened #41 #43 #47 #48 #40: synthetic data through page.route, no live sources ----
+  const realAlerts = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+  const jsonRoute = (body) => (r) => r.fulfill({ contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+  await check('#41 malformed / incomplete alerts.json = levels unknown (not 0): m.html card + news filter, map legend / tiles / panel, board', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    const ten = Object.fromEntries(Object.entries(realAlerts.countries).slice(0, 10));
+    const strip = (k) => { const a = structuredClone(realAlerts); delete a[k]; return a; };
+    const badLevel = structuredClone(realAlerts);
+    for (const v of Object.values(badLevel.countries)) v.max_level = String(v.max_level);
+    const badMax = structuredClone(realAlerts); // a level 3 row under max_level 0
+    badMax.countries.CD.max_level = 0;
+    const variants = {
+      'countries is a list': { ...realAlerts, countries: Object.values(realAlerts.countries) },
+      'max_level not a number': badLevel,
+      'max_level below its rows': badMax,
+      'no levels': strip('levels'),
+      'no generated_at': strip('generated_at'),
+      'empty countries': { ...realAlerts, countries: {} },
+      'truncated (10 countries)': { ...realAlerts, countries: ten },
+      'not JSON': '{"generated_at": "2026-12-19T00:00:00+08:00", "countries": {',
+    };
+    let body = null;
+    await pm.route('**/data/alerts.json*', (r) => jsonRoute(body)(r));
+    const out = [];
+    for (const [name, doc] of Object.entries(variants)) {
+      body = doc;
+      await pm.goto(new URL(`m.html?role=public&v=${out.length}#/c/JP`, BASE_URL).href, { waitUntil: 'load' }); // a new document each time
+      await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+      const card = await pm.locator('[data-testid="country-card"]').textContent();
+      const failed = await pm.locator('[data-testid="country-card"] [data-testid="levels-failed"]').count();
+      out.push({ name, ok: failed === 1 && !/目前沒有針對此地/.test(card) });
+    }
+    // the outbreak filter "level 2+ countries": unknown levels → the failure notice, never "none right now"
+    body = variants['max_level not a number'];
+    await pm.goto(new URL('m.html?role=public#/news', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#view-news [data-nrisk="1"]', { timeout: 10000 });
+    await pm.tap('#view-news [data-nrisk="1"]');
+    const newsUnknown = await pm.locator('#view-news').textContent();
+    const newsUnknownFail = await pm.locator('#view-news [data-testid="levels-failed"]').count();
+    // news file failed (levels fine): the failure notice with a retry, under either filter
+    body = realAlerts;
+    let newsFail = true;
+    await pm.route('**/data/epidemics-recent.json*', (r) => (newsFail ? r.fulfill({ status: 500, body: 'down' }) : r.continue()));
+    await pm.goto(new URL('m.html?role=public&v=news#/news', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#view-news [data-testid="news-failed"]', { timeout: 10000 });
+    await pm.tap('#view-news [data-nrisk="1"]');
+    const newsFailed = await pm.locator('#view-news').textContent();
+    newsFail = false;
+    await pm.tap('#view-news [data-retry-news]');
+    await pm.waitForSelector('#view-news .n-item', { timeout: 10000 });
+    // map page: legend, level tiles, panel and the board, each with a malformed file
+    body = variants['truncated (10 countries)'];
+    await pm.setViewportSize({ width: 1280, height: 800 });
+    await pm.goto(new URL('./', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="legend-levels-failed"]', { timeout: 20000 });
+    const map = await pm.evaluate(() => ({
+      tiles: [...document.querySelectorAll('[data-testid^="tile-"] .tile-val')].map((b) => b.textContent.trim()),
+      legend: [...document.querySelectorAll('.legend-list:not(.legend-flights) b')].map((b) => b.textContent.trim()),
+    }));
+    await pm.evaluate(() => window.__safetravel.openCountry('CD'));
+    await pm.waitForSelector('[data-testid="country-panel"] [data-testid="panel-levels-failed"]', { timeout: 10000 });
+    const panel = await pm.locator('[data-testid="country-panel"]').textContent();
+    await pm.goto(new URL('arrivals.html', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#arrivals .arr-row', { timeout: 15000 });
+    const board = await pm.evaluate(() => document.querySelector('[data-testid="arrivals-levels-failed"]')?.hidden === false);
+    await ctx.close();
+    const bad = out.filter((o) => !o.ok).map((o) => o.name);
+    assert(!bad.length, `card shows levels for: ${bad.join(', ')}`);
+    assert(newsUnknownFail === 1 && !/目前沒有/.test(newsUnknown), `news L2+ with unknown levels: ${newsUnknown.slice(0, 120)}`);
+    assert(/資料暫時無法載入/.test(newsFailed) && !/目前沒有/.test(newsFailed), `news failed: ${newsFailed.slice(0, 120)}`);
+    assert(map.tiles.slice(0, 4).every((v) => v === '—'), `tiles ${map.tiles}`);
+    assert(map.legend.length >= 4 && map.legend.every((v) => v === '—'), `legend ${map.legend}`);
+    assert(/等級不明/.test(panel) && !/目前沒有針對此地|未發布針對性/.test(panel), `panel ${panel.slice(0, 160)}`);
+    assert(board, 'board shows no "levels unknown" notice');
+    assert(!errs.length, errs[0]);
+    return `${out.length} malformed variants → unknown on the card; news filter + news failure + retry; map tiles/legend "—", panel unknown; board notice`;
+  });
+
+  await check('#43 m.html bottom bar: Enter / Space on a tab moves focus to the new view\'s heading (aria-current kept); a tap does not; a refresh keeps it; English too', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    await pm.goto(new URL('m.html?role=officer#/', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const where = () => pm.evaluate(() => {
+      const e = document.activeElement;
+      return { h: e.matches('h2') && !!e.closest('#m-main [data-view]:not([hidden])') ? e.textContent.trim() : '', tag: `${e.tagName}${e.dataset.testid ? `#${e.dataset.testid}` : ''}`,
+        cur: document.querySelector('.m-tab[aria-current="page"]')?.dataset.tab || '' };
+    });
+    const press = async (tab, key) => { await pm.focus(`[data-testid="tab-${tab}"]`); await pm.keyboard.press(key); await pm.waitForTimeout(150); return where(); };
+    const news = await press('news', 'Enter');
+    await pm.waitForSelector('#view-news .n-item', { timeout: 10000 });
+    const newsLater = await where(); // the view re-rendered when the news arrived
+    const flights = await press('flights', ' ');
+    await pm.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // the minute refresh re-renders the view
+    await pm.waitForTimeout(800);
+    const flightsLater = await where();
+    const home = await press('home', 'Enter');
+    await pm.tap('[data-testid="tab-news"]');
+    await pm.waitForTimeout(200);
+    const tapped = await where();
+    await pm.click('[data-testid="lang-toggle"]');
+    await pm.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 3000 });
+    const en = await press('flights', 'Enter');
+    await ctx.close();
+    assert(news.h === '疫情快訊' && news.cur === 'news' && newsLater.h === '疫情快訊', `news: ${JSON.stringify([news, newsLater])}`);
+    assert(flights.h === '入境航班' && flights.cur === 'flights' && flightsLater.h === '入境航班', `flights: ${JSON.stringify([flights, flightsLater])}`);
+    assert(home.h && home.cur === 'home', `home: ${JSON.stringify(home)}`);
+    assert(!tapped.h && tapped.cur === 'news', `tap moved focus: ${JSON.stringify(tapped)}`);
+    assert(en.h === 'Arrivals' && en.cur === 'flights', `en: ${JSON.stringify(en)}`);
+    assert(!errs.length, errs[0]);
+    return `Enter → h2 "${news.h}", Space → "${flights.h}" (kept over a refresh), home → "${home.h}"; tap leaves focus; en → "${en.h}"`;
+  });
+
+  await check('#47 place search while the place index loads or failed: "loading" / "retrying", never "no results"; results fill in by themselves (m.html, map, trip.html)', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let release;
+    let gate = new Promise((r) => { release = r; });
+    let fail = 0; // the next n requests for places.json fail
+    const n = { pl: 0 };
+    await pm.route('**/data/places.json*', async (r) => { n.pl++; if (fail > 0) { fail--; return r.fulfill({ status: 503, body: '' }); } await gate; return r.continue(); });
+    const status = (sel) => pm.evaluate((s) => ({ st: document.querySelector(`${s} [data-testid="places-status"]`)?.dataset.state || '', text: document.querySelector(s)?.textContent || '' }), sel);
+    // m.html: still loading → "loading"; released → the airport shows up without another keystroke
+    await pm.goto(new URL('m.html?role=public', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    await pm.focus('#m-q');
+    await pm.keyboard.type('成田');
+    await pm.waitForSelector('#m-results [data-testid="places-status"]', { timeout: 3000 });
+    const mLoading = await status('#m-results');
+    release();
+    await pm.waitForFunction(() => [...document.querySelectorAll('#m-results li[data-iso] .r-sub')].some((s) => s.textContent.startsWith('NRT')), null, { timeout: 5000 });
+    const mDone = await status('#m-results');
+    // map page search: the file fails first → "retrying"; it is fetched again by itself and the result appears
+    fail = 1;
+    await pm.setViewportSize({ width: 1280, height: 800 });
+    await pm.goto(new URL('./', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="map"] path.country', { timeout: 20000 });
+    const before = n.pl;
+    await pm.focus('#search-input');
+    await pm.keyboard.type('成田');
+    await pm.waitForSelector('#search-list [data-testid="places-status"][data-state="failed"]', { timeout: 5000 });
+    const iFailed = await status('#search-list');
+    await pm.waitForFunction(() => [...document.querySelectorAll('#search-list [role="option"] .opt-meta')].some((s) => s.textContent.trim() === 'NRT'), null, { timeout: 8000 });
+    const iDone = await status('#search-list');
+    const reqs = n.pl - before;
+    // trip.html: loading → "loading" (also in the screen reader status line), then the result
+    gate = new Promise((r) => { release = r; });
+    await pm.setViewportSize({ width: 390, height: 844 });
+    await pm.goto(new URL('trip.html', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#q', { timeout: 10000 });
+    await pm.focus('#q');
+    await pm.keyboard.type('成田');
+    await pm.waitForSelector('[data-testid="places-status"]', { timeout: 3000 });
+    const tLoading = await pm.evaluate(() => ({ st: document.querySelector('[data-testid="places-status"]').dataset.state, list: document.querySelector('[data-testid="places-status"]').closest('[role="listbox"]').textContent, live: document.querySelector('#q-status')?.textContent || '' }));
+    release();
+    await pm.waitForFunction(() => [...document.querySelectorAll('[role="listbox"] .opt-place .opt-alt')].some((s) => s.textContent.startsWith('NRT')), null, { timeout: 5000 });
+    await ctx.close();
+    assert(mLoading.st === 'loading' && /載入城市與機場/.test(mLoading.text) && !/找不到/.test(mLoading.text), `m.html loading: ${JSON.stringify(mLoading)}`);
+    assert(!mDone.st && !/找不到/.test(mDone.text), `m.html after: ${JSON.stringify(mDone)}`);
+    assert(/自動重試/.test(iFailed.text) && !/找不到/.test(iFailed.text), `map search failed: ${JSON.stringify(iFailed)}`);
+    assert(!iDone.st && reqs === 2, `map search after: ${JSON.stringify(iDone)}, ${reqs} requests`);
+    assert(tLoading.st === 'loading' && !/找不到/.test(tLoading.list) && (!tLoading.live || /載入/.test(tLoading.live)), `trip loading: ${JSON.stringify(tLoading)}`);
+    assert(!errs.length, errs[0]);
+    return 'm.html loading → NRT; map: failed → retried once by itself → NRT; trip.html loading → NRT; never "no results" meanwhile';
+  });
+
+  await check('#48 new advisory data (meta.json): m.html and the board update in place — same card / tab, scroll and focus, no reload; new code still reloads', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    const genA = '2026-12-19T06:00:00+08:00';
+    const genB = '2026-12-19T18:00:00+08:00';
+    const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    const alertsB = structuredClone(realAlerts);
+    alertsB.generated_at = genB;
+    alertsB.countries.JP.alerts.unshift({ disease: '測試新疫病', level: 3, effective: today, area_zh: '', area_en: '', iso_sub: '' });
+    alertsB.countries.JP.max_level = 3;
+    let gen = genA;
+    let code = 'c1';
+    await pm.route('**/data/meta.json*', (r) => jsonRoute({ generated_at: gen })(r));
+    await pm.route('**/version.json*', (r) => jsonRoute({ code })(r));
+    await pm.route('**/data/alerts.json*', (r) => jsonRoute(gen === genB ? alertsB : realAlerts)(r));
+    // m.html traveller card JP, scrolled, keyboard on the trip link
+    await pm.goto(new URL('m.html?role=public&refreshEvery=1#/c/JP', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="country-card"][data-iso="JP"]', { timeout: 10000 });
+    await pm.evaluate(() => { window.__noReload = 1; });
+    await pm.focus('[data-testid="country-card"] [data-testid="card-clinics"]');
+    await pm.evaluate(() => window.scrollTo({ top: 300 }));
+    await pm.waitForTimeout(1500);
+    const y0 = await pm.evaluate(() => Math.round(scrollY));
+    gen = genB;
+    await pm.waitForFunction((g) => document.documentElement.dataset.dataVersion === g, genB, { timeout: 8000 });
+    const m = await pm.evaluate(() => ({
+      same: window.__noReload === 1, iso: document.querySelector('[data-testid="country-card"]')?.dataset.iso, hash: location.hash,
+      text: document.querySelector('[data-testid="country-card"]').textContent, focus: document.activeElement?.dataset.testid || document.activeElement?.tagName,
+      y: Math.round(scrollY), pending: document.documentElement.dataset.reloadPending || '',
+    }));
+    // new site code: still a (deferred) reload
+    code = 'c2';
+    await pm.waitForFunction(() => document.documentElement.dataset.reloadPending === 'code', null, { timeout: 8000 });
+    // the standalone board: a JP flight's row turns level 3 in place, keyboard focus stays on it
+    gen = genA;
+    code = 'c1';
+    const now = Date.now();
+    const t8 = (min) => new Date(now + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';
+    const fl = (id, min, country) => ({ id, airport: 'TPE', flight: `JL ${id}`, airline: 'JL', codeshares: [], from: 'NRT', from_zh: '東京', from_en: 'Tokyo', country, lat: 35.7, lon: 140.3,
+      terminal: '2', gate: 'D5', checkpoint: 'C', apron: '', scheduled: t8(min), estimated: t8(min), actual: null, status: 'on_time', status_zh: '準時', status_en: 'ON TIME', aircraft: 'B789' });
+    await pm.route('**/data/arrivals.json*', (r) => jsonRoute({ generated_at: t8(0), source: 'tdx', endpoint: 'test', tdx_updated: t8(0), window: { from: t8(-120), to: t8(240) },
+      refresh_minutes: { day: 10, night: 30 }, quota: null, airports: { TPE: { name_zh: '桃園', name_en: 'Taoyuan', lat: 25.08, lon: 121.23, flights: 2, checkpoints: [] } },
+      flights: [fl('801', 15, 'JP'), fl('803', 25, 'JP')] })(r));
+    await pm.setViewportSize({ width: 1024, height: 768 });
+    await pm.goto(new URL('arrivals.html?refreshEvery=1', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#arrivals .arr-row[data-id="803"]', { timeout: 15000 });
+    await pm.evaluate(() => { window.__noReload = 1; });
+    await pm.focus('#arrivals .arr-row[data-id="803"] .arr-hit');
+    await pm.waitForTimeout(1500);
+    const lvlA = await pm.getAttribute('#arrivals .arr-row[data-id="803"]', 'class');
+    gen = genB;
+    await pm.waitForFunction((g) => document.documentElement.dataset.dataVersion === g, genB, { timeout: 8000 });
+    const b = await pm.evaluate(() => ({
+      same: window.__noReload === 1, cls: document.querySelector('#arrivals .arr-row[data-id="803"]')?.className || '',
+      focus: document.activeElement?.closest('.arr-row')?.dataset.id || document.activeElement?.tagName, pending: document.documentElement.dataset.reloadPending || '',
+    }));
+    await ctx.close();
+    assert(m.same && m.iso === 'JP' && m.hash === '#/c/JP' && !m.pending, `m.html reloaded or left the card: ${JSON.stringify({ ...m, text: '' })}`);
+    assert(/測試新疫病/.test(m.text) && /第三級/.test(m.text), 'm.html card does not show the new data');
+    assert(m.focus === 'card-clinics' && Math.abs(m.y - y0) <= 2, `focus ${m.focus}, scroll ${y0} → ${m.y}`);
+    assert(!/lvl-3/.test(lvlA) && b.same && /lvl-3/.test(b.cls) && b.focus === '803' && !b.pending, `board: before "${lvlA}", after ${JSON.stringify(b)}`);
+    assert(!errs.length, errs[0]);
+    return `m.html JP card: new L3 row in place, focus + scroll (${m.y}) kept; new code → reload pending; board row 803 → lvl-3 with focus kept`;
+  });
+
+  await check('#40 CN / HK / MO: rated by the Mainland Affairs Council — titled 陸委會 / MAC with its own link on m.html, trip.html and the map panel', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    const mCard = async (iso) => {
+      await pm.evaluate((x) => { location.hash = `#/c/${x}`; }, iso);
+      await pm.waitForSelector(`[data-testid="country-card"][data-iso="${iso}"] [data-testid="card-wl"] a[href]`, { timeout: 10000 });
+      return pm.evaluate(() => { const b = document.querySelector('[data-testid="card-wl"]'); return { h: b.querySelector('h3').textContent, src: b.dataset.src, link: b.querySelector('a[href]').href }; });
+    };
+    await pm.goto(new URL('m.html?role=public#/', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const m = {};
+    for (const iso of ['CN', 'HK', 'MO', 'JP']) m[iso] = await mCard(iso);
+    await pm.click('[data-testid="lang-toggle"]');
+    await pm.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 3000 });
+    m.HKen = await mCard('HK');
+    await pm.goto(new URL('trip.html?lang=zh-Hant#CN', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#card .rate-mofa .rate-kicker', { timeout: 10000 });
+    const trip = await pm.evaluate(() => ({ kicker: document.querySelector('#card .rate-mofa .rate-kicker').textContent, disc: document.querySelector('#card .card-disc').textContent,
+      link: document.querySelector('#card .rate-mofa a.rate-link')?.href || '' }));
+    await pm.setViewportSize({ width: 1280, height: 800 });
+    await pm.goto(new URL('./?lang=zh-Hant', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="map"] path.country', { timeout: 20000 });
+    await pm.evaluate(() => window.__safetravel.openCountry('CN'));
+    await pm.waitForSelector('[data-testid="country-panel"] .psec-wl', { timeout: 10000 });
+    const panel = await pm.evaluate(() => ({ sec: document.querySelector('.psec-wl h3').textContent, note: document.querySelector('.psec-wl .wl-note:last-child')?.textContent || '',
+      link: document.querySelector('.psec-wl a.tl-link')?.href || '', rate: document.querySelector('.panel-rates')?.textContent || '' }));
+    await ctx.close();
+    for (const iso of ['CN', 'HK', 'MO']) {
+      assert(/^陸委會/.test(m[iso].h) && !/外交部/.test(m[iso].h) && m[iso].src === 'mac' && /mac\.gov\.tw/.test(m[iso].link), `m.html ${iso}: ${JSON.stringify(m[iso])}`);
+    }
+    assert(/^外交部/.test(m.JP.h) && /boca\.gov\.tw/.test(m.JP.link), `m.html JP: ${JSON.stringify(m.JP)}`);
+    assert(/^MAC travel advisory/.test(m.HKen.h), `m.html HK en: ${m.HKen.h}`);
+    assert(/^陸委會/.test(trip.kicker) && /陸委會/.test(trip.disc) && !/外交部說明/.test(trip.disc) && /mac\.gov\.tw/.test(trip.link), `trip: ${JSON.stringify(trip)}`);
+    assert(/陸委會旅遊警示/.test(panel.sec) && /陸委會/.test(panel.note) && !/外交部提供/.test(panel.note) && /mac\.gov\.tw/.test(panel.link) && /陸委會旅遊警示/.test(panel.rate),
+      `panel: ${JSON.stringify(panel)}`);
+    assert(!errs.length, errs[0]);
+    return `m.html CN/HK/MO "${m.CN.h}" (en "${m.HKen.h}"), JP "${m.JP.h}"; trip.html CN "${trip.kicker}"; map panel "${panel.sec}" + MAC note`;
   });
 
   await check('m.html checkpoints: TPE A–D buttons (several at once), gate-TBD flights at every checkpoint of their terminal, choice remembered', async () => {
@@ -1485,7 +1791,7 @@ async function run(browser) {
       })),
     };
   };
-  const l2iso = await page.evaluate(() => Object.entries(window.__safetravel.state.data.alerts.countries).find(([k, v]) => v.max_level === 2 && k !== 'CN')?.[0]);
+  const l2iso = Object.entries(JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8')).countries).find(([k, v]) => v.max_level === 2 && k !== 'CN')?.[0];
 
   await check('m.html + arrivals.html: alerts.json failing means "levels unknown" (official link, retry), never "none" / "no risky flights"', async () => {
     const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

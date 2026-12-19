@@ -1,6 +1,6 @@
 // Country detail panel: advisories, MOFA/MAC travel warning, AI overview (typewriter), epidemic timeline.
 import {
-  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode,
+  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, levelsKnown, CDC_LEVELS_URL,
 } from './state.js';
 import {
   t, isEn, countryName, countryAltName, diseaseName, levelFull, levelShort, levelInstruction,
@@ -163,10 +163,16 @@ export function createPanel({ root, map }) {
     const mac = w?.source === 'mac';
     const wl = warnLevel(iso);
     const part = warnPartial(iso);
-    const cdc = `<div class="rate${mofaMode() ? '' : ' is-active'}"><span class="rate-src">${esc(t('panel_cdc_head'))}</span>${badge(lvl, lvl ? levelShort(lvl) : t('level_short_0'), 'badge-sm')}</div>`;
+    const cdc = `<div class="rate${mofaMode() ? '' : ' is-active'}"><span class="rate-src">${esc(t('panel_cdc_head'))}</span>${cdcBadge(lvl, 'badge-sm')}</div>`;
     const mofa = `<div class="rate${mofaMode() ? ' is-active' : ''}"><span class="rate-src">${esc(t('panel_wl_head', { src: t(mac ? 'tip_mac' : 'tip_mofa') }))}</span>${wbadge(wl, wLevelShort(wl, mac), 'badge-sm')}${part ? `<span class="rate-part">${esc(t('tip_wl_partial', { l: '' }))}${wbadge(part, wLevelShort(part), 'badge-xs')}</span>` : ''}</div>`;
     return `<div class="panel-rates">${mofaMode() ? mofa + cdc : cdc + mofa}</div>`;
   }
+
+  /** CDC level badge; "level unknown" (never "none") while alerts.json is missing or incomplete (#41). */
+  const cdcBadge = (lvl, cls) => (levelsKnown() ? badge(lvl, lvl ? levelShort(lvl) : t('level_short_0'), cls)
+    : `<span class="badge lvl-unknown ${esc(cls)}" data-testid="panel-level-unknown">${esc(t('m_level_unknown'))}</span>`);
+  const levelsFailedNote = (cls) => `<p class="${esc(cls)} levels-failed" role="status" data-testid="panel-levels-failed">${esc(t('m_levels_failed'))} <a href="${
+    esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a></p>`;
 
   function renderHead() {
     const lvl = levelNum(levelOf(iso));
@@ -177,12 +183,13 @@ export function createPanel({ root, map }) {
     head.className = mofa ? `panel-head wl-${wl}` : `panel-head lvl-${lvl}`;
     const big = mofa
       ? wbadge(wl, wLevelShort(wl, mac), 'badge-lg')
-      : badge(lvl, lvl ? levelShort(lvl) : t('level_short_0'), 'badge-lg');
+      : cdcBadge(lvl, 'badge-lg');
     let instr = '';
-    if (mofa && wl) instr = `<p class="panel-instr wl-text-${wl}">${esc(wLevelFull(wl, mac))}</p>`;
+    if (!mofa && !levelsKnown()) instr = levelsFailedNote('panel-instr');
+    else if (mofa && wl) instr = `<p class="panel-instr wl-text-${wl}">${esc(wLevelFull(wl, mac))}</p>`;
     else if (!mofa && lvl) instr = `<p class="panel-instr lvl-text-${lvl}">${esc(levelFull(lvl))} — ${esc(levelInstruction(lvl))}</p>`;
     head.innerHTML = `
-      <div class="panel-kicker"><span class="mono">ISO ${esc(iso)}</span><span class="sep">//</span><span>${esc(mofa ? t('wl_legend_title') : t('panel_max_level'))}</span></div>
+      <div class="panel-kicker"><span class="mono">ISO ${esc(iso)}</span><span class="sep">//</span><span>${esc(mofa ? t(mac ? 'wl_legend_title_mac' : 'wl_legend_title') : t('panel_max_level'))}</span></div>
       <div class="panel-title-row">
         ${big}
         <div class="panel-names">
@@ -202,7 +209,7 @@ export function createPanel({ root, map }) {
     let label;
     let n = null;
     let title = '';
-    if (key === 'adv') { label = t('panel_jump_adv'); n = groupAlerts(iso).length; }
+    if (key === 'adv') { label = t('panel_jump_adv'); n = levelsKnown() ? groupAlerts(iso).length : '?'; }
     else if (key === 'wl') label = t(warningOf(iso)?.source === 'mac' ? 'panel_jump_mac' : 'panel_jump_mofa');
     else if (key === 'ai') label = t('panel_jump_ai');
     else if (key === 'wx') label = t('panel_jump_wx');
@@ -282,7 +289,7 @@ export function createPanel({ root, map }) {
     if (iso === 'TW') return '';
     const lvl = levelNum(levelOf(iso));
     const names = [...new Set(groupAlerts(iso).map((g) => diseaseName(g.disease)).filter(Boolean))];
-    const health = lvl && names.length
+    const health = !levelsKnown() ? t('panel_brief_health_unknown') : lvl && names.length
       ? t('panel_brief_health', {
         level: levelShort(lvl), full: noStop(levelFull(lvl)), instr: noStop(levelInstruction(lvl)), diseases: names.slice(0, 3).join(isEn() ? ', ' : '、'), n: names.length,
       })
@@ -449,8 +456,8 @@ export function createPanel({ root, map }) {
     const hidden = showAllGroups ? 0 : Math.max(0, groups.length - GROUPS_SHOWN);
     return `
       <section class="psec" aria-labelledby="psec-${idx.toLowerCase()}">
-        ${secHead(idx, 'panel_sec_advisories', `<span class="count mono">${fmtNum(groups.length)}</span>`)}
-        ${list.length ? `<ol class="adv-list">${items}</ol>` : `<p class="empty">${esc(t('panel_no_advisory'))}</p>`}
+        ${secHead(idx, 'panel_sec_advisories', levelsKnown() ? `<span class="count mono">${fmtNum(groups.length)}</span>` : '')}
+        ${!levelsKnown() ? levelsFailedNote('empty') : list.length ? `<ol class="adv-list">${items}</ol>` : `<p class="empty">${esc(t('panel_no_advisory'))}</p>`}
         ${hidden ? `<button type="button" class="btn show-all-groups">${esc(t('panel_show_all', { n: groups.length }))}</button>` : ''}
       </section>`;
   }
@@ -505,7 +512,7 @@ export function createPanel({ root, map }) {
         ${main}
         ${areas.length ? `<ol class="wl-areas">${areas.map(wlArea).join('')}</ol>` : ''}
         ${isEn() && !mac ? `<p class="wl-note">${esc(t('panel_wl_tr_note'))}</p>` : ''}
-        <p class="wl-note">${esc(t('panel_wl_note'))}</p>
+        <p class="wl-note">${esc(t(mac ? 'panel_wl_note_mac' : 'panel_wl_note'))}</p>
       </section>`;
   }
 

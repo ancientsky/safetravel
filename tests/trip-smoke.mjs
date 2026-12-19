@@ -278,6 +278,21 @@ async function run(page, context) {
     return `${rows.length} rows, CDC columns empty`;
   });
 
+  await check('#41 an alerts.json that loads but is incomplete counts as missing: notice, card says "cannot be determined", not "no notice"', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const cut = { ...real, countries: Object.fromEntries(Object.entries(real.countries).filter(([k]) => ['JP', 'TH'].includes(k))) };
+    const pa = await context.newPage();
+    await pa.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(cut) }));
+    await pa.goto(`${PAGE_URL.split('#')[0]}#JP`, { waitUntil: 'load' });
+    await pa.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+    await pa.waitForSelector('#card .rate-cdc', { timeout: 10000 });
+    const r = await pa.evaluate(() => ({ cdc: document.querySelector('#card .rate-cdc').textContent, page: document.body.textContent }));
+    await pa.close();
+    assert(/等級無法判定/.test(r.cdc) && !/目前無針對性建議/.test(r.cdc), `CDC block: ${r.cdc.slice(0, 120)}`);
+    assert(/疾管署旅遊疫情建議資料暫時無法載入/.test(r.page), 'no "CDC data unavailable" notice');
+    return 'truncated file (2 countries) → notice + "cannot be determined" on the JP card';
+  });
+
   await check('Taiwan CDC download failed: the CDC stamp warns with the time of the kept data (#56)', async () => {
     const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
     const src = { ...real.sources.alerts, fetched_at: '2026-01-02T03:04:00+08:00', ok: false, reason: 'HTTP 503' };

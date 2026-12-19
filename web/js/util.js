@@ -190,3 +190,32 @@ export function cdcSourceState(meta, now = Date.now()) {
   const failed = srcs.some((s) => s.ok === false) || (at != null && (now - oldest) / 3.6e6 >= 26);
   return { at, failed };
 }
+
+/** alerts.json lists ~240 countries; a file with fewer than this is truncated / a stub, not "few advisories" (#41). */
+export const ALERTS_MIN_COUNTRIES = 50;
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/**
+ * Is this a complete alerts.json (DATA_CONTRACT.md)? Only then may a country without a row count as "no notice"
+ * (level 0). A file that loaded but is malformed or incomplete means the levels are unknown, like a failed download
+ * (#41): an object with `generated_at` (a date), `levels` 1–3, and a `countries` map of at least ALERTS_MIN_COUNTRIES
+ * ISO-2 codes whose entries each have an `alerts` array (every row a level 1–3) and a `max_level` equal to the highest
+ * row level (0 or null with no rows).
+ */
+export function alertsShapeOk(a) {
+  if (!isObj(a) || typeof a.generated_at !== 'string' || !Number.isFinite(Date.parse(a.generated_at))) return false;
+  if (!isObj(a.levels) || ![1, 2, 3].every((l) => isObj(a.levels[l]))) return false;
+  if (!isObj(a.countries)) return false;
+  const entries = Object.entries(a.countries);
+  if (entries.length < ALERTS_MIN_COUNTRIES) return false;
+  for (const [iso, c] of entries) {
+    if (!/^[A-Z]{2}$/.test(iso) || !isObj(c) || !Array.isArray(c.alerts)) return false;
+    let top = 0;
+    for (const r of c.alerts) {
+      if (!isObj(r) || ![1, 2, 3].includes(r.level)) return false;
+      if (r.level > top) top = r.level;
+    }
+    const m = c.max_level;
+    if (top ? m !== top : !(m === null || m === 0)) return false;
+  }
+  return true;
+}

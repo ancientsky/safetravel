@@ -13,6 +13,7 @@ const RETRY_MS = 4000;
 let shards = { pl: null, ap: null };
 let incomplete = false;
 let retryAt = 0;
+let inflight = false;
 let places = null; // [{ code, iso, zh, en, name, alias, kind: 'airport' | 'city', keys: [normalised strings] }]
 let airportsByCode = new Map();
 
@@ -26,8 +27,10 @@ async function getJSON(url) {
 export function loadPlaces() {
   if (!loading || (incomplete && Date.now() >= retryAt)) {
     incomplete = false; // the request in flight is shared (no duplicate requests)
+    inflight = true;
     loading = Promise.all([shards.pl || getJSON('data/places.json').catch(() => null), shards.ap || getJSON('data/airports.json').catch(() => null)])
       .then(([pl, ap]) => {
+        inflight = false;
         shards = { pl, ap };
         if (!pl || !ap) { incomplete = true; retryAt = Date.now() + RETRY_MS; }
         const byCode = new Map();
@@ -62,6 +65,36 @@ export function loadPlaces() {
 }
 
 export const placesReady = () => !!places;
+/**
+ * What a search box may say about places (#47): 'ready' both files loaded; 'loading' a download is under way (or none
+ * has started); 'failed' a file is missing and will be asked for again (RETRY_MS). Only 'ready' allows "no results".
+ */
+export function placesState() {
+  if (places && !incomplete) return 'ready';
+  return inflight || !loading ? 'loading' : 'failed';
+}
+/**
+ * For a search box: returns kick(), which (re)starts loading the place index when it is not complete and calls
+ * rerun() each time a download settles (loaded, failed, recovered). While a file is missing and active() is true
+ * (a query is shown), it tries again every RETRY_MS by itself, so the results fill in without a reload or refocus.
+ */
+export function followPlaces(rerun, active = () => true) {
+  let seen = null;
+  let timer = 0;
+  const schedule = () => {
+    if (timer || placesComplete()) return;
+    timer = setTimeout(() => { timer = 0; if (active()) kick(); }, Math.max(0, retryAt - Date.now()) + 50);
+  };
+  const kick = () => {
+    if (placesComplete()) return;
+    const p = loadPlaces();
+    if (p !== seen) { // a new download: tell the box when it settles (one callback per download, no duplicate requests)
+      seen = p;
+      p.then(() => { if (active()) { rerun(); schedule(); } }, () => {});
+    } else if (!inflight) schedule(); // the last download failed and is not due again yet
+  };
+  return kick;
+}
 /** Both place files loaded (false after a failed file, until a later loadPlaces() has fetched it). */
 export const placesComplete = () => !!places && !incomplete;
 

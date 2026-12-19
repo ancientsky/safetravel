@@ -1,6 +1,6 @@
 // Header HUD (clock, stat tiles, freshness), legend, and flight HUD.
 import {
-  state, levelOf, warnLevel, warnPartial, mofaMode, activeHubs, hubData,
+  state, levelOf, warnLevel, warnPartial, mofaMode, activeHubs, hubData, levelsKnown, CDC_LEVELS_URL,
 } from './state.js';
 import {
   t, fmtNum, fmtDateTime, fmtRelative, fmtDay, levelShort, getLang, wLevelShort,
@@ -60,6 +60,8 @@ export function renderTiles(node, { animate = false } = {}) {
   const anim = animate && !reducedMotion() && !LOW_END;
   const meta = state.data.meta;
   const counts = { ...derivedCounts(), ...(meta?.counts || {}) };
+  // alerts.json missing or incomplete: the level counts are unknown ("—"), not 0 or meta.json's figures (#41)
+  if (!levelsKnown()) ['countries_with_alerts', 'level3', 'level2', 'level1'].forEach((k) => { counts[k] = null; });
   if (state.data.epidemics && counts.epidemic_items == null) counts.epidemic_items = state.data.epidemics.items.length;
   // The level tiles are also the Health-layer level filter, like the legend (same state.filter): tap one to
   // highlight that level, "Countries w/ alerts" shows them all again. The digest counts are not for travellers or
@@ -180,7 +182,7 @@ function levelRow(l, sw, name, count, filter) {
   const on = filter.has(l);
   const dim = filter.size > 0 && !on;
   return `<li class="lg-row"><button type="button" class="lg-filter${dim ? ' is-dim' : ''}" data-level="${l}" aria-pressed="${on}" title="${esc(t('legend_tap_filter'))}">
-      <span class="swatch ${sw}" aria-hidden="true"></span><span class="lg-name">${esc(name)}</span><b class="mono">${fmtNum(count)}</b></button></li>`;
+      <span class="swatch ${sw}" aria-hidden="true"></span><span class="lg-name">${esc(name)}</span><b class="mono">${count == null ? '—' : fmtNum(count)}</b></button></li>`;
 }
 
 /** Collapsed to its title bar? Beside a left-docked arrivals board it starts collapsed (own toggle, not remembered). */
@@ -231,15 +233,20 @@ export function renderLegend(node) {
   for (const v of Object.values(c)) counts[v.max_level || 0]++;
   const geoIds = Array.from(state.data.worldNames.keys()).filter((id) => /^[A-Z]{2}$/.test(id) && id !== 'TW');
   counts[0] = geoIds.filter((id) => !levelOf(id)).length;
+  // levels unknown (alerts.json missing or incomplete): no counts, a notice and Taiwan CDC's own list (#41)
+  const known = levelsKnown();
+  if (!known) [0, 1, 2, 3].forEach((l) => { counts[l] = null; });
   const rows = [3, 2, 1].map((l) => levelRow(l, `lvl-${l}`, levelShort(l), counts[l], state.filter)).join('');
+  const unknown = known ? '' : `<p class="legend-unknown" role="status" data-testid="legend-levels-failed">${esc(t('m_levels_failed'))} <a href="${
+    esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a></p>`;
   node.innerHTML = `
     ${legendHead(t('legend_title'), state.filter)}
     <div class="legend-body">
     <ul class="legend-list">${rows}
-      <li class="lg-static"><span class="swatch lvl-0" aria-hidden="true"></span><span class="lg-name">${esc(t('level_0'))}</span><b class="mono">${fmtNum(counts[0])}</b></li>
+      <li class="lg-static"><span class="swatch lvl-0" aria-hidden="true"></span><span class="lg-name">${esc(t('level_0'))}</span><b class="mono">${counts[0] == null ? '—' : fmtNum(counts[0])}</b></li>
       <li class="lg-static"><span class="swatch swatch-home" aria-hidden="true"></span><span class="lg-name">${esc(t('legend_home'))}</span></li>${wx.mini}
     </ul>
-    ${flightLegend()}${wx.block}
+    ${unknown}${flightLegend()}${wx.block}
     </div>`;
 }
 

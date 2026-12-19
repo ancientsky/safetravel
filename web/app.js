@@ -1,6 +1,6 @@
 // SafeTravel TW — entry point. Loads data, wires the map, flights, panel, spotlight and HUD.
 import {
-  state, on, emit, levelOf,
+  state, on, emit, levelOf, setAlerts,
   mofaMode, HUB_ORDER, availableHubs, hubData,
 } from './js/state.js';
 import { setLang, t, applyStatic, bindData, getLang, fmtNum, fmtDay } from './js/i18n.js';
@@ -237,7 +237,9 @@ async function main() {
     ? getJSON(f).catch(() => getJSON('world.json')) // simplified map missing: fall back to the full one
     : getJSON(f))));
   settled.forEach((r, i) => {
-    if (r.status === 'fulfilled') state.data[keys[i]] = r.value;
+    // an alerts.json that loaded but is incomplete or malformed counts as failed: levels unknown, not 0 (#41)
+    if (r.status === 'fulfilled' && keys[i] === 'alerts' && !setAlerts(r.value)) toast(t('error_load', { file: files[i] }));
+    else if (r.status === 'fulfilled') state.data[keys[i]] = r.value;
     else {
       state.errors.push(String(r.reason?.message || r.reason));
       if (keys[i] !== 'world') toast(t('error_load', { file: files[i] }));

@@ -5,15 +5,17 @@
 // Data: alerts.json + countries.json at start; warnings.json, epidemics-recent.json, arrivals.json and the place
 // index (places.js) only when a view needs them. Every data string is escaped (esc) before it reaches innerHTML.
 import {
-  state, levelOf, groupAlerts, warnLevel, warningOf, warnAreasAbove, levelsKnown, CDC_LEVELS_URL,
+  state, levelOf, groupAlerts, warnLevel, warningOf, warnAreasAbove, levelsKnown, setAlerts, CDC_LEVELS_URL,
 } from './state.js';
 import {
   setLang, getLang, isEn, t, applyStatic, bindData, countryName, countryAltName, diseaseName, levelShort, levelFull,
   levelInstruction, badge, wbadge, wLevelShort, wLevelFull, fmtDay, pick,
 } from './i18n.js';
-import { $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, syncUrlLang } from './util.js';
 import {
-  loadPlaces, findPlaces, placeName, COUNTRY_ALIASES, popRank, placeRank,
+  $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, syncUrlLang, alertsShapeOk,
+} from './util.js';
+import {
+  findPlaces, placeName, COUNTRY_ALIASES, popRank, placeRank, placesState, followPlaces,
 } from './places.js';
 import { bindTextSize, TEXT_SIZES } from './textsize.js';
 import {
@@ -39,6 +41,8 @@ const hm = (ms) => (Number.isFinite(ms) ? HM.format(ms) : '—');
 const norm = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\-‐-―_.,'’()（）・·]+/g, '');
 const CJK = /[㐀-鿿]/;
 const ISO2 = /^[A-Z]{2}$/;
+// travel ratings from the Mainland Affairs Council (warnings.json source "mac"), not MOFA (#40)
+const MAC_ISO = new Set(['CN', 'HK', 'MO']);
 
 const app = {
   role: null, view: 'home', iso: '', hotFlight: '', results: [], active: -1,
@@ -67,8 +71,7 @@ function needWarnings() {
 function retryAlerts() {
   if (levelsKnown() || cache.has('alerts.json')) return;
   getJSON('alerts.json').then((a) => {
-    if (!a?.countries) return;
-    state.data.alerts = a;
+    if (!setAlerts(a)) { cache.delete('alerts.json'); return; } // malformed / incomplete: still unknown (#41)
     countryIndex = null; // search names come from alerts.json too
     rerender();
   }, () => {});
@@ -76,6 +79,48 @@ function retryAlerts() {
 function needRecent() {
   if (recent || cache.has('epidemics-recent.json')) return;
   getJSON('epidemics-recent.json').then((d) => { recent = d; rerender(); }, () => { recent = { items: [], failed: true }; rerender(); });
+}
+/**
+ * New advisory data published (meta.json generated_at changed, autoreload.js onData, #48): fetch the data files again
+ * and re-render in place — same view, country card, tab, scroll position and keyboard focus; no page reload. A file
+ * that fails or is incomplete leaves the data on screen as it is, and the next poll tries again.
+ */
+async function applyNewData(gen) {
+  const fresh = { fresh: true };
+  const [a, c, w, r] = await Promise.all([
+    getJSON('alerts.json', fresh).catch(() => null),
+    getJSON('countries.json', fresh).catch(() => null),
+    state.data.warnings ? getJSON('warnings.json', fresh).catch(() => null) : null,
+    recent && !recent.failed ? getJSON('epidemics-recent.json', fresh).catch(() => null) : null,
+  ]);
+  if (!alertsShapeOk(a)) return false;
+  setAlerts(a);
+  if (c && typeof c === 'object') state.data.countries = c;
+  if (w?.countries) state.data.warnings = w;
+  if (r && Array.isArray(r.items)) recent = r;
+  countryIndex = null; // search names come from alerts.json / countries.json
+  const y = window.scrollY;
+  rerender();
+  window.scrollTo({ top: y });
+  const input = $('#m-q');
+  if (input.value.trim() && !$('#m-results').hidden) { app.results = search(input.value); app.active = Math.min(app.active, app.results.length - 1); renderResults(); }
+  if (app.view === 'card') document.title = `${countryName(app.iso)} · ${t('m_title')}`;
+  document.documentElement.dataset.dataVersion = gen; // visible to tests / diagnostics
+  announce(t('m_data_updated'));
+  return true;
+}
+/** A short message for screen readers (polite live region, created on first use). */
+function announce(text) {
+  let el = $('#m-live');
+  if (!el) {
+    el = document.createElement('p');
+    el.id = 'm-live';
+    el.className = 'sr-only';
+    el.setAttribute('role', 'status');
+    document.body.append(el);
+  }
+  el.textContent = '';
+  setTimeout(() => { el.textContent = text; }, 50);
 }
 function needArrivals(force = false) {
   if (app.role !== 'officer') return;
@@ -142,10 +187,12 @@ function newsItem(it, sel) {
   const isos = (all.includes(iso) ? [iso, ...all.filter((c) => c !== iso)] : all).slice(0, 4);
   // one CDC report about several countries has one short summary, which may be about another of them
   const tip = all.length > 1 ? t(iso ? 'm_news_multi_tip' : 'm_news_multi_tip_all') : '';
-  const multi = tip ? `<span class="n-multi" title="${esc(tip)}" data-testid="news-multi">${esc(t('m_news_multi'))}<span class="sr-only">${esc(t('m_news_multi_sep'))}${esc(tip)}</span></span>` : '';
+  // the tag and the whole reminder are visible text, also on phones (no tooltip to hover, #58)
+  const multi = tip ? `<span class="n-multi" data-testid="news-multi">${esc(t('m_news_multi'))}</span>` : '';
   return `<li class="n-item">
       <div class="n-meta"><span class="mono">${esc(fmtDay(it.date))}</span>${it.ai ? `<span class="n-ai">${esc(t('m_ai'))}</span>` : ''}<span>${esc(pick(it, 'disease').text)}</span>${multi}</div>
       <h3>${esc(h.text)}</h3>
+      ${tip ? `<p class="n-multi-note" data-testid="news-multi-note">${esc(tip)}</p>` : ''}
       <p>${esc(truncate(s.text, 220))}</p>
       <div class="n-foot">${isos.map((c) => chip(c)).join('')}${url ? `<a class="m-chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(t('m_source'))} ↗</a>` : ''}</div>
     </li>`;
@@ -305,7 +352,9 @@ function renderCard() {
       summary && app.role === 'public' ? `<p class="c-text">${esc(truncate(summary, 260))}</p>` : ''}${
       url ? `<p class="m-note"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(mac ? t('m_mac_link') : t('m_mofa_link'))} ↗</a>${w?.date ? ` · ${esc(fmtDay(w.date))}` : ''}</p>` : ''}`;
   }
-  const mofaBlock = `<div class="c-block"><h3>${esc(t('m_mofa_title'))}</h3>${mofa}</div>`;
+  // CN / HK / MO: the Mainland Affairs Council's rating, under its own title (#40)
+  const macSrc = state.data.warnings ? warningOf(iso)?.source === 'mac' : MAC_ISO.has(iso);
+  const mofaBlock = `<div class="c-block" data-testid="card-wl" data-src="${macSrc ? 'mac' : 'mofa'}"><h3>${esc(t(macSrc ? 'm_mac_title' : 'm_mofa_title'))}</h3>${mofa}</div>`;
   let flights = '';
   if (app.role === 'officer') {
     needArrivals();
@@ -347,10 +396,13 @@ function boardHref(known = levelsKnown()) {
   return boardPageHref({ airport: app.fcfg.airport, cps: chosenCps(), win: app.fcfg.win, risk: !!app.fcfg.risk && known });
 }
 
+/** Heading of the flights / outbreaks views: where the keyboard lands after a bottom-bar tab (#43). */
+const viewHead = (key) => `<h2 class="m-view-h" data-view-h tabindex="-1">${esc(t(key))}</h2>`;
+
 function renderFlights() {
   const node = $('#view-flights');
   needArrivals();
-  if (!arrivals) { node.innerHTML = `<p class="m-empty">${esc(t('arr_loading'))}</p>`; return; }
+  if (!arrivals) { node.innerHTML = `${viewHead('m_tab_flights')}<p class="m-empty">${esc(t('arr_loading'))}</p>`; return; }
   const now = Date.now();
   const airports = Object.keys(arrivals.airports || {});
   if (airports.length && !airports.includes(app.fcfg.airport)) app.fcfg.airport = airports.includes('TPE') ? 'TPE' : airports[0];
@@ -371,7 +423,7 @@ function renderFlights() {
   const list = (rows) => (rows.length ? `<ol class="f-list">${rows.map((f) => flightRow(f, now)).join('')}</ol>`
     : `<p class="m-empty">${esc(fresh.stale ? t('m_flights_stale_none') : app.fcfg.risk && known ? t('arr_empty_risk') : t('arr_empty'))}</p>`);
   const winText = (dir) => (app.fcfg.win ? t(`arr_window_${dir}`, { n: app.fcfg.win }) : t(`arr_window_${dir}_all`));
-  node.innerHTML = `
+  node.innerHTML = `${viewHead('m_tab_flights')}
     <div class="f-tools">
       <label><span class="sr-only">${esc(t('arr_airport'))}</span><select data-fairport>${opts}</select></label>
       <div class="seg" role="group" aria-label="${esc(t('arr_win_label'))}">${WINDOWS.map((w) => `<button type="button" data-fwin="${w}" aria-pressed="${app.fcfg.win === w}">${
@@ -391,14 +443,20 @@ function renderFlights() {
 function renderNews() {
   const node = $('#view-news');
   needRecent();
-  if (!recent) { node.innerHTML = `<p class="m-empty">${esc(t('m_loading'))}</p>`; return; }
+  if (!recent) { node.innerHTML = `${viewHead('m_tab_news')}<p class="m-empty">${esc(t('m_loading'))}</p>`; return; }
   const onlyRisk = !!app.newsRisk;
   const items = (recent.items || []).filter((it) => !onlyRisk || (it.countries || []).some((c) => levelOf(c) >= 2));
-  node.innerHTML = `<div class="f-tools"><div class="seg" role="group" aria-label="${esc(t('m_news_filter'))}">
+  // "none right now" only when both the news and (for the level 2+ filter) the levels loaded (#41)
+  let body;
+  if (recent.failed) {
+    body = `<div class="m-empty m-fail" role="status" data-testid="news-failed"><p>${esc(t('m_load_failed'))}</p><p class="m-fail-act"><button type="button" class="m-link-btn" data-retry-news>${esc(t('m_retry'))}</button></p></div>`;
+  } else if (onlyRisk && !levelsKnown()) body = levelsFailed();
+  else body = items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(t('m_none'))}</p>`;
+  node.innerHTML = `${viewHead('m_tab_news')}<div class="f-tools"><div class="seg" role="group" aria-label="${esc(t('m_news_filter'))}">
       <button type="button" data-nrisk="0" aria-pressed="${!onlyRisk}">${esc(t('m_news_all'))}</button>
       <button type="button" data-nrisk="1" aria-pressed="${onlyRisk}">${esc(t('m_news_l2'))}</button></div>
       <span class="f-stamp">${esc(t('m_news_since', { n: recent.days || 60 }))}</span></div>
-    ${items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(recent.failed ? t('m_load_failed') : t('m_none'))}</p>`}`;
+    ${body}`;
 }
 
 function rerender(key = focusKey()) {
@@ -419,7 +477,8 @@ function focusKey() {
   const el = document.activeElement;
   const view = el?.closest?.('#m-main [data-view]');
   if (!view) return null;
-  if (el.matches('.c-head h2')) return { heading: true };
+  if (el.matches('.c-head h2')) return { heading: 'card' };
+  if (el.matches('[data-view-h]')) return { heading: 'view' };
   const a = FOCUS_ATTRS.find((x) => el.hasAttribute(x));
   if (!a) return { sel: '' };
   const sel = `[${a}="${CSS.escape(el.getAttribute(a))}"]`;
@@ -432,11 +491,22 @@ function focusCardHeading() {
   h.focus({ preventScroll: true });
   return true;
 }
+/** The heading of the view on screen (flights / outbreaks: their title; home: its first section; card: the country). */
+function focusViewHeading() {
+  if (app.view === 'card') return focusCardHeading();
+  const h = $(`#view-${app.view} [data-view-h]`) || $(`#view-${app.view} .m-sec > h2`);
+  if (!h) return false;
+  h.dataset.viewH = '';
+  h.tabIndex = -1;
+  h.focus({ preventScroll: true });
+  return true;
+}
 function restoreFocus(key) {
   if (!key) return;
   const cur = document.activeElement;
   if (cur && cur !== document.body && cur.isConnected) return; // still on a live control
-  if (key.heading && focusCardHeading()) return;
+  if (key.heading === 'card' && focusCardHeading()) return;
+  if (key.heading === 'view' && focusViewHeading()) return;
   const all = key.sel ? [...$(`#view-${app.view}`).querySelectorAll(key.sel)] : [];
   const el = all[Math.min(Math.max(key.i, 0), all.length - 1)];
   (el || $('#m-main')).focus({ preventScroll: true });
@@ -456,10 +526,12 @@ function route() {
   const tab = app.view === 'card' ? 'home' : app.view;
   document.querySelectorAll('.m-tab[data-tab]').forEach((b) => { if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   rerender(prev === app.view ? key : null);
-  // a destination was chosen (search, list row, country chip): the keyboard / screen reader goes to its heading;
-  // focus left behind in a view that was just hidden goes to <main> rather than to <body>
-  if (!(app.focusCard && focusCardHeading()) && key && prev !== app.view) $('#m-main').focus({ preventScroll: true });
+  // a bottom-bar tab chosen with the keyboard: on to the new view's heading (#43); a destination chosen (search, list
+  // row, country chip): the keyboard / screen reader goes to its heading; focus left behind in a view that was just
+  // hidden goes to <main> rather than to <body>
+  if (app.focusView && focusViewHeading()) { /* done */ } else if (!(app.focusCard && focusCardHeading()) && key && prev !== app.view) $('#m-main').focus({ preventScroll: true });
   app.focusCard = false;
+  app.focusView = false;
   if (app.view === 'card') document.title = `${countryName(app.iso)} · ${t('m_title')}`;
   else document.title = `${t('m_title')} · SafeTravel TW`;
 }
@@ -647,11 +719,27 @@ function renderResults() {
     const idAttr = r.kind === 'flight' ? ` data-fid="${esc(r.f.id)}"` : '';
     return `<li role="option" id="m-opt-${i}" data-i="${i}" data-iso="${esc(r.iso)}"${idAttr} aria-selected="${i === app.active}">
         <span class="r-main"><span class="r-name">${esc(name)}</span><span class="r-sub">${esc(sub)}</span></span>${lvlBadge(r.iso, 'badge-sm')}<span class="r-kind mono">${esc(kind)}</span></li>`;
-  }).join('') : `<li class="r-empty" role="presentation">${esc(t('m_search_none'))}</li>`;
+  }).join('') + placesNote() : placesNote() || `<li class="r-empty" role="presentation">${esc(t('m_search_none'))}</li>`;
   list.hidden = false;
   input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-activedescendant', app.active >= 0 ? `m-opt-${app.active}` : '');
 }
+/** Cities / airports not searchable yet (#47): "loading" or "unavailable, retrying" instead of "no results". */
+function placesNote() {
+  const st = placesState();
+  return st === 'ready' ? '' : `<li class="r-empty r-wait" role="presentation" data-testid="places-status" data-state="${st}">${esc(t(st === 'loading' ? 'places_loading' : 'places_failed'))}</li>`;
+}
+/** Loads the place index (again after a failure) and refreshes the open results each time it settles (#47). */
+const kickPlaces = followPlaces(() => {
+  const input = $('#m-q');
+  const q = input.value.trim();
+  if (!q || ($('#m-results').hidden && document.activeElement !== input)) return;
+  const keep = app.active;
+  app.results = search(input.value);
+  app.active = app.results.length ? Math.min(Math.max(keep, 0), app.results.length - 1) : -1;
+  renderResults();
+}, () => !!$('#m-q').value.trim());
+
 /** kb: chosen with Enter (back then puts the keyboard focus in the search box again). */
 function choose(i, { kb = false } = {}) {
   const r = app.results[i];
@@ -686,7 +774,7 @@ function restoreSearch(mq) {
   input.value = mq.q;
   if (mq.kb) input.focus({ preventScroll: true });
   show();
-  loadPlaces().then(show, () => {}); // airports and cities: loaded already, unless the page was reloaded
+  kickPlaces(); // airports and cities: loaded already, unless the page was reloaded (then the results fill in)
 }
 
 // ---------------------------------------------------------------- boot
@@ -715,7 +803,7 @@ async function main() {
   } catch { /* ignore */ }
 
   const [alerts, countriesJson] = await Promise.all([getJSON('alerts.json').catch(() => null), getJSON('countries.json').catch(() => null)]);
-  state.data.alerts = alerts;
+  if (!setAlerts(alerts)) cache.delete('alerts.json'); // malformed / incomplete = levels unknown, retried (#41)
   state.data.countries = countriesJson;
 
   bindRoleDialog();
@@ -737,12 +825,18 @@ async function main() {
 
   window.addEventListener('hashchange', onHistory);
   $('[data-testid="role-toggle"]').addEventListener('click', openRoleDialog);
-  document.querySelectorAll('.m-tab[data-tab]').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab === 'home' ? '#/' : `#/${b.dataset.tab}`)));
+  // Enter / Space on a tab (a keyboard "click" has detail 0) moves the focus to the new view's heading; a tap leaves
+  // it where it is (#43)
+  document.querySelectorAll('.m-tab[data-tab]').forEach((b) => b.addEventListener('click', (e) => {
+    app.focusView = e.detail === 0;
+    go(b.dataset.tab === 'home' ? '#/' : `#/${b.dataset.tab}`);
+  }));
 
   // clicks inside the views: countries, flights, "more" links, flight tools, news filter, back
   $('#m-main').addEventListener('click', (e) => {
     if (e.target.closest('[data-back]')) { goBack(); return; }
     if (e.target.closest('[data-retry-alerts]')) { retryAlerts(); return; }
+    if (e.target.closest('[data-retry-news]')) { recent = null; rerender(); return; }
     if (e.target.closest('[data-staff]')) { setRole('officer', { manual: true }); window.scrollTo({ top: 0 }); return; }
     if (e.target.closest('[data-more-pop]')) { app.morePop = !app.morePop; rerender(); return; }
     if (e.target.closest('[data-levels]')) { app.levelsOpen = !app.levelsOpen; rerender(); return; }
@@ -777,8 +871,8 @@ async function main() {
 
   const input = $('#m-q');
   const update = () => { app.results = search(input.value); app.active = app.results.length ? 0 : -1; renderResults(); };
-  input.addEventListener('focus', () => { loadPlaces().then(() => { if (input.value.trim()) update(); }, () => {}); needArrivals(); }, { once: false });
-  input.addEventListener('input', update);
+  input.addEventListener('focus', () => { kickPlaces(); needArrivals(); if (input.value.trim()) update(); });
+  input.addEventListener('input', () => { kickPlaces(); update(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (!app.results.length) return;
@@ -822,7 +916,8 @@ async function main() {
     if (app.view === 'flights' || app.view === 'home' || app.view === 'card') needArrivals(true);
   }, 60_000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && app.role === 'officer' && arrivals) needArrivals(true); });
-  autoReload({ data: true, idleMs: 5 * 60_000 }); // new site code or new advisory data (meta.json, twice a day)
+  // new site code: reload at an idle moment; new advisory data (meta.json, twice a day): updated in place (#48)
+  autoReload({ data: true, idleMs: 5 * 60_000, onData: applyNewData });
   window.__safetravel = { app, state };
   document.body.dataset.ready = '1';
 }

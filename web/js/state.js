@@ -1,5 +1,5 @@
 // Shared application state and a tiny event bus.
-import { levelNum } from './util.js';
+import { levelNum, alertsShapeOk } from './util.js';
 
 export const state = {
   lang: 'zh-Hant',
@@ -83,8 +83,24 @@ export function warnAreasAbove(iso) {
 }
 export const mofaMode = () => state.layer === 'mofa' && !!state.data.warnings;
 
-/** alerts.json is loaded: levelOf() 0 then means "no notice". False after a failed load: levels are unknown, not 0. */
-export const levelsKnown = () => !!state.data.alerts?.countries;
+/**
+ * alerts.json is loaded and complete (util.js alertsShapeOk): levelOf() 0 then means "no notice". False after a failed
+ * load, and for a file that loaded but is malformed or incomplete (#41): levels are unknown, not 0.
+ */
+const shapeSeen = new WeakMap();
+export function levelsKnown() {
+  const a = state.data.alerts;
+  if (!a || typeof a !== 'object') return false;
+  if (!shapeSeen.has(a)) shapeSeen.set(a, alertsShapeOk(a));
+  return shapeSeen.get(a);
+}
+/** Store a downloaded alerts.json, only when it is complete (else null: levels unknown, #41). True when stored. */
+export function setAlerts(a) {
+  const ok = alertsShapeOk(a);
+  if (a && !ok) state.errors.push('alerts.json: incomplete or malformed');
+  state.data.alerts = ok ? a : null;
+  return ok;
+}
 /** Taiwan CDC's own page of travel health notice levels (shown when alerts.json could not be read). */
 export const CDC_LEVELS_URL = 'https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09';
 
