@@ -121,7 +121,9 @@ Rules:
   order in the latest file (`seen_pos`, top = newer; else the lower `alerts_raw.id`). **The level never decides.** A
   latest row of 解除 (lifted) drops the key. A row an earlier tracked file listed and the latest file no longer lists
   was withdrawn by CDC: it stays in `alerts_raw` and in `alerts-report` (`withdrawn`) but never decides (#56); the
-  same holds for an `epidemics` id (`withdrawn_at`), which leaves every export. Each distinct CSV loaded is one `alert_loads` row; loading the same file
+  an `epidemics` notice whose id the latest file no longer lists (inside the file's date range) is removed at load
+  and leaves every export (#55; more than 20 notices, or 5 %, missing at once is treated as a broken file and nothing
+  is removed). Each distinct CSV loaded is one `alert_loads` row; loading the same file
   again changes nothing (#62). The reason (`later_effective`, `same_effective_still_listed`,
   `same_effective_later_download`, `same_effective_csv_order`, `same_effective_csv_order_conflict` when those rows
   differ in level, `only_row`) and `ambiguous` (two levels that only the CSV order or a date-only stamp separates; the
@@ -173,6 +175,12 @@ Rules:
 
 Rules:
 - `items` sorted by `date` desc, limited to the last **2 years** from run date.
+- Same-id corrections (#55, `load.load_epidemics`): a notice CDC republishes under its id replaces the stored one
+  (new `content_hash`, so its old translation and the country overviews are no longer used). A change of white space
+  only keeps the stored text and hash (not a correction). Two versions of one id in a file: the later `sent` wins, on
+  equal times the later `effective`, then the larger content hash, so the choice never depends on row order. A
+  stored notice dated inside the file's date range whose id the file no longer has is removed (withdrawn), unless more
+  than 20 (or 5 % of that range) are missing at once, which is treated as a broken download.
 - The full text (`description_zh` / `description_en`) is **not** part of this file (it was 61 % of its size and is only needed when an entry is expanded). `has_full` (boolean) is true when either description is non-empty; the text is lazy-loaded from `<details_dir><KEY>.json` (see below). `details_dir` is always `"epidemics/"`, relative to `epidemics.json`.
 - `countries` = split of `ISO3166` by comma, trimmed, upper-cased; empty list for global/regional items. Items whose `areaDesc` starts with `全球` get `countries: []` and `global: true`.
 - When Gemini is unavailable: `headline_en`/`summary_en` (and `description_en` in the details files) = zh text, `summary_zh` = first sentence of description, `ai: false`.
@@ -195,7 +203,17 @@ Rules:
   numbers, months, units, contact details, polarity, obligation / prohibition words, number-to-place attribution) and
   has no review for that exact text in the database table `translation_reviews` is not published: the item shows
   CDC's Chinese with `ai: false`, and the overview payload uses the Chinese (`export.held_translations`). Travel-warning
-  translations are held the same way (`mofa.held_translations`).
+  translations are held the same way (`mofa.held_translations`). The number rules (`factcheck.translation_number_notes`)
+  also cover numbers the English adds, decimals, qualifiers (逾 / 至少 / 近 ↔ more than / at least / nearly), cases ↔
+  deaths, 無死亡 ↔ a death count, dates and ordinals; digest summaries (`summary_zh`, `summary_en`) may leave facts out
+  and round (逾13萬 for 130,355), but every number they give must come from the notice (`factcheck.summary_notes`).
+- Held overviews (#53): a current AI overview whose Chinese or English gives a number that is not in what it was
+  written from (`export.overview_source`: the notices' dates, diseases, summaries and CDC text, and the notice count;
+  `factcheck.overview_notes`) and has no review (`translation_reviews`, kind `overview`, for that exact zh + en) is
+  not published: the entry is the fallback with `"ai": false, "pending": true, "held": true`, its text starting with
+  「AI 概況待人工確認…」 / "AI overview held for review…". `held` appears only with `pending: true`. The Gemini job does
+  not store such an overview (`ai_failures`, "high-risk check: …"); the routine's import stores it and
+  `import_translations review --accept ISO` records the review.
 
 ## `sources.json` (per-file sources and licences, #57)
 

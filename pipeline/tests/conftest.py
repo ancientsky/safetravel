@@ -22,6 +22,7 @@ def _no_export_fact_hold(request, monkeypatch):
     if "factcheck" not in request.keywords:
         from pipeline import export
         monkeypatch.setattr(export, "held_translations", lambda conn, trans=None: {})
+        monkeypatch.setattr(export, "held_overviews", lambda conn, rows_by_iso, trans, geo=None: {})
 
 
 @pytest.fixture(autouse=True)

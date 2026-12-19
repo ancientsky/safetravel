@@ -159,57 +159,123 @@ if mutate:
 json.dump(d, open(path, "w", encoding="utf-8"))
 PY
 }
-# arrivals.json like pipeline/arrivals.py writes it (shape only), <minutes ago> [python expression run on d to break it]
-arr() {
-  python3 - "$M/releases/r1/data/arrivals.json" "$(iso_ago "$1")" "${2:-}" <<'PY'
-import json, sys
-path, ts, mutate = sys.argv[1:4]
-rows = [{"id": "TPE|NRT|%d" % i, "airport": "TPE", "flight": "CI 10%d" % i, "from": "NRT", "country": "JP",
-         "scheduled": ts[:16] + "+08:00", "estimated": None, "actual": None, "status": "on_time"} for i in range(3)]
-d = {"generated_at": ts, "source": "tdx", "window": {"from": ts, "to": ts},
-     "airports": {"TPE": {"name_zh": "桃園", "name_en": "Taoyuan", "flights": 2, "checkpoints": []},
-                  "TSA": {"name_zh": "松山", "name_en": "Songshan", "flights": 1, "checkpoints": []}},
-     "flights": rows}
-rows[2]["airport"] = "TSA"
+# arrivals.json exactly as pipeline/arrivals.py writes it (every key pipeline/validate.py check_arrivals asks for):
+#   arrgen.py <file> <now, Unix s> <minutes old> [python run on d / rows / raw to break it]
+# the flight times sit around the data time, so an old file is only old, not also malformed
+cat > "$W/arrgen.py" <<'PY'
+import datetime, json, sys
+path, now, mins = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+mutate = sys.argv[4] if len(sys.argv) > 4 else ''
+tz = datetime.timezone(datetime.timedelta(hours=8))
+N = datetime.datetime.fromtimestamp(now, tz).replace(second=0, microsecond=0)
+G = N - datetime.timedelta(minutes=mins)
+iso = lambda dt: dt.isoformat(timespec="seconds")
+def row(i, at, ap="TPE", st="on_time"):
+    t = G + datetime.timedelta(minutes=at)
+    return {"id": "%s|NRT|CI10%d|%s" % (ap, i, t.date()), "airport": ap, "flight": "CI 10%d" % i, "airline": "CI",
+            "codeshares": [], "from": "NRT", "from_zh": "成田", "from_en": "Tokyo Narita", "country": "JP", "lat": 35.76,
+            "lon": 140.39, "terminal": "1", "gate": "", "checkpoint": None, "apron": "", "scheduled": iso(t)[:16] + "+08:00",
+            "estimated": None, "actual": None, "status": st, "status_zh": "準時", "status_en": "On time", "aircraft": ""}
+rows = [row(0, -30), row(1, 10), row(2, 60, "TSA")]
+ap = lambda zh, en, n: {"name_zh": zh, "name_en": en, "lat": 25.0, "lon": 121.0, "flights": n, "checkpoints": []}
+d = {"generated_at": iso(G), "source": "tdx", "endpoint": "FIDS", "tdx_updated": iso(G),
+     "window": {"from": iso(G - datetime.timedelta(hours=2)), "to": iso(G + datetime.timedelta(hours=4))},
+     "refresh_minutes": {"day": 10, "night": 30, "night_until": 5},
+     "quota": {"month": G.strftime("%Y-%m"), "calls_month": 9, "cap_month": 9000, "day": G.strftime("%Y-%m-%d"), "calls_day": 9},
+     "airports": {"TPE": ap("桃園", "Taoyuan", 2), "TSA": ap("松山", "Songshan", 1)}, "flights": rows}
+raw = None
 if mutate:
     exec(mutate)
-json.dump(d, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(raw if raw is not None else json.dumps(d, ensure_ascii=False))
 PY
-}
+ARR=$M/releases/r1/data/arrivals.json
+arr() { python3 "$W/arrgen.py" "$ARR" "$(date +%s)" "$1" "${2:-}"; }
+# what the pipeline's own contract check says about the same file: "ok" or "errors"
+vcheck() { ( cd "$ROOT" && python3 -c 'import json, sys
+from pipeline.validate import V, check_arrivals
+v = V()
+try:
+    check_arrivals(v, json.load(open(sys.argv[1], encoding="utf-8")))
+except Exception:
+    v.err("arrivals.json", "unreadable")
+print("errors" if v.errors else "ok")' "$1" 2>/dev/null || echo errors ); }
 mcheck() { # prints "<exit code> <first word>" and keeps the full line in $W/log
   local rc=0
   SAFETRAVEL_CONF=/dev/null BASE=$M bash "$ROOT/scripts/mirror/safetravel-sync.sh" --check >"$W/log" 2>&1 || rc=$?
   echo "$rc $(cut -d' ' -f1 "$W/log")"
 }
+astate() { sed -n 's/^  arrivals \{1,\}[A-Z]\{1,\} \{1,\}\([A-Z]\{1,\}\): .*/\1/p; s/^  arrivals \{1,\}OK .*/OK/p' "$W/log"; }
 touch "$M/state/last_success"; gen meta.json 60; arr 5
+expect "the test file follows the data contract (pipeline/validate.py check_arrivals)" "$(vcheck "$ARR")" "ok"
 expect "site and arrivals fresh: OK" "$(mcheck)" "0 OK"
 if grep -q 'arrivals 5 min old' "$W/log"; then ok "…and it reports the arrivals age"; else no "arrivals age" "$(cat "$W/log")"; fi
 arr 180
 expect "site fresh, arrivals 3 h old (download failing, old copy kept): WARNING" "$(mcheck)" "1 WARNING"
-if grep -q 'arrivals board stale' "$W/log"; then ok "…naming the arrivals board"; else no "stale text" "$(cat "$W/log")"; fi
-rm "$M/releases/r1/data/arrivals.json"
+if grep -q 'arrivals board stale' "$W/log" && [ "$(astate)" = STALE ]; then ok "…state STALE, naming the arrivals board"; else no "stale text" "$(cat "$W/log")"; fi
+rm "$ARR"
 expect "site fresh, arrivals.json missing: WARNING" "$(mcheck)" "1 WARNING"
-echo 'not json' > "$M/releases/r1/data/arrivals.json"
+if [ "$(astate)" = MISSING ]; then ok "…state MISSING"; else no "missing state" "$(cat "$W/log")"; fi
+echo 'not json' > "$ARR"
 expect "site fresh, arrivals.json unreadable: WARNING" "$(mcheck)" "1 WARNING"
-rm "$M/releases/r1/data/arrivals.json"
+if [ "$(astate)" = INVALID ]; then ok "…state INVALID (not MISSING)"; else no "unreadable state" "$(cat "$W/log")"; fi
+rm "$ARR"
 expect "ARR_WARN_MIN=0 turns the arrivals check off" "$(ARR_WARN_MIN=0 mcheck)" "0 OK"
 arr 2
 expect "arrivals recovered: OK again" "$(mcheck)" "0 OK"
-# fresh generated_at, unusable flight content (#49): each is a WARNING that names the problem
-badarr() { # badarr <label> <mutation> <text the line must contain>
+
+echo "== safetravel-sync.sh --check: hostile arrivals.json with a fresh time is INVALID, not OK (#49)"
+# badarr <label> <mutation> <text the arrivals line must contain> [also invalid for pipeline/validate.py: yes|no]
+badarr() {
   arr 3 "$2"
-  expect "arrivals fresh but $1: WARNING" "$(mcheck)" "1 WARNING"
-  if grep -qF -- "$3" "$W/log" && grep -q "check the airport's own flight information" "$W/log"; then ok "…saying: $3"; else no "$1 text" "$(cat "$W/log")"; fi
+  local r; r=$(mcheck)
+  if [ "$r" = "1 WARNING" ] && [ "$(astate)" = INVALID ] && grep -qF -- "$3" "$W/log" && grep -q "check the airport's own flight information" "$W/log"; then
+    ok "arrivals fresh but $1: INVALID — $3"
+  else no "arrivals fresh but $1" "got '$r' state '$(astate)': $(grep '^  arrivals' "$W/log")"; fi
+  if [ "${4:-yes}" = yes ]; then expect "…and the pipeline's own contract check rejects it too" "$(vcheck "$ARR")" "errors"; fi
 }
+badarr "a JSON array" 'raw = json.dumps([d])' "is not a JSON object (list)"
+badarr "an empty object" 'raw = "{}"' "is not tdx"
+badarr "an HTML error page served with 200" 'raw = "<!doctype html><title>502</title>Bad gateway"' "is an HTML page, not JSON"
+badarr "a truncated download" 'raw = json.dumps(d)[:400]' "is not valid JSON"
+badarr "an empty file" 'raw = ""' "is not valid JSON (empty file)"
 badarr "airports missing" 'del d["airports"]' "arrivals.json has no airports"
-badarr "airports empty" 'd["airports"] = {}' "arrivals.json has no airports"
+badarr "airports empty" 'd["airports"] = {}' "arrivals.json has no airports" no
+badarr "airports a list" 'd["airports"] = [1]' "arrivals.json has no airports"
 badarr "flights not a list" 'd["flights"] = {"TPE": rows}' "flights is not a list"
-badarr "a row without a flight number" 'rows[1]["flight"] = ""' "1 of 3 flight rows lack a flight number"
-badarr "a row without a time" 'del rows[0]["scheduled"]' "1 of 3 flight rows lack"
-badarr "a row for an airport not listed" 'rows[2]["airport"] = "KHH"' "1 of 3 flight rows lack"
+badarr "a row without a flight number" 'rows[1]["flight"] = ""' "1 of 3 flight rows are unusable (first #1: no flight number)"
+badarr "a row without an id" 'del rows[0]["id"]' "(first #0: no id)"
+badarr "duplicate ids" 'rows[1]["id"] = rows[0]["id"]' "(first #1: duplicate id"
+badarr "a row without a time" 'del rows[0]["scheduled"]' "(first #0: scheduled time None not ISO"
+badarr "a time without a timezone" 'rows[0]["scheduled"] = rows[0]["scheduled"][:16]' "not ISO with a UTC offset"
+badarr "an impossible date" 'rows[0]["scheduled"] = "2026-99-99T99:99+08:00"' "not ISO with a UTC offset" no
+badarr "a row for an airport not listed" 'rows[2]["airport"] = "KHH"' "(first #2: airport 'KHH' not listed)"
+badarr "a row without an origin airport" 'rows[0]["from"] = ""' "(first #0: origin '' is not an IATA code)"
+badarr "an unknown status" 'rows[0]["status"] = "kaboom"' "(first #0: status 'kaboom' unknown)"
+badarr "every flight 6 h in the past" 'for r in rows: r["scheduled"] = iso(G - datetime.timedelta(hours=6))[:16] + "+08:00"' "3 of 3 flight rows are unusable (first #0: time"
+badarr "every flight 3 days ahead" 'for r in rows: r["scheduled"] = iso(G + datetime.timedelta(days=3))[:16] + "+08:00"' "outside the window"
 badarr "airport counts disagree with the rows" 'd["airports"]["TPE"]["flights"] = 40' "airport flight counts (41) do not match the 3 flight rows"
-badarr "no flights at all" 'd["flights"] = []; d["airports"]["TPE"]["flights"] = 0; d["airports"]["TSA"]["flights"] = 0' "lists 0 flights in its window"
+badarr "no flights at all (busy hour)" 'd["flights"] = []; d["airports"]["TPE"]["flights"] = 0; d["airports"]["TSA"]["flights"] = 0' "lists 0 flights in its window" no
+badarr "every flight cancelled" 'for r in rows: r["status"] = "cancelled"' "lists 3 flights, 3 of them cancelled" no
 badarr "no window" 'del d["window"]' "arrivals.json has no window"
+badarr "window reversed" 'd["window"] = {"from": d["window"]["to"], "to": d["window"]["from"]}' "is empty, reversed or longer than 24 h"
+badarr "window of yesterday around a fresh time" 'd["window"] = {k: iso(datetime.datetime.fromisoformat(v) - datetime.timedelta(days=1)) for k, v in d["window"].items()}; [r.update(scheduled=iso(datetime.datetime.fromisoformat(r["scheduled"]) - datetime.timedelta(days=1))) for r in rows]' "does not contain its own generated_at" no
+badarr "generated_at without a timezone" 'd["generated_at"] = d["generated_at"][:19]' "generated_at '"
+badarr "generated_at 3 h in the future" 'd["generated_at"] = d["tdx_updated"] = iso(G + datetime.timedelta(hours=3))' "generated_at" no
+badarr "tdx_updated not a time" 'd["tdx_updated"] = "yesterday"' "tdx_updated 'yesterday' is not an ISO time"
+badarr "source not the expected one" 'd["source"] = "fixture"' "source 'fixture' is not tdx / tdx-anon"
+badarr "refresh_minutes missing" 'del d["refresh_minutes"]' "has no refresh_minutes"
+badarr "refresh_minutes 0" 'd["refresh_minutes"].update(day=0, night=0)' "refresh_minutes.day 0 is not a whole number of minutes 1-180"
+badarr "refresh_minutes negative" 'd["refresh_minutes"].update(day=-10)' "refresh_minutes.day -10"
+badarr "refresh_minutes 99999 (never stale)" 'd["refresh_minutes"].update(day=99999, night=99999)' "refresh_minutes.day 99999" no
+badarr "night_until not an hour" 'd["refresh_minutes"]["night_until"] = 30' "night_until 30 is not an hour 0-23"
+badarr "a huge file" 'd["pad"] = "x" * 3_000_000' "over ARR_MAX_KB=2048 (not read)"
+arr 3 'd["refresh_minutes"].update(day=99999); d["generated_at"] = d["tdx_updated"] = iso(G - datetime.timedelta(hours=3)); d["window"] = {"from": iso(G - datetime.timedelta(hours=5)), "to": iso(G + datetime.timedelta(hours=1))}'
+mcheck >/dev/null
+if grep -qE '^  arrivals .*INVALID: .*99999.*limit (25|65) min.*also stale' "$W/log"; then ok "an absurd refresh_minutes does not stretch the limit: the default cadence is used and the file is also stale"; else no "absurd refresh" "$(grep '^  arrivals' "$W/log")"; fi
+arr 3 'd["tdx_updated"] = iso(G - datetime.timedelta(hours=3))'
+expect "generated_at fresh but tdx_updated 3 h old: WARNING" "$(mcheck)" "1 WARNING"
+if [ "$(astate)" = STALE ] && grep -q 'arrivals 183 min old' "$W/log"; then ok "…STALE, aged by tdx_updated as the board does"; else no "tdx age" "$(grep '^  arrivals' "$W/log")"; fi
 arr 3 'd["flights"] = rows[:1]; d["airports"]["TSA"]["flights"] = 0; d["airports"]["TPE"]["flights"] = 1'
 expect "a single flight is enough by default" "$(mcheck)" "0 OK"
 expect "ARR_MIN_FLIGHTS=5 asks for more" "$(ARR_MIN_FLIGHTS=5 mcheck)" "1 WARNING"
@@ -221,6 +287,41 @@ arr 2
 expect "valid flights again: OK" "$(mcheck)" "0 OK"
 arr 180; touch -d '3 hours ago' "$M/state/last_success"
 expect "sync itself 3 h old and arrivals stale: still CRITICAL" "$(mcheck)" "2 CRITICAL"
+
+echo "== safetravel-sync.sh: the sync keeps the last good arrivals.json; a step back is refused; recovery clears (#49)"
+sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only
+mkdir -p "$W/site/data" "$M/tmp"
+PUB=$W/site/data/arrivals.json
+fetch() { ( SAFETRAVEL_CONF=/dev/null BASE=$M SITE_URL=$SITE HTTP_TIMEOUT=5; . "$W/sync-lib.sh"; trap - ERR; set +e
+            fetch_arrivals; cp "$STATE/arrivals.json" "$LIVE/data/arrivals.json" 2>/dev/null ) >"$W/flog" 2>&1; }
+gdt() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["generated_at"])' "$1" 2>/dev/null; }
+touch "$M/state/last_success"; rm -f "$M/state/arrivals.json" "$M/state/arrivals.newest" "$M/state/arrivals.rejected"
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 4; good=$(gdt "$PUB")
+fetch
+expect "a good download is taken" "$(gdt "$M/state/arrivals.json")" "$good"
+expect "…and --check says OK" "$(mcheck)" "0 OK"
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 1 'for r in rows: r["status"] = "cancelled"'
+fetch
+expect "a fresh but unusable download (every flight cancelled): the last good copy stays" "$(gdt "$M/state/arrivals.json")" "$good"
+if grep -q 'keeping the previous copy' "$W/flog"; then ok "…the sync says so"; else no "keep text" "$(cat "$W/flog")"; fi
+expect "…--check still WARNING while the good copy is in date (the refused download is named)" "$(mcheck)" "1 WARNING"
+if grep -qE '^  arrivals .*latest download rejected .*3 of them cancelled .*\(last good copy kept\)' "$W/log"; then ok "…naming the refused download and its reason"; else no "rejected text" "$(grep '^  arrivals' "$W/log")"; fi
+printf '<html>Service Unavailable</html>' > "$PUB"
+fetch
+expect "an HTML error page: the last good copy stays" "$(gdt "$M/state/arrivals.json")" "$good"
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 30
+fetch
+expect "an older snapshot than the one published (a step back): refused" "$(gdt "$M/state/arrivals.json")" "$good"
+if grep -q 'than the copy of .* already published (a step back)' "$W/flog"; then ok "…as a step back"; else no "step-back text" "$(cat "$W/flog")"; fi
+cp "$PUB" "$ARR"
+expect "a release that serves an older snapshot than one already published: WARNING" "$(mcheck)" "1 WARNING"
+if [ "$(astate)" = INVALID ] && grep -q 'a step back' "$W/log"; then ok "…INVALID, a step back"; else no "step-back check" "$(grep '^  arrivals' "$W/log")"; fi
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 0; new=$(gdt "$PUB")
+fetch
+expect "a good download again is taken" "$(gdt "$M/state/arrivals.json")" "$new"
+expect "…and --check clears by itself" "$(mcheck)" "0 OK"
+if [ ! -e "$M/state/arrivals.rejected" ] && ! grep -q 'rejected' "$W/log"; then ok "…with no leftover rejection note"; else no "rejection note left" "$(cat "$W/log")"; fi
+rm -f "$PUB" "$M/state/arrivals.json" "$M/state/arrivals.newest" "$M/state/arrivals.rejected"
 
 echo "== safetravel-sync.sh --check: one status per source (#49)"
 touch "$M/state/last_success"; arr 2; gen meta.json 60
@@ -242,17 +343,7 @@ echo "== safetravel-sync.sh --check: arrivals freshness follows the board's own 
 # a fixed clock: 14:00 Taipei (day cadence) and 03:00 Taipei (night cadence); arrivals.json refresh_minutes day 10 / night 30
 DAY=$(python3 -c 'import datetime; print(int(datetime.datetime(2026, 12, 19, 14, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8))).timestamp()))')
 NIGHT=$((DAY - 11 * 3600))
-arr_at() { # arr_at <now epoch> <minutes old>: a valid arrivals.json whose tdx_updated is that old
-  python3 - "$M/releases/r1/data/arrivals.json" "$1" "$2" <<'PY'
-import datetime, json, sys
-path, now, mins = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-tz = datetime.timezone(datetime.timedelta(hours=8))
-t = datetime.datetime.fromtimestamp(now - mins * 60, tz).isoformat(timespec="seconds")
-rows = [{"id": "x", "airport": "TPE", "flight": "CI 101", "scheduled": t[:16] + "+08:00"}]
-json.dump({"generated_at": t, "tdx_updated": t, "refresh_minutes": {"day": 10, "night": 30}, "window": {"from": t, "to": t},
-           "airports": {"TPE": {"flights": 1}}, "flights": rows}, open(path, "w"))
-PY
-}
+arr_at() { python3 "$W/arrgen.py" "$ARR" "$1" "$2" "${3:-}"; }   # arr_at <now epoch> <minutes old> [mutation]
 cmeta() { python3 - "$M/releases/r1/data/meta.json" "$1" <<'PY'
 import datetime, json, sys
 t = datetime.datetime.fromtimestamp(int(sys.argv[2]) - 3600, datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds")
@@ -273,6 +364,15 @@ expect "night, data 70 min old: WARNING" "$(cnow "$NIGHT")" "1 WARNING"
 expect "ARR_WARN_MIN=90 overrides the board's rule" "$(ARR_WARN_MIN=90 cnow "$NIGHT")" "0 OK"
 arr_at "$NIGHT" 5
 expect "night, fresh again: WARNING clears by itself" "$(cnow "$NIGHT")" "0 OK"
+# the night hour comes from the file's refresh_minutes.night_until, as on the board (not a fixed 05:00)
+SIX=$((DAY - 8 * 3600))
+cmeta "$SIX"; arr_at "$SIX" 40 'd["refresh_minutes"]["night_until"] = 7'
+expect "06:00 with night_until 7: still the night cadence, 40 min old (limit 65): OK" "$(cnow "$SIX")" "0 OK"
+if grep -q 'night cadence 30 min' "$W/log"; then ok "…on the night cadence"; else no "night_until text" "$(grep '^  arrivals' "$W/log")"; fi
+arr_at "$SIX" 40
+expect "06:00 with the usual night_until 5: day cadence, 40 min old (limit 25): WARNING" "$(cnow "$SIX")" "1 WARNING"
+cmeta "$DAY"; arr_at "$DAY" 0 'd["generated_at"] = d["tdx_updated"] = iso(G + datetime.timedelta(minutes=4))'
+expect "a data time 4 min ahead (clock skew allowance 5 min): OK" "$(cnow "$DAY")" "0 OK"
 
 echo "== safetravel-sync.sh --check: mirror version against the public site (#49)"
 touch "$M/state/last_success"; gen meta.json 60; arr 2
@@ -302,6 +402,7 @@ gen meta.json 60 'd["sources"]["alerts"].update(ok=False, error="download_failed
 ( SAFETRAVEL_CONF=/dev/null BASE=$M; . "$W/sync-lib.sh"; trap - ERR; set +e; COMMIT=$(printf 'a%.0s' $(seq 40)); PUBLISHED=$(printf 'b%.0s' $(seq 40)); write_status ok "published r1" ) >"$W/log" 2>&1
 st=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); h = d["health"]["sources"]; print(d["provenance"], d["published_commit"][:3], d["health"]["status"], " ".join(k + "=" + h[k]["status"] for k in sorted(h)))' "$M/state/status.json" 2>&1)
 expect "status.json: per-source health, the public commit and the provenance list" "$st" "data/sources.json bbb WARNING arrivals=OK cdc=WARNING data=OK flights=OK sync=OK version=OK"
+expect "status.json: the arrivals entry carries its state (OK / STALE / INVALID / MISSING)" "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["health"]["sources"]["arrivals"]["state"])' "$M/state/status.json" 2>&1)" "OK"
 gen meta.json 60; rm -f "$M/state/status.json"
 
 echo "== safetravel-sync.sh check_release (what a new mirror release must hold)"

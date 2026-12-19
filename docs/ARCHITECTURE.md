@@ -350,18 +350,26 @@ Kiosk page for airport quarantine-station screens; maintenance guide in `docs/SL
 - `pipeline/factcheck.py` (`risk_notes`, `digest_checks`): numbers and months, polarity (陰性/陽性, 無/未, 解除,
   increase/decrease), units (14天, 4週, 6個月, 5歲, %, 倍, 劑, 公里, 毫克), contact details (URLs, e-mail, phone numbers digit
   for digit), obligation / prohibition words (必須/應/須/務必/強制/規定; 禁止/不得/嚴禁/勿/不可/避免) and a count tied to
-  the wrong place; summaries are checked for reversals only. Shared by `import_translations.py`, `gemini` and the
+  the wrong place; numbers the English adds, decimals, qualifiers (逾/至少/近), cases ↔ deaths, 無死亡 ↔ a death count,
+  dates and ordinals (`translation_number_notes`, after normalising full-width and Chinese numerals, 萬/億, 成, M/D
+  dates); summaries (`summary_notes`) may leave facts out and round but every number must come from the notice, and
+  AI overviews (`overview_notes`, against `export.overview_source`) likewise. Shared by `import_translations.py`, `gemini` and the
   exporter. On import a flagged item is blocked (stays pending or keeps its old translation) and the rest of the batch
   is imported; `--accept <key>` imports it after a person checks it. **Held translations**: a stored translation that
   fails the checks and has no row in `translation_reviews` (kind `digest` | `warning`, key, text hash, reviewer, time,
   notes) for that exact text is not published (`export.held_translations`, `mofa.held_translations`): the site shows
   the Chinese (`ai: false`) and `pending` offers it again with a `held` list of reasons.
   `python -m pipeline.import_translations review [--accept KEY --reviewer NAME]` lists and records reviews; an edited
-  text needs a new review (#53).
+  text needs a new review (#53). A current overview that fails `overview_notes` is held the same way
+  (`export.held_overviews`, review kind `overview` keyed by ISO; the export publishes the fallback with `held: true`).
 - **AI overview freshness** (#55): `export.overview_fingerprint` ("v3:" + the exact model payload of the newest 80
   notices and their `id:content_hash`); a stale overview is published as the CDC fallback with `pending: true`.
   `pending --only overviews` rewrites only the overview inputs and `overviews/hashes.json`; `import_translations
-  overviews` refuses to import without that file and skips countries changed since.
+  overviews` refuses to import without that file and skips countries changed since. Same-day corrections
+  (round 4): `load.load_epidemics` keeps the stored text when only white space changed, picks one of two versions with
+  equal `sent` independently of row order, and removes a notice CDC withdrew (`_drop_withdrawn`, guarded against
+  broken downloads); `pipeline/tests/test_same_day_corrections.py` runs load + export twice over a modified CSV and
+  scans every published file for the old overview and the old number.
 - Temporary-measure posters (#63): an active `alert` poster needs `measure {bulletin_url, bulletin_date, verified_by,
   verified_on}` and `until`; `slide-templates.js measureBox()` draws the end date, bulletin date (when filled in) and
   the bulletin link with a QR code, and slide.js never shows a measure without `until` or a valid cdc.gov.tw link.

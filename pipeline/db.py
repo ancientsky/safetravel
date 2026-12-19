@@ -35,8 +35,7 @@ CREATE TABLE IF NOT EXISTS epidemics (
   isos TEXT,                            -- comma separated alpha-2 list
   is_global INTEGER NOT NULL DEFAULT 0,
   url TEXT, area_detail TEXT, iso_sub TEXT,
-  first_seen TEXT, updated_at TEXT,
-  withdrawn_at TEXT                     -- set when the latest loaded CSV no longer lists the id (#56): not exported
+  first_seen TEXT, updated_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_epid_date ON epidemics(effective);
 CREATE INDEX IF NOT EXISTS idx_epid_hash ON epidemics(content_hash);
@@ -145,9 +144,6 @@ def connect(path: Path | str | None = None) -> sqlite3.Connection:
         if col not in have:
             conn.execute(f"ALTER TABLE source_state ADD COLUMN {col} {typ}")
             conn.commit()
-    if "withdrawn_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(epidemics)")}:  # #56
-        conn.execute("ALTER TABLE epidemics ADD COLUMN withdrawn_at TEXT")
-        conn.commit()
     return conn
 
 
