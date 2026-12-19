@@ -77,6 +77,22 @@ button { font: inherit; color: inherit; }
 }
 :root[data-theme="dark"] .i-sun, :root[data-theme="light"] .i-moon { display: none; }
 @media (max-width: 420px) { .m-hide-sm { display: none !important; } }
+.m-show-sm { display: none !important; }
+@media (max-width: 420px) { .m-show-sm { display: inline-flex !important; } }
+/* text size + theme for narrow phones (#68): a small panel under the header */
+.m-settings {
+  position: absolute; top: calc(100% + 4px); right: 12px; z-index: 30; display: grid; gap: 10px; width: max-content; max-width: calc(100vw - 24px);
+  padding: 12px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--card); box-shadow: var(--shadow);
+}
+.m-set-row { display: grid; gap: 4px; font-size: calc(13px * var(--ts)); font-weight: 600; color: var(--fg-dim); }
+.m-set-row .seg { flex-wrap: wrap; }
+.m-set-row .seg button { font-size: calc(14px * var(--ts)); }
+/* disclosure chevrons drawn with borders (no ▾ / ⌄ characters: LG webOS shows a hollow box for them) */
+.m-disclose .caret {
+  display: inline-block; flex: none; width: .45em; height: .45em; margin-left: auto;
+  border: solid currentColor; border-width: 0 .14em .14em 0; transform: translateY(-.15em) rotate(45deg);
+}
+.m-disclose[aria-expanded="true"] .caret { transform: translateY(.1em) rotate(225deg); }
 
 /* ---------- search ---------- */
 .m-search { position: sticky; top: calc(55px + env(safe-area-inset-top)); z-index: 15; padding: 10px 12px; background: var(--bg); }
@@ -140,6 +156,20 @@ button { font: inherit; color: inherit; }
 .m-chip .dot.lvl-1 { background: var(--lvl1); } .m-chip .dot.lvl-2 { background: var(--lvl2); } .m-chip .dot.lvl-3 { background: var(--lvl3); }
 .m-chip b { font-weight: 400; color: var(--fg-mute); font-size: .85em; }
 
+/* traveller home (#68): staff entry, "more destinations", the level 3 / 2 lists behind one button */
+.m-staff { margin: 10px 0 0; }
+.m-staff-btn, .m-disclose {
+  display: flex; align-items: center; gap: 4px 10px; width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(--border-strong);
+  border-radius: 12px; background: var(--card); color: var(--fg); text-align: left; cursor: pointer; font-weight: 600;
+}
+.m-staff-btn { flex-wrap: wrap; background: var(--card-2); }
+.m-staff-btn b { color: var(--accent); }
+.m-staff-btn span { flex: 1 1 10em; min-width: 0; font-size: .86em; font-weight: 400; color: var(--fg-dim); }
+.m-staff-btn .arr { font-style: normal; color: var(--accent); }
+.m-more { border-style: dashed; color: var(--link); }
+.m-levels h3 { margin: 12px 0 6px; font-size: calc(15px * var(--ts)); }
+.m-levels h3 small { font-weight: 400; color: var(--fg-mute); }
+
 /* ---------- country card ---------- */
 .c-back { margin: 8px 0 4px; }
 .c-head { display: flex; align-items: flex-start; gap: 10px; }
@@ -162,6 +192,9 @@ button { font: inherit; color: inherit; }
 .c-text { margin: 6px 0 0; color: var(--fg-dim); font-size: .92em; }
 .c-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .c-actions a { flex: 1 1 auto; text-align: center; }
+.c-next .c-actions { margin-top: 4px; }
+.c-actions .m-btn { height: auto; padding: 8px 12px; white-space: normal; }
+.m-btn-primary { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
 
 /* flights (officer) */
 .f-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }

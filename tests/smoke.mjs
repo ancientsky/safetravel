@@ -1211,7 +1211,7 @@ async function run(browser) {
     return `fallback after ${secs.toFixed(1)} s, no reload; after 2 tries: fallback at once`;
   });
 
-  await check('m.html quick check: role chooser, traveller search → card, officer flights tab and flight search', async () => {
+  await check('m.html quick check: first visit is the traveller search (no chooser), search → card, officer flights tab and flight search', async () => {
     const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const pm = await ctx.newPage();
     const errs = [];
@@ -1229,8 +1229,9 @@ async function run(browser) {
     };
     await pm.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }));
     await pm.goto(new URL('m.html', BASE_URL).href, { waitUntil: 'load' });
-    await pm.waitForSelector('#role-dialog[open]', { timeout: 10000 });
-    await pm.tap('[data-testid="role-public"]');
+    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const first = await pm.evaluate(() => ({ dialog: document.querySelector('#role-dialog').open, role: document.documentElement.dataset.role, stored: localStorage.getItem('safetravel.role') }));
+    assert(!first.dialog && first.role === 'public' && first.stored === null, `first visit ${JSON.stringify(first)}`);
     const pubFlightsHidden = await pm.locator('[data-testid="tab-flights"]').isHidden();
     await pm.fill('#m-q', '泰國');
     await pm.waitForSelector('#m-results li[data-iso="TH"]', { timeout: 5000 });
@@ -1256,30 +1257,22 @@ async function run(browser) {
     return 'traveller: 泰國 card; officer: flights tab, BR384 → Vietnam card with the flight highlighted';
   });
 
-  await check('m.html role chooser (#45, #43): native modal, Esc cannot skip the first choice, focus returns to the role button; nav marks the page with aria-current', async () => {
+  await check('m.html role chooser (#45, #43, #68): opened from the header only, native modal, focus returns to the role button; nav marks the page with aria-current', async () => {
     const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 } });
     const pm = await ctx.newPage();
     const errs = [];
     pm.on('pageerror', (e) => errs.push(e.message));
     await pm.goto(new URL('m.html', BASE_URL).href, { waitUntil: 'load' });
-    await pm.waitForSelector('#role-dialog[open]', { timeout: 10000 });
-    const modal = await pm.evaluate(() => document.querySelector('#role-dialog').matches(':modal'));
-    await pm.keyboard.press('Escape');
-    await pm.waitForTimeout(150);
-    await pm.keyboard.press('Escape');
-    await pm.waitForTimeout(150);
-    const firstRun = await pm.evaluate(() => {
-      const d = document.querySelector('#role-dialog');
-      document.querySelector('#m-q').focus(); // the page behind a modal dialog is inert
-      return { open: d.open, inDialog: !!document.activeElement.closest('#role-dialog') };
-    });
-    await pm.focus('[data-testid="role-public"]');
-    await pm.keyboard.press('Enter');
-    await pm.waitForFunction(() => !document.querySelector('#role-dialog').open, null, { timeout: 3000 });
-    const afterFirst = await pm.evaluate(() => document.activeElement.id);
+    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const firstOpen = await pm.evaluate(() => document.querySelector('#role-dialog').open);
     await pm.focus('[data-testid="role-toggle"]');
     await pm.keyboard.press('Enter');
     await pm.waitForSelector('#role-dialog[open]', { timeout: 3000 });
+    const modal = await pm.evaluate(() => document.querySelector('#role-dialog').matches(':modal'));
+    const inert = await pm.evaluate(() => {
+      document.querySelector('#m-q').focus(); // the page behind a modal dialog is inert
+      return !!document.activeElement.closest('#role-dialog');
+    });
     const reopenFocus = await pm.evaluate(() => document.activeElement.dataset.role || document.activeElement.tagName);
     await pm.keyboard.press('Escape');
     await pm.waitForFunction(() => !document.querySelector('#role-dialog').open, null, { timeout: 3000 });
@@ -1296,15 +1289,14 @@ async function run(browser) {
     await pm.waitForSelector('#view-news:not([hidden])', { timeout: 3000 });
     const nav1 = await pm.evaluate(() => [...document.querySelectorAll('.m-tabs [aria-current="page"]')].map((b) => b.dataset.tab).join());
     await ctx.close();
-    assert(modal, 'the role chooser is not a modal dialog');
-    assert(firstRun.open && firstRun.inDialog, `first visit: Esc closed it or the page behind took focus ${JSON.stringify(firstRun)}`);
-    assert(afterFirst === 'm-q', `after the first choice focus is on ${afterFirst}`);
-    assert(reopenFocus === 'public', `reopened dialog focus ${reopenFocus}`);
+    assert(!firstOpen, 'the chooser opened by itself on the first visit');
+    assert(modal && inert, `modal ${modal}, background inert ${inert}`);
+    assert(reopenFocus === 'public', `opened dialog focus ${reopenFocus}`);
     assert(afterEsc === 'role-toggle', `Esc returned focus to ${afterEsc}`);
     assert(afterPick.el === 'role-toggle' && afterPick.role === 'officer', `after a new choice ${JSON.stringify(afterPick)}`);
     assert(nav0.roles === 0 && nav0.cur === 'home' && nav1 === 'news', `nav ${JSON.stringify(nav0)} → ${nav1}`);
     assert(!errs.length, errs[0]);
-    return 'Esc ×2 kept the first-visit chooser open, background inert, focus → search box, then back to the role button (Esc and choice); aria-current home → news';
+    return 'no chooser on the first visit; header button opens a modal (background inert), Esc and a choice return focus to it; aria-current home → news';
   });
 
   await check('m.html keyboard focus (#54): a chosen destination focuses the card heading; a flights refresh keeps the focused control', async () => {
@@ -1721,6 +1713,259 @@ async function run(browser) {
     assert(r.pressed === 'false' && /^[A-Z]{3}$/.test(r.airport), `state ${JSON.stringify(r)}`);
     assert(!errs.length, errs[0]);
     return 'payload ignored: still on m.html, risk filter off, airport TPE';
+  });
+
+  // #68 #69 #72: quick check first screen, back through the search, the officer home and the board link follow the flights tab
+  await check('m.html first screen (#68): 320/390/414 zh + en — no chooser, search on screen, staff entry, 8 popular + more, levels behind a button, text size reachable, card next steps early', async () => {
+    const out = [];
+    for (const [w, h] of [[320, 640], [390, 844], [414, 896]]) {
+      for (const lang of ['zh-Hant', 'en']) {
+        const ctx = await page.context().browser().newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+        const pm = await ctx.newPage();
+        const errs = [];
+        pm.on('pageerror', (e) => errs.push(e.message));
+        await pm.goto(new URL(`m.html?lang=${lang}`, BASE_URL).href, { waitUntil: 'load' });
+        await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+        const home = await pm.evaluate(() => {
+          const vis = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.bottom <= innerHeight && r.top >= 0; };
+          return {
+            dialog: document.querySelector('#role-dialog').open, search: vis('#m-q'), staff: vis('[data-testid="staff-entry"]'),
+            chips: document.querySelectorAll('[data-testid="popular"] .m-chip[data-iso]').length, more: !!document.querySelector('[data-testid="popular-more"]'),
+            levelsHidden: document.querySelector('#m-levels')?.hidden, settings: vis('[data-testid="m-settings"]') || vis('[data-testid="textsize-toggle"]'),
+            over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          };
+        });
+        await pm.evaluate(() => { location.hash = '#/c/JP'; });
+        await pm.waitForSelector('[data-testid="country-card"][data-iso="JP"] [data-testid="card-next"]', { timeout: 10000 });
+        await pm.waitForFunction(() => !/載入中|Loading/.test(document.querySelector('[data-testid="country-card"]').textContent), null, { timeout: 10000 });
+        const card = await pm.evaluate(() => {
+          const c = document.querySelector('[data-testid="country-card"]');
+          const blocks = [...c.children];
+          const idx = (sel) => blocks.findIndex((b) => b.matches(sel) || b.querySelector(sel));
+          const trip = c.querySelector('[data-testid="card-trip"]');
+          return { y: Math.round(trip.getBoundingClientRect().top + scrollY), h: innerHeight, href: trip.getAttribute('href'),
+            clinics: c.querySelector('[data-testid="card-clinics"]')?.getAttribute('href'), next: idx('[data-testid="card-next"]'), news: idx('.n-list, .c-block:has(.n-list)'),
+            mofa: blocks.findIndex((b) => /外交部|MOFA/.test(b.querySelector('h3')?.textContent || '')) };
+        });
+        await ctx.close();
+        const tag = `${w} ${lang}`;
+        assert(!home.dialog && home.search && home.staff && home.settings && home.over <= 1, `${tag} home ${JSON.stringify(home)}`);
+        assert(home.chips === 8 && home.more && home.levelsHidden === true, `${tag} lists ${JSON.stringify(home)}`);
+        assert(card.href === 'trip.html#JP' && card.clinics === 'trip.html#clinics' && card.mofa < card.next && (card.news < 0 || card.next < card.news), `${tag} card ${JSON.stringify(card)}`);
+        assert(card.y <= card.h * 1.6, `${tag} trip link at y ${card.y} (${(card.y / card.h).toFixed(2)} screens)`);
+        assert(!errs.length, errs[0]);
+        out.push(`${w}${lang === 'en' ? 'en' : 'zh'}:${(card.y / card.h).toFixed(2)}`);
+      }
+    }
+    // interactions at 320 px: more destinations, level lists, settings panel (text size remembered), staff entry
+    const ctx = await page.context().browser().newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    await pm.goto(new URL('m.html', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="popular-more"]', { timeout: 10000 });
+    await pm.tap('[data-testid="popular-more"]');
+    const allPop = await pm.evaluate(() => ({ n: document.querySelectorAll('[data-testid="popular"] .m-chip[data-iso]').length, exp: document.querySelector('[data-testid="popular-more"]').getAttribute('aria-expanded') }));
+    await pm.tap('[data-testid="levels-toggle"]');
+    const lv = await pm.evaluate(() => ({ hidden: document.querySelector('#m-levels').hidden, chips: document.querySelectorAll('#m-levels .m-chip').length, exp: document.querySelector('[data-testid="levels-toggle"]').getAttribute('aria-expanded') }));
+    await pm.tap('[data-testid="m-settings"]');
+    await pm.waitForSelector('[data-testid="m-settings-panel"]:not([hidden])', { timeout: 3000 });
+    await pm.tap('[data-set-ts="l"]');
+    await pm.tap('[data-set-theme="dark"]');
+    const set = await pm.evaluate(() => ({ ts: document.documentElement.dataset.ts, stored: localStorage.getItem('safetravel.textSize'), theme: document.documentElement.dataset.theme,
+      pressed: document.querySelector('[data-set-ts="l"]').getAttribute('aria-pressed') }));
+    await pm.keyboard.press('Escape');
+    const closed = await pm.evaluate(() => document.querySelector('[data-testid="m-settings-panel"]').hidden);
+    await pm.reload({ waitUntil: 'load' });
+    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const tsKept = await pm.evaluate(() => document.documentElement.dataset.ts);
+    await pm.tap('[data-testid="staff-entry"]');
+    await pm.waitForSelector('#view-home [data-go="flights"]', { timeout: 5000 });
+    const staff = await pm.evaluate(() => ({ role: localStorage.getItem('safetravel.role'), tab: !document.querySelector('[data-testid="tab-flights"]').hidden, entry: !!document.querySelector('[data-testid="staff-entry"]') }));
+    await ctx.close();
+    assert(allPop.n === 15 && allPop.exp === 'true', `more destinations ${JSON.stringify(allPop)}`);
+    assert(!lv.hidden && lv.chips > 0 && lv.exp === 'true', `level lists ${JSON.stringify(lv)}`);
+    assert(set.ts === 'l' && set.stored === 'l' && set.theme === 'dark' && set.pressed === 'true' && closed && tsKept === 'l', `settings ${JSON.stringify(set)} closed ${closed} after reload ${tsKept}`);
+    assert(staff.role === 'officer' && staff.tab && !staff.entry, `staff entry ${JSON.stringify(staff)}`);
+    return `trip link (screens): ${out.join(' ')}; more → 15; levels open; text size L kept; staff entry → officer`;
+  });
+
+  await check('m.html back (#69): search 東京 → airport → card → back (in-page and browser) restores the query and results; lists keep their place; a shared card goes home; a hand-picked role survives a reload', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    await pm.goto(new URL('m.html?role=public', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const pickAirport = async () => {
+      await pm.focus('#m-q');
+      await pm.fill('#m-q', '東京');
+      await pm.waitForFunction(() => [...document.querySelectorAll('#m-results li[data-i]')].some((li) => /機場/.test(li.querySelector('.r-kind').textContent)), null, { timeout: 8000 });
+      const i = await pm.evaluate(() => [...document.querySelectorAll('#m-results li[data-i]')].find((li) => /機場/.test(li.querySelector('.r-kind').textContent)).dataset.i);
+      await pm.tap(`#m-results li[data-i="${i}"]`);
+      await pm.waitForSelector('#view-card:not([hidden]) [data-testid="country-card"][data-iso="JP"]', { timeout: 5000 });
+      return i;
+    };
+    const homeState = () => pm.evaluate(() => ({ home: !document.querySelector('#view-home').hidden, q: document.querySelector('#m-q').value,
+      shown: !document.querySelector('#m-results').hidden, sel: document.querySelector('#m-results li[aria-selected="true"]')?.dataset.i, url: location.search }));
+    const i1 = await pickAirport();
+    const inCard = await pm.evaluate(() => document.querySelector('#m-q').value);
+    await pm.tap('#view-card [data-back]');
+    await pm.waitForSelector('#view-home:not([hidden])', { timeout: 5000 });
+    await pm.waitForSelector('#m-results:not([hidden]) li[data-i]', { timeout: 5000 });
+    const back1 = await homeState();
+    await pm.tap('.m-head', { position: { x: 4, y: 4 } }); // a tap elsewhere closes the restored list
+    const closedByTap = await pm.evaluate(() => document.querySelector('#m-results').hidden);
+    const i2 = await pickAirport();
+    await pm.goBack();
+    await pm.waitForSelector('#view-home:not([hidden])', { timeout: 5000 });
+    await pm.waitForSelector('#m-results:not([hidden]) li[data-i]', { timeout: 5000 });
+    const back2 = await homeState();
+    // chosen with the keyboard: back puts the focus in the search box again
+    await pm.fill('#m-q', 'Thailand');
+    await pm.waitForSelector('#m-results li[data-iso="TH"]', { timeout: 5000 });
+    await pm.keyboard.press('Enter');
+    await pm.waitForSelector('#view-card:not([hidden]) [data-testid="country-card"][data-iso="TH"]', { timeout: 5000 });
+    await pm.focus('#view-card [data-back]');
+    await pm.keyboard.press('Enter');
+    await pm.waitForSelector('#view-home:not([hidden])', { timeout: 5000 });
+    const kb = await pm.evaluate(() => ({ el: document.activeElement.id, q: document.querySelector('#m-q').value }));
+    // a list: open the level lists, scroll to a level 2 country, open it, come back to the same place
+    await pm.fill('#m-q', '');
+    await pm.evaluate(() => document.activeElement.blur());
+    await pm.tap('[data-testid="levels-toggle"]');
+    const chipIso = await pm.evaluate(() => { const c = [...document.querySelectorAll('#m-levels .m-chip[data-iso]')].pop(); c.scrollIntoView({ block: 'center' }); return c.dataset.iso; });
+    await pm.waitForTimeout(100);
+    const y0 = await pm.evaluate(() => Math.round(scrollY));
+    await pm.tap(`#m-levels .m-chip[data-iso="${chipIso}"]`);
+    await pm.waitForSelector(`[data-testid="country-card"][data-iso="${chipIso}"]`, { timeout: 5000 });
+    await pm.tap('#view-card [data-back]');
+    await pm.waitForSelector('#view-home:not([hidden])', { timeout: 5000 });
+    await pm.waitForTimeout(100);
+    const y1 = await pm.evaluate(() => ({ y: Math.round(scrollY), open: !document.querySelector('#m-levels').hidden, q: document.querySelector('#m-q').value }));
+    // the outbreak news filter still survives browser Back
+    await pm.tap('[data-testid="tab-news"]');
+    await pm.waitForSelector('#view-news [data-nrisk="1"]', { timeout: 5000 });
+    await pm.tap('#view-news [data-nrisk="1"]');
+    await pm.tap('#view-news .n-item .m-chip[data-iso]');
+    await pm.waitForSelector('#view-card:not([hidden])', { timeout: 5000 });
+    await pm.goBack();
+    await pm.waitForSelector('#view-news:not([hidden])', { timeout: 5000 });
+    const filt = await pm.getAttribute('#view-news [data-nrisk="1"]', 'aria-pressed');
+    // a card opened from a shared link: back goes to the start view of the quick check, not off the site
+    const p2 = await ctx.newPage();
+    await p2.goto(new URL('m.html?role=public#/c/JP', BASE_URL).href, { waitUntil: 'load' });
+    await p2.waitForSelector('[data-testid="country-card"][data-iso="JP"]', { timeout: 10000 });
+    await p2.tap('#view-card [data-back]');
+    await p2.waitForSelector('#view-home:not([hidden])', { timeout: 5000 });
+    const shared = await p2.evaluate(() => ({ path: location.pathname, hash: location.hash, q: document.querySelector('#m-q').value }));
+    // role: a link sets it; changed by hand, the address loses ?role= and a reload keeps the new role
+    await p2.goto(new URL('m.html?role=officer&lang=zh-Hant', BASE_URL).href, { waitUntil: 'load' });
+    await p2.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const r0 = await p2.evaluate(() => document.documentElement.dataset.role);
+    await p2.click('[data-testid="role-toggle"]');
+    await p2.waitForSelector('#role-dialog[open]', { timeout: 3000 });
+    await p2.click('[data-testid="role-public"]');
+    const r1 = await p2.evaluate(() => ({ role: document.documentElement.dataset.role, search: location.search }));
+    await p2.reload({ waitUntil: 'load' });
+    await p2.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const r2 = await p2.evaluate(() => document.documentElement.dataset.role);
+    // an old address with ?role=officer, reloaded: the role picked since wins
+    await p2.goto(new URL('m.html?role=officer', BASE_URL).href, { waitUntil: 'load' }); // a fresh link still sets it
+    await p2.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const r3 = await p2.evaluate(() => document.documentElement.dataset.role);
+    await p2.evaluate(() => localStorage.setItem('safetravel.role', 'public')); // as if changed in another tab
+    await p2.reload({ waitUntil: 'load' });
+    await p2.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const r4 = await p2.evaluate(() => ({ role: document.documentElement.dataset.role, search: location.search }));
+    await ctx.close();
+    assert(inCard === '', `query left in the box on the card: ${inCard}`);
+    assert(back1.home && back1.q === '東京' && back1.shown && back1.sel === i1 && !/東京|%E6/.test(back1.url), `in-page back ${JSON.stringify(back1)}`);
+    assert(closedByTap, 'a tap elsewhere did not close the restored results');
+    assert(back2.home && back2.q === '東京' && back2.shown && back2.sel === i2, `browser back ${JSON.stringify(back2)}`);
+    assert(kb.el === 'm-q' && kb.q === 'Thailand', `keyboard back ${JSON.stringify(kb)}`);
+    assert(y0 > 200 && Math.abs(y1.y - y0) <= 4 && y1.open && y1.q === '', `list position ${y0} → ${JSON.stringify(y1)}`);
+    assert(filt === 'true', `news filter after Back ${filt}`);
+    assert(shared.path.endsWith('/m.html') && (shared.hash === '#/' || shared.hash === '') && shared.q === '', `shared card back ${JSON.stringify(shared)}`);
+    assert(r0 === 'officer' && r1.role === 'public' && r1.search === '?lang=zh-Hant' && r2 === 'public', `role ${r0} → ${JSON.stringify(r1)} → reload ${r2}`);
+    assert(r3 === 'officer' && r4.role === 'public' && !r4.search.includes('role='), `link ${r3}, reload after a change elsewhere ${JSON.stringify(r4)}`);
+    assert(!errs.length, errs[0]);
+    return `東京 → airport #${i1} → JP → back: query + results (#${back1.sel}); browser back same; list y ${y0}→${y1.y}; news filter kept; shared card → home; role kept on reload`;
+  });
+
+  await check('m.html officer home + board link (#72): home follows the flights tab airport (TPE / KHH), A+C, reset, 30/60/120/all, L2+ → l2=1; missing or failed data never says "no risky flights"', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    const now = Date.now();
+    const iso = (min) => new Date(now + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';
+    const fl = (id, airport, terminal, checkpoint, min) => ({ id, airport, flight: `XX ${id}`, airline: 'XX', codeshares: [], from: 'XXA', from_zh: `城${id}`, from_en: `City ${id}`,
+      country: l2iso, lat: 20, lon: 110, terminal, gate: checkpoint ? `${checkpoint}1` : '', checkpoint, apron: '', scheduled: iso(min), estimated: iso(min), actual: null,
+      status: 'on_time', status_zh: '準時', status_en: 'ON TIME', aircraft: 'A321' });
+    const base = {
+      generated_at: iso(0), source: 'tdx', endpoint: 'test', tdx_updated: iso(0), window: { from: iso(-120), to: iso(240) }, refresh_minutes: { day: 10, night: 30 }, quota: null,
+      airports: { TPE: { name_zh: '桃園', name_en: 'Taoyuan', lat: 25.08, lon: 121.23, flights: 3, checkpoints: [
+        { id: 'A', terminal: '1' }, { id: 'B', terminal: '1' }, { id: 'C', terminal: '2' }, { id: 'D', terminal: '2' }] },
+      KHH: { name_zh: '高雄', name_en: 'Kaohsiung', lat: 22.58, lon: 120.35, flights: 1, checkpoints: [] } },
+      flights: [fl('t1', 'TPE', '1', 'A', 10), fl('t2', 'TPE', '2', 'C', 20), fl('t3', 'TPE', '1', 'B', 30), fl('k1', 'KHH', '', '', 15)],
+    };
+    let mode = 'both';
+    await pm.route('**/data/arrivals.json*', (r) => {
+      if (mode === 'fail') return r.fulfill({ status: 503, body: '' });
+      const doc = mode === 'tpe' ? { ...base, airports: { TPE: base.airports.TPE }, flights: base.flights.filter((f) => f.airport === 'TPE') } : base;
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) });
+    });
+    const home = async () => {
+      await pm.tap('[data-testid="tab-home"]');
+      await pm.waitForSelector('#view-home .m-sec h2 small', { timeout: 5000 });
+      await pm.waitForFunction(() => !/載入中/.test(document.querySelector('#view-home .m-sec').textContent), null, { timeout: 5000 });
+      return pm.evaluate(() => { const s = document.querySelector('#view-home .m-sec'); return { sub: s.querySelector('h2 small').textContent, rows: [...s.querySelectorAll('.f-row')].map((r) => r.dataset.fid).join(), text: s.textContent }; });
+    };
+    const flights = async () => { await pm.tap('[data-testid="tab-flights"]'); await pm.waitForSelector('#view-flights [data-fairport]', { timeout: 5000 }); };
+    const link = () => pm.getAttribute('[data-testid="m-board-link"]', 'href');
+    await pm.goto(new URL('m.html?role=officer#/', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const h0 = await home();
+    await flights();
+    await pm.selectOption('[data-fairport]', 'KHH');
+    const khhLink = await link();
+    const h1 = await home();
+    await flights();
+    await pm.selectOption('[data-fairport]', 'TPE');
+    await pm.tap('[data-fcp="C"]');
+    await pm.tap('[data-fcp="A"]');
+    const wins = {};
+    for (const w of ['30', '60', '120', '0']) { await pm.tap(`[data-fwin="${w}"]`); wins[w] = await link(); }
+    await pm.tap('[data-frisk]');
+    const riskLink = await link();
+    const h2 = await home();
+    await flights();
+    await pm.tap('[data-fcp=""]');
+    await pm.tap('[data-frisk]');
+    const resetLink = await link();
+    const h3 = await home();
+    // the stored airport is not in the data (KHH missing), then the file fails altogether
+    await flights();
+    await pm.selectOption('[data-fairport]', 'KHH');
+    mode = 'tpe';
+    await pm.goto(new URL('m.html?role=officer&reload=1#/', BASE_URL).href, { waitUntil: 'load' }); // a new document, not a hash change
+    await pm.waitForSelector('#view-home [data-testid="risky-nodata"]', { timeout: 10000 });
+    const nodata = await pm.locator('#view-home .m-sec').first().textContent();
+    mode = 'fail';
+    await pm.goto(new URL('m.html?role=officer&reload=2#/', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#view-home [data-testid="risky-failed"]', { timeout: 10000 });
+    const failed = await pm.locator('#view-home .m-sec').first().textContent();
+    await ctx.close();
+    assert(/桃園機場 TPE · 未來 60 分鐘/.test(h0.sub) && h0.rows === 't1,t2,t3', `TPE home ${JSON.stringify(h0)}`);
+    assert(/高雄機場 KHH/.test(h1.sub) && h1.rows === 'k1', `KHH home ${JSON.stringify(h1)}`);
+    assert(khhLink === 'arrivals.html?arr=KHH&win=60', `KHH board ${khhLink}`);
+    assert(wins['30'] === 'arrivals.html?arr=TPE-AC&win=30' && wins['60'].endsWith('win=60') && wins['120'].endsWith('win=120') && wins['0'] === 'arrivals.html?arr=TPE-AC&win=all', `windows ${JSON.stringify(wins)}`);
+    assert(riskLink === 'arrivals.html?arr=TPE-AC&win=all&l2=1', `L2+ board ${riskLink}`);
+    assert(/桃園機場 TPE 檢疫站 A·C/.test(h2.sub) && h2.rows === 't1,t2', `A+C home ${JSON.stringify(h2)}`);
+    assert(resetLink === 'arrivals.html?arr=TPE&win=all' && h3.rows === 't1,t2,t3' && !/檢疫站/.test(h3.sub), `reset ${resetLink} ${JSON.stringify(h3)}`);
+    assert(/KHH 目前沒有航班資料/.test(nodata) && !/沒有來自第二級/.test(nodata), `no data: ${nodata.slice(0, 160)}`);
+    assert(/無法|失敗/.test(failed) && !/沒有來自第二級/.test(failed), `failed: ${failed.slice(0, 160)}`);
+    assert(!errs.length, errs[0]);
+    return `home TPE → KHH → TPE A·C; board ${riskLink}; reset ${resetLink}; KHH missing / file failed: said so`;
   });
 
   await check('phone menu: header keeps board + menu, the sheet lists the 5 pages and switches with their state', async () => {

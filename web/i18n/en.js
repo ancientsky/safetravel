@@ -450,8 +450,8 @@ export default {
   m_ai: 'AI summary',
   m_source: 'Taiwan CDC source',
   m_sec_risky: 'Arriving soon from level 2+ areas',
-  m_sec_risky_sub: 'Taoyuan · next 60 min',
-  m_sec_risky_sub_cp: ({ cp }) => `Taoyuan checkpoint ${cp} · next 60 min`,
+  m_sec_risky_sub: ({ ap }) => `${ap} · next 60 min`,
+  m_sec_risky_sub_cp: ({ ap, cp }) => `${ap} checkpoint ${cp} · next 60 min`,
   m_cp_label: 'Checkpoints (pick one or more)',
   m_cp_note: 'Flights without a gate yet, or at a remote stand, are listed at every checkpoint of their terminal.',
   m_no_risky: 'No flights from level 2+ areas in the next 60 minutes.',
@@ -571,4 +571,21 @@ export default {
   watch_review_due: 'Outbreak info needs review',
   // arrivals.html: short source line in the header, always visible on the board (#61)
   board_disclaimer: 'Sources: Taiwan CDC, MOFA, MOTC TDX · Official announcements prevail',
+  // m.html quick check: traveller first screen, staff entry, settings on narrow phones, card next steps (#68);
+  // the officer home follows the airport chosen on the flights tab (#72)
+  m_staff_entry: 'Quarantine staff',
+  m_staff_entry_d: 'Inbound flights, origin notice levels',
+  m_pop_more: ({ n }) => `More destinations (${n})`,
+  m_pop_less: 'Show fewer',
+  m_sec_warn: 'Destinations with health notices',
+  m_levels_toggle: ({ l3, l2 }) => `Show level 3 (${l3}) and level 2 (${l2}) destinations`,
+  m_next_title: 'Before you go',
+  m_clinics: 'Find a travel medicine clinic (vaccines, preventive medicine)',
+  m_settings: 'Text size and theme',
+  m_set_ts: 'Text size',
+  m_set_theme: 'Appearance',
+  m_set_light: 'Light',
+  m_set_dark: 'Dark',
+  m_airport_label: ({ name, code }) => (name ? `${name} ${code}` : code),
+  m_airport_nodata: ({ ap }) => `No flight data for ${ap} right now, so upcoming flights cannot be checked (this does not mean none are risky). See all flights or pick another airport.`,
 };
