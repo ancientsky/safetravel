@@ -422,10 +422,13 @@ def check_arrivals(v: V, a):
         v.pat(w, win["to"], TS_ARR, "window.to")
         if _ts(win["from"]) and _ts(win["to"]) and _ts(win["from"]) >= _ts(win["to"]):
             v.err(w, "window.from must be before window.to")
-    if v.keys(w + ".refresh_minutes", a["refresh_minutes"], ["day", "night"]):
+    if v.keys(w + ".refresh_minutes", a["refresh_minutes"], ["day", "night"], ["night_until"]):
         for k in ("day", "night"):
-            if v.typ(w, a["refresh_minutes"][k], int, f"refresh_minutes.{k}") and a["refresh_minutes"][k] <= 0:
+            if k in a["refresh_minutes"] and v.typ(w, a["refresh_minutes"][k], int, f"refresh_minutes.{k}") and a["refresh_minutes"][k] <= 0:
                 v.err(w, f"refresh_minutes.{k} must be positive")
+        nu = a["refresh_minutes"].get("night_until", 5)  # Taipei hour the night cadence ends (#42)
+        if v.typ(w, nu, int, "refresh_minutes.night_until") and not 0 <= nu <= 23:
+            v.err(w, "refresh_minutes.night_until must be an hour 0-23")
     q = a["quota"]
     if v.keys(w + ".quota", q, ["month", "calls_month", "cap_month", "day", "calls_day"]):
         v.pat(w, q["month"], re.compile(r"^\d{4}-\d{2}$"), "quota.month")
