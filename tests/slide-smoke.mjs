@@ -275,6 +275,41 @@ async function run(browser) {
     await context.close();
   }
 
+  // ------------------------------------------------------------ #63: paused + offline across the poster's end date
+  // The real manifest (ebola-drc-* until 2027-02-26), a fake clock at 23:57 Taipei on that day, the carousel paused on
+  // the alert poster, slides.json then unreachable: after midnight the poster must leave the screen anyway.
+  {
+    const REAL = JSON.parse(readFileSync(new URL('../web/slides/slides.json', import.meta.url), 'utf8'));
+    for (const lang of ['zh', 'en']) {
+      const id = `ebola-drc-${lang}`;
+      const until = REAL.slides.find((s) => s.id === id)?.until;
+      const { context, page } = await newPage(browser, { manifest: REAL });
+      await check(`paused + offline: the ${lang} alert poster leaves the screen after its until date (Taipei midnight, #63)`, async () => {
+        assert(until, `${id} has no until`);
+        await page.clock.install({ time: new Date(`${until}T23:57:00+08:00`) });
+        await load(page, { play: 0, lang, slide: id });
+        assert(await current(page) === id, `starts on ${await current(page)}`);
+        assert(await page.evaluate(() => document.body.classList.contains('paused')), 'not paused');
+        await page.unroute('**/slides/slides.json*');
+        await page.route('**/slides/slides.json*', (route) => route.abort());
+        await page.evaluate(() => document.dispatchEvent(new Event('slides:refresh'))); // failed refresh before midnight
+        await page.clock.fastForward('01:00');
+        assert((await playlist(page)).includes(id), 'dropped before its end date');
+        await page.clock.fastForward('03:00'); // 00:01 next day, still paused, still offline
+        await page.waitForFunction((x) => !document.getElementById('stage').dataset.playlist.split(',').includes(x), id, { timeout: 4000 });
+        const now = await current(page);
+        assert(now && now !== id, `current ${now}`);
+        assert(await page.evaluate(() => document.body.classList.contains('paused')), 'resumed playing');
+        const status = await page.$eval(`[data-testid="slide-list"] li[data-id="${id}"]`, (e) => e.dataset.status);
+        assert(status === 'expired', `list status ${status}`);
+        return `${id} → ${now}`;
+      });
+      await context.close();
+      // the aborted slides.json requests are expected here
+      for (let i = consoleErrors.length - 1; i >= 0; i--) if (consoleErrors[i].includes('ERR_FAILED') && consoleErrors[i].includes(`slide=${id}`)) consoleErrors.splice(i, 1);
+    }
+  }
+
   // ------------------------------------------------------------ auto-publish folder (web/slides/auto/ -> auto/index.json)
   {
     const EXPORT_DIR = new URL('../web/slides/export/', import.meta.url);
