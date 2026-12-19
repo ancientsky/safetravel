@@ -6,6 +6,7 @@ import enDict from '../i18n/slide-en.js';
 import { renderSlide, TEMPLATES, assetSrc, cdcHref, h } from './slide-templates.js';
 import { autoReload } from './autoreload.js';
 import { poller } from './poll.js';
+import { renderHash, mergeAuto, sha256Hex } from './slide-hash.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
 document.documentElement.dataset.booted = '1';
@@ -252,20 +253,17 @@ async function fetchManifest() {
   const text = await r.text();
   const data = JSON.parse(text);
   let autoText = '';
-  let auto = [];
+  let autoDoc = null;
   try {
     const a = await fetch(`${AUTO_INDEX}?t=${Date.now()}`, { cache: 'no-store' });
     if (a.ok) {
       autoText = await a.text();
-      const j = JSON.parse(autoText);
-      if (Array.isArray(j?.slides)) auto = j.slides.filter((x) => x && x.auto === true && x.template === 'image');
+      autoDoc = JSON.parse(autoText);
     }
   } catch (e) {
     console.warn('slides: auto folder index unavailable', e);
   }
-  const own = Array.isArray(data?.slides) ? data.slides : [];
-  const ids = new Set(own.map((x) => x?.id));
-  return { text: `${text}\n${autoText}`, data: { ...data, slides: [...own, ...auto.filter((x) => !ids.has(x.id))] } };
+  return { text: `${text}\n${autoText}`, data: mergeAuto(data, autoDoc) };
 }
 async function refresh() {
   try {
@@ -358,26 +356,47 @@ function renderList() {
       h('b', { text: TEMPLATES.includes(sl?.template) ? t(`tpl_${sl.template}`) : '?' }),
       h('span', { class: 'mono', text: `${sl?.auto && typeof sl.alt === 'string' ? sl.alt : id}${sl?.lang ? ` · ${sl.lang}` : ''}` }));
     go.addEventListener('click', () => show(st.playlist.findIndex((x) => x.id === id)));
-    return h('li', { class: `${status === 'ok' ? 'on' : 'off'}${manifestOff ? ' m-off' : ''}`, dataset: { id, status } }, box, go, badge);
+    return h('li', { class: `${status === 'ok' ? 'on' : 'off'}${manifestOff ? ' m-off' : ''}`, dataset: { id, status } }, box, go, badge, measureLine(sl));
   }));
 }
 
-async function sha256(text) {
-  if (!globalThis.crypto?.subtle) return '';
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+/** Operator view of a temporary measure (#63): bulletin date, who checked it and when, or what is still missing. */
+function measureLine(sl) {
+  const m = sl?.measure;
+  if (!m || typeof m !== 'object') return null;
+  const day = (x) => (DATE_RE.test(String(x || '')) ? x : '');
+  const who = typeof m.verified_by === 'string' ? m.verified_by.trim() : '';
+  const miss = [!day(m.bulletin_date) && t('ms_bulletin_date'), !who && t('ms_verified_by'), !day(m.verified_on) && t('ms_verified_on')].filter(Boolean);
+  const text = miss.length
+    ? t('ms_unverified', { missing: miss.join(t('ms_sep')) })
+    : t('ms_verified', { bulletin: m.bulletin_date, who, date: m.verified_on });
+  return h('p', { class: `ms-line${miss.length ? ' warn' : ''}`, dataset: { testid: 'measure-status' }, text });
 }
+
+const sha256 = sha256Hex;
 const exportFile = (f) => (typeof f === 'string' && /^[A-Za-z0-9._-]+\.(png|pdf)$/.test(f) ? `slides/export/${f}` : '');
 
+/** Download panel (#63, #57). A PNG is offered only while it shows the poster as it is now: its export row names the
+ *  version it was rendered from (sha256 of the entry + brand, js/slide-hash.js) and that must be the current version,
+ *  and the poster must be within its dates today. A renewed or changed poster's old images are not offered (the row
+ *  says the new image is being made: slides.yml renders it); an expired one is not listed. The sources and licences
+ *  list is linked next to the downloads. */
+let dlRun = 0;
 async function renderDownloads() {
+  const run = ++dlRun;
   const box = $('[data-testid="downloads"]');
   let idx = null;
   try {
     const r = await fetch(`${EXPORT_INDEX}?t=${Date.now()}`, { cache: 'no-store' });
     if (r.ok) idx = await r.json();
   } catch { /* not exported yet */ }
+  const sources = h('p', { class: 'dl-src' },
+    h('a', { href: 'data/sources.html', dataset: { sourcesLink: '', testid: 'dl-sources' }, text: t('dl_sources') }),
+    h('span', { class: 'hint', text: ` ${t('dl_sources_hint')}` }));
   if (!idx || !Array.isArray(idx.slides)) {
-    box.replaceChildren(h('p', { class: 'hint', dataset: { testid: 'dl-none' }, text: t('dl_none') }));
+    if (run !== dlRun) return;
+    box.replaceChildren(h('p', { class: 'hint', dataset: { testid: 'dl-none' }, text: t('dl_none') }), sources);
+    box.dataset.ready = '1';
     return;
   }
   const pdf = (o) => exportFile(idx.pdf?.[o]);
@@ -387,22 +406,39 @@ async function renderDownloads() {
   const slides = Array.isArray(st.manifest?.slides) ? st.manifest.slides : [];
   const today = todayTaipei();
   const offDays = new Set(['invalid', 'inactive', 'scheduled', 'expired']);
-  const showable = new Set(slides.filter((sl) => !offDays.has(statusOf(sl, today))).map((sl) => sl.id));
-  const pngs = idx.slides.filter((x) => x && typeof x.id === 'string' && showable.has(x.id));
+  const byId = new Map(slides.filter((sl) => !offDays.has(statusOf(sl, today))).map((sl) => [sl.id, sl]));
+  const rows = idx.slides.filter((x) => x && typeof x.id === 'string' && byId.has(x.id));
+  const now = await Promise.all(rows.map((x) => renderHash(byId.get(x.id), st.manifest?.brand)));
+  if (run !== dlRun) return; // a newer call (refresh, midnight, language) already drew the panel
+  const items = rows.map((x, i) => {
+    const sl = byId.get(x.id);
+    const current = typeof x.sha256 === 'string' && !!now[i] && x.sha256 === now[i];
+    const until = DATE_RE.test(String(sl.until || '')) ? sl.until : '';
+    if (!current) {
+      return h('li', { dataset: { id: x.id, state: 'reissue' } },
+        h('span', { class: 'mono', text: x.id }), h('span', { class: 'hint warn', text: t('dl_reissue') }));
+    }
+    return h('li', { dataset: { id: x.id, state: 'ok' } },
+      h('span', { class: 'mono', text: x.id }),
+      link(exportFile(x.portrait), t('dl_png_portrait')),
+      link(exportFile(x.landscape), t('dl_png_landscape')),
+      until ? h('span', { class: 'hint dl-until', text: t('dl_until', { date: until }) }) : null);
+  });
+  const offered = items.filter((li) => li.dataset.state === 'ok').length;
   const kids = [
     pdf('portrait') || pdf('landscape')
       ? h('p', { class: 'dl-row' }, link(pdf('portrait'), t('dl_pdf_portrait')), link(pdf('landscape'), t('dl_pdf_landscape')))
       : h('p', { class: 'hint', dataset: { testid: 'dl-pdf-hint' }, text: t('dl_pdf_print') }),
     h('details', { class: 'dl-png' },
-      h('summary', { text: t('dl_png', { n: pngs.length * 2 }) }),
-      h('ul', {}, pngs.map((x) => h('li', {},
-        h('span', { class: 'mono', text: x.id }),
-        link(exportFile(x.portrait), t('dl_png_portrait')),
-        link(exportFile(x.landscape), t('dl_png_landscape')))))),
+      h('summary', { text: t('dl_png', { n: offered * 2 }) }),
+      h('ul', {}, items)),
+    sources,
   ];
   const hash = await sha256(st.text);
+  if (run !== dlRun) return;
   if (hash && idx.manifest_sha256 && hash !== idx.manifest_sha256) kids.push(h('p', { class: 'hint warn', text: t('dl_stale') }));
   box.replaceChildren(...kids);
+  box.dataset.ready = '1';
 }
 
 // ---------------------------------------------------------------- wake lock (screens must not sleep while playing)

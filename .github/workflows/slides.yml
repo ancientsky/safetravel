@@ -4,6 +4,9 @@ name: Health posters (PNG export)
 # poster of slide.html (web/slides/slides.json + auto/index.json, docs/SLIDES.md) as PNG in both orientations
 # (1080x1920, 1920x1080) into web/slides/export/ (PDF: the page's Print / Save as PDF), commits them to main and redeploys
 # Pages. Commits made with GITHUB_TOKEN do not trigger other workflows, hence the explicit deploy dispatch.
+# Each export/index.json row names the poster version its PNGs show (#63): slide.html and the deploys
+# (python -m pipeline.validate web --prune-exports) offer a PNG only while that is the current version and the poster is
+# within its dates, so a renewal or an expiry never leaves the old images downloadable while this job catches up.
 #
 # Three jobs on purpose:
 #   export  installs npm packages, downloads and runs a browser and runs repository code. It has read access only, so
@@ -24,6 +27,10 @@ on:
       - 'scripts/export-slides.mjs'
       - 'pipeline/slides_auto.py'
       - '.github/workflows/slides.yml'
+  # every day at 00:07 Asia/Taipei: a poster whose `until` has passed leaves the export (its PNGs are deleted), so the
+  # repository and the mirror stop carrying them too (slide.html and the deploys already leave them out, #63)
+  schedule:
+    - cron: '7 16 * * *'
   workflow_dispatch:
 
 permissions: {}

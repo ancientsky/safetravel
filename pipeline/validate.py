@@ -1079,7 +1079,7 @@ def check_published(v: V, d: Path, meta: dict) -> None:
     except ValueError as e:
         v.err(w, f"cannot parse: {e}")
         return
-    if not v.keys(w, src, ["generated_at", "about_zh", "about_en", "licences", "sources", "files"], ["degraded"]):
+    if not v.keys(w, src, ["generated_at", "about_zh", "about_en", "licences", "sources", "files"], ["degraded", "downloads"]):
         return
     if src["generated_at"] != gen:
         v.err(w, f"generated_at {src['generated_at']!r} is not meta.json's {gen!r} (rebuild: python -m pipeline static)")
@@ -1158,6 +1158,25 @@ def check_published(v: V, d: Path, meta: dict) -> None:
             continue
         if n not in listed:
             v.err(w, f"data/{n}{'/' if p.is_dir() else ''} is published but not listed (rebuild: python -m pipeline static)")
+    # #57 r4: the files people download from the pages, and the readable list every download links to
+    for i, x in enumerate(src.get("downloads") or []):
+        dw = f"{w}.downloads[{i}]"
+        if not v.keys(dw, x, ["id", "page", "file", "sources", "licences", "note_zh", "note_en"]):
+            continue
+        if not x["sources"] or any(k not in srcs for k in x["sources"]):
+            v.err(dw, f"{x['id']}: sources {x['sources']!r} must be listed in sources")
+        if not x["licences"] or any(k not in lic for k in x["licences"]) or "apache-2.0" in x["licences"]:
+            v.err(dw, f"{x['id']}: licences {x['licences']!r} must be data licences listed in licences")
+    if "downloads" in src:
+        sp = d / P.SOURCES_PAGE
+        if not sp.is_file():
+            v.err(P.SOURCES_PAGE, "missing (python -m pipeline static)")
+        else:
+            html = sp.read_text(encoding="utf-8")
+            if html != P.build_sources_page(src):
+                v.err(P.SOURCES_PAGE, "does not match sources.json (rebuild: python -m pipeline static)")
+            if re.search(r"<script\b|\sstyle\s*=|\son[a-z]+\s*=", html, re.I):
+                v.err(P.SOURCES_PAGE, "must work without JavaScript: no script, inline style or event handler")
 
 
 def alert_order_warnings(conn=None) -> list[str]:
@@ -1390,12 +1409,16 @@ def _slide_measure(v: V, where: str, ms, s: dict, until: str | None, today: str 
         v.err(f"{where}.verified_by", "must be a string (the name of who checked the bulletin)")
         who = ""
     if s.get("active") is not False:
-        if days.get("bulletin_date") is None and "bulletin_date" in ms:
-            v.warn(where, f"{s.get('id')}: bulletin_date is empty: enter the date of the bulletin that sets {until}")
-        if not who.strip() and "verified_by" in ms:
-            v.warn(where, f"{s.get('id')}: verified_by is empty: name who checked the bulletin")
-        if days.get("verified_on") is None and "verified_on" in ms:
-            v.warn(where, f"{s.get('id')}: verified_on is empty: enter the day the bulletin was checked")
+        # #63 r4: one plain to-do per poster for the maintainer. Until it is done the poster (and its PNG export) says
+        # 「尚未經人工核對，請以公告原文為準」 / "Not yet checked by staff: the official notice prevails" instead of
+        # leaving the fields blank; these are inputs only a person can give, never filled in by the pipeline.
+        missing = [label for k, label, empty in (
+            ("bulletin_date", f"bulletin_date (date of the bulletin that sets {until})", days.get("bulletin_date") is None),
+            ("verified_by", "verified_by (name of who checked it)", not who.strip()),
+            ("verified_on", "verified_on (day it was checked)", days.get("verified_on") is None)) if k in ms and empty]
+        if missing:
+            v.warn(where, f"TODO (maintainer) {s.get('id')}: open {url} and fill in " + ", ".join(missing)
+                   + "; the poster says 'not yet checked' until then")
     vo, bd = days.get("verified_on"), days.get("bulletin_date")
     if vo and vo > latest:
         v.err(f"{where}.verified_on", f"{vo} is in the future")
@@ -1607,10 +1630,114 @@ def validate_slides(web: Path, warnings: list[str] | None = None) -> list[str]:
     return v.errors
 
 
+# ---------------------------------------------------------------- web/slides/export (PNG exports of the posters, #63)
+EXPORT_PNG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}-(portrait|landscape)\.png$")
+
+
+def slide_render_hash(entry, brand) -> str:
+    """The version of a poster an exported PNG shows: SHA-256 of {"brand", "slide"} as canonical JSON with "_"-keys
+    left out at every level. web/js/slide-hash.js renderHash computes the same value (slide.html, the exporter)."""
+    import hashlib
+
+    def strip(x):
+        if isinstance(x, dict):
+            return {k: strip(v) for k, v in x.items() if not str(k).startswith("_")}
+        if isinstance(x, list):
+            return [strip(v) for v in x]
+        return x
+    text = json.dumps(strip({"brand": brand, "slide": entry}), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _posters(web: Path) -> tuple[dict, object]:
+    """id -> entry of slides.json plus the auto folder's image posters (as slide.html merges them), and the brand."""
+    m = json.loads((web / "slides" / "slides.json").read_text(encoding="utf-8"))
+    own = [s for s in (m.get("slides") or []) if isinstance(s, dict)]
+    out = {s.get("id"): s for s in own}
+    ap = web / "slides" / "auto" / "index.json"
+    if ap.exists():
+        a = json.loads(ap.read_text(encoding="utf-8"))
+        for s in (a.get("slides") or []) if isinstance(a, dict) else []:
+            if isinstance(s, dict) and s.get("auto") is True and s.get("template") == "image" and s.get("id") not in out:
+                out[s.get("id")] = s
+    return out, m.get("brand")
+
+
+def stale_exports(web: Path, today: str | None = None) -> list[tuple[str, str]]:
+    """#63: PNG files in web/slides/export that must not be offered: [(file name, why)]. A PNG is current only when
+    export/index.json lists it for a poster that is active and within its dates today (Asia/Taipei) and names the
+    version (sha256 of entry + brand) it was rendered from, and that is the poster's current version. A renewed
+    measure (new until / bulletin) therefore makes its old PNGs stale at once, an expired one at the Taipei midnight
+    after its until, without anyone re-rendering."""
+    web = Path(web)
+    d = web / "slides" / "export"
+    if not d.is_dir():
+        return []
+    if today is None:
+        from .common import today as _today
+        today = _today().isoformat()
+    pngs = sorted(p.name for p in d.iterdir() if p.is_file() and p.suffix == ".png")
+    try:
+        idx = json.loads((d / "index.json").read_text(encoding="utf-8"))
+        rows = [r for r in idx.get("slides") or [] if isinstance(r, dict)]
+    except (OSError, ValueError, AttributeError):
+        return [(f, "export/index.json is missing or unreadable") for f in pngs]
+    try:
+        posters, brand = _posters(web)
+    except (OSError, ValueError) as e:
+        return [(f, f"cannot read the poster list: {e}") for f in pngs]
+    why: dict[str, str] = {}
+    for r in rows:
+        sid = r.get("id")
+        sl = posters.get(sid)
+        if sl is None:
+            reason = f"{sid}: no longer in slides.json"
+        elif sl.get("active") is False:
+            reason = f"{sid}: poster is switched off"
+        elif sl.get("until") and str(sl["until"]) < today:
+            reason = f"{sid}: expired on {sl['until']} (Asia/Taipei)"
+        elif sl.get("from") and str(sl["from"]) > today:
+            reason = f"{sid}: starts on {sl['from']}"
+        elif not isinstance(r.get("sha256"), str):
+            reason = f"{sid}: the export does not say which version of the poster it shows (made before #63 r4)"
+        elif r["sha256"] != slide_render_hash(sl, brand):
+            reason = f"{sid}: rendered from an older version of the poster (e.g. before a renewal of its measure)"
+        else:
+            reason = ""
+        for o in ("portrait", "landscape"):
+            f = r.get(o)
+            if isinstance(f, str):
+                why[f] = reason
+    return [(f, why[f] if f in why else "not listed in export/index.json") for f in pngs if why.get(f, "x")]
+
+
+def prune_exports(web: Path, today: str | None = None) -> list[tuple[str, str]]:
+    """Delete the stale PNGs from the working tree before a deploy (never committed): what is published is only what
+    slide.html would offer. Returns what was removed. slides.yml renders the current versions and commits them."""
+    gone = stale_exports(web, today)
+    for f, _ in gone:
+        (Path(web) / "slides" / "export" / f).unlink(missing_ok=True)
+    return gone
+
+
 if __name__ == "__main__":  # python -m pipeline.validate [web-dir]: slides manifest only (stdlib, no pipeline deps)
     import sys
+    # --exports: stale PNG exports are violations (default: warnings; slides.yml re-renders them)
+    # --prune-exports: delete stale PNG exports from the working tree first (deploys; never committed), then as --exports
+    flags = {a for a in sys.argv[1:] if a.startswith("--")}
+    pos = [a for a in sys.argv[1:] if not a.startswith("--")]
+    web_dir = Path(pos[0] if pos else Path(__file__).resolve().parent.parent / "web")
     warns: list[str] = []
-    errs = validate_slides(Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "web"), warns)
+    errs = validate_slides(web_dir, warns)
+    if "--prune-exports" in flags:
+        for f, why in prune_exports(web_dir):
+            print(f"pruned slides/export/{f}: {why}")
+    for f, why in stale_exports(web_dir):
+        msg = f"slides/export/{f}: {why}; not offered on slide.html, left out of deploys, slides.yml renders the new one"
+        if flags & {"--exports", "--prune-exports"}:
+            errs.append(msg)
+        else:
+            warns.append(msg)
     import os
     for e in warns:
         print(f"::warning title=slides.json::{e}" if os.environ.get("GITHUB_ACTIONS") else f"WARNING: {e}")

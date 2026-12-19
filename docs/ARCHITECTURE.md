@@ -10,7 +10,7 @@ deployed on GitHub Pages, refreshed twice a day by GitHub Actions.
  │  pipeline/enrich.py  → Gemini (gemini-3.5-flash): translate + summarize│
  │                        incremental, cached by content hash in SQLite  │
  │  pipeline/export.py  → web/data/*.json  (contract: DATA_CONTRACT.md)  │
- │  pipeline/published.py → web/data/sources.json + static.html (last)   │
+ │  pipeline/published.py → web/data/sources.json/.html + static.html    │
  │  git commit + push (GITHUB_TOKEN)  →  deploy job → GitHub Pages       │
  └────────────────────────────────────────────────────────────────────────┘
                                    │
@@ -343,7 +343,8 @@ Kiosk page for airport quarantine-station screens; maintenance guide in `docs/SL
 - `pipeline/published.py` runs last in `export_all` and alone with `python -m pipeline static` (also after `build_geo.py`
   and the `watch`, `warnings` and `weather` commands): `web/data/sources.json` (the single provenance list: per-source
   licence, reuse scope, version, attribution and clocks; per-file bytes, sha256, data time, sources, licences, entry
-  rules, degraded sources), `web/data/static.html` (the no-JavaScript page) and `web/data/static-brief.html` (the brief
+  rules, degraded sources, and the files offered for download), its readable form `web/data/sources.html` (linked next
+  to every download, #57 r4), `web/data/static.html` (the no-JavaScript page) and `web/data/static-brief.html` (the brief
   every `<noscript>` frames, with degraded-source notes). A new data file needs an entry in
   `published.FILES`, or validate fails (#57, #60).
 - `pipeline/factcheck.py` (`risk_notes`, `digest_checks`): numbers and months, polarity (陰性/陽性, 無/未, 解除,

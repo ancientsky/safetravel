@@ -109,7 +109,7 @@ def test_alert_slide_is_a_temporary_measure_with_bulletin_checker_and_end_date(t
     assert VAL.validate_slides(web, warns) == []
     # the shipped posters: the bulletin date and the checker are left for the maintainer (not invented)
     assert all(not s["measure"]["verified_by"] for s in alerts)
-    assert any("verified_by is empty" in w for w in warns) and any("bulletin_date is empty" in w for w in warns)
+    assert any("TODO (maintainer)" in w and "verified_by" in w and "bulletin_date" in w and "verified_on" in w for w in warns)
 
     def errors(mutate) -> str:
         m = json.loads(json.dumps(real))
@@ -136,3 +136,117 @@ def test_alert_slide_is_a_temporary_measure_with_bulletin_checker_and_end_date(t
     p.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
     warns = []
     assert VAL.validate_slides(web, warns) == [] and warns == []
+
+
+# ---------------------------------------------------------------- #63 r4: PNG exports of renewed / expired posters
+def _export(web, manifest, ids=None):
+    """web/slides/export as scripts/export-slides.mjs writes it for `manifest`: index rows with the version each PNG
+    was rendered from, and (dummy) PNG files."""
+    d = web / "slides" / "export"
+    d.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for s in manifest["slides"]:
+        if s.get("active") is False or (ids and s["id"] not in ids):
+            continue
+        row = {"id": s["id"], "sha256": VAL.slide_render_hash(s, manifest.get("brand")),
+               "portrait": f"{s['id']}-portrait.png", "landscape": f"{s['id']}-landscape.png"}
+        if s.get("until"):
+            row["until"] = s["until"]
+        rows.append(row)
+        for o in ("portrait", "landscape"):
+            shutil.copy(PNG, d / row[o])
+    (d / "index.json").write_text(json.dumps({"version": 1, "slides": rows}), encoding="utf-8")
+
+
+def _renew(m):
+    for s in m["slides"]:
+        if s.get("measure"):
+            s["until"] = "2027-05-27"
+            s["measure"].update(bulletin_date="2027-01-04", verified_by="Test Checker", verified_on="2027-01-05")
+
+
+def test_renewal_makes_the_old_exports_stale_and_deploys_prune_them(tmp_path):
+    """#63 r4 (reviewer: after a simulated renewal the four old images could still be downloaded): once the measure is
+    renewed in slides.json, the PNGs rendered from the old measure are stale at once — validate says so (warning by
+    default, violation with --exports), and --prune-exports removes exactly those four before a deploy."""
+    web = make_web(tmp_path)
+    p = web / "slides" / "slides.json"
+    real = json.loads(p.read_text(encoding="utf-8"))
+    _export(web, real)
+    assert VAL.stale_exports(web, "2027-01-10") == []
+    _renew(real)
+    p.write_text(json.dumps(real, ensure_ascii=False), encoding="utf-8")
+    stale = VAL.stale_exports(web, "2027-01-10")
+    assert sorted(f for f, _ in stale) == ["ebola-drc-en-landscape.png", "ebola-drc-en-portrait.png",
+                                           "ebola-drc-zh-landscape.png", "ebola-drc-zh-portrait.png"]
+    assert all("older version" in why for _, why in stale)
+    gone = VAL.prune_exports(web, "2027-01-10")
+    assert len(gone) == 4 and not list((web / "slides" / "export").glob("ebola-*.png"))
+    assert (web / "slides" / "export" / "report-zh-portrait.png").exists()  # unchanged posters stay
+    # after the re-render (slides.yml) the new images are current again
+    _export(web, real)
+    assert VAL.stale_exports(web, "2027-05-27") == []
+
+
+def test_expired_and_unversioned_exports_are_stale(tmp_path):
+    """#63 r4: on 2/26 the measure's PNGs are current, from 2/27 (Asia/Taipei) they are stale without a rebuild;
+    an export that does not say which version it shows (made before this rule), a switched-off poster and a PNG that
+    export/index.json does not list are never offered either."""
+    web = make_web(tmp_path)
+    real = json.loads((web / "slides" / "slides.json").read_text(encoding="utf-8"))
+    until = next(s["until"] for s in real["slides"] if s["id"] == "ebola-drc-zh")
+    _export(web, real)
+    assert VAL.stale_exports(web, until) == []
+    nxt = (__import__("datetime").date.fromisoformat(until) + __import__("datetime").timedelta(days=1)).isoformat()
+    stale = dict(VAL.stale_exports(web, nxt))
+    assert sorted(stale) == ["ebola-drc-en-landscape.png", "ebola-drc-en-portrait.png",
+                             "ebola-drc-zh-landscape.png", "ebola-drc-zh-portrait.png"]
+    assert all(f"expired on {until}" in w for w in stale.values())
+    idx = json.loads((web / "slides" / "export" / "index.json").read_text(encoding="utf-8"))
+    for r in idx["slides"]:
+        r.pop("sha256")
+    (web / "slides" / "export" / "index.json").write_text(json.dumps(idx), encoding="utf-8")
+    shutil.copy(PNG, web / "slides" / "export" / "orphan-portrait.png")
+    stale = dict(VAL.stale_exports(web, "2027-01-10"))
+    assert "made before #63 r4" in stale["report-zh-portrait.png"]
+    assert stale["orphan-portrait.png"] == "not listed in export/index.json"
+
+
+def test_stale_export_check_from_the_command_line(tmp_path):
+    """#63 r4: python -m pipeline.validate web warns about stale exports (slides.yml still validates and re-renders),
+    --exports fails, --prune-exports deletes them and then passes."""
+    import os
+    import subprocess
+    import sys
+    web = make_web(tmp_path)
+    p = web / "slides" / "slides.json"
+    real = json.loads(p.read_text(encoding="utf-8"))
+    _export(web, real)
+    _renew(real)
+    p.write_text(json.dumps(real, ensure_ascii=False), encoding="utf-8")
+    env = {**os.environ, "SAFETRAVEL_NOW": "2027-01-10T12:00:00+08:00", "GITHUB_ACTIONS": ""}
+    run = lambda *a: subprocess.run([sys.executable, "-m", "pipeline.validate", str(web), *a], cwd=C.ROOT, env=env,  # noqa: E731
+                                    capture_output=True, text=True)
+    r = run()
+    assert r.returncode == 0 and "WARNING: slides/export/ebola-drc-zh-portrait.png" in r.stdout
+    r = run("--exports")
+    assert r.returncode == 1 and r.stdout.count("VIOLATION: slides/export/ebola-") == 4
+    r = run("--prune-exports")
+    assert r.returncode == 0 and r.stdout.count("pruned slides/export/ebola-") == 4, r.stdout
+
+
+def test_render_hash_matches_the_page_and_exporter():
+    """#63 r4: pipeline.validate slide_render_hash == web/js/slide-hash.js renderHash (slide.html, the exporter) for
+    every shipped poster and a poster with escapes, non-ASCII text and "_" keys."""
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    m = json.loads((C.ROOT / "web" / "slides" / "slides.json").read_text(encoding="utf-8"))
+    odd = {"id": "x", "a": "\u0001\n\t\"\\ é 中 \u2028", "n": [1, 2, {"z": None, "_y": 1, "b": True}], "_c": "drop"}
+    entries = m["slides"] + [odd]
+    js = ("import { renderHash } from './web/js/slide-hash.js';"
+          "const d = JSON.parse(process.argv[1]);"
+          "for (const s of d.entries) console.log(await renderHash(s, d.brand));")
+    r = subprocess.run(["node", "--input-type=module", "-e", js, json.dumps({"entries": entries, "brand": m.get("brand")})],
+                       cwd=C.ROOT, capture_output=True, text=True, check=True)
+    assert r.stdout.split() == [VAL.slide_render_hash(s, m.get("brand")) for s in entries]

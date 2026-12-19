@@ -307,6 +307,11 @@ body.paused .dots::before { content: ""; width: 14px; height: 18px; border: soli
 [data-orient="landscape"] .al-rule:has(.al-measure) .al-note { margin-top: 8px; font-size: 26px; }
 [data-orient="landscape"] .al-measure { margin-top: 10px; padding-top: 10px; gap: 18px; }
 [data-orient="landscape"] .al-until, [data-orient="landscape"] .l-en .al-until { font-size: 28px; }
+/* #63: whether the measure was checked against the notice (a missing check is said plainly, never left blank) */
+.al-verify { margin-top: 4px; font-size: 26px; font-weight: 700; line-height: 1.25; color: #e4e1ff; }
+.l-en .al-verify { font: 700 24px/1.2 var(--latin); }
+.al-verify.is-unverified { color: #ffd23f; }
+[data-orient="landscape"] .al-verify, [data-orient="landscape"] .l-en .al-verify { font-size: 20px; }
 [data-orient="landscape"] .al-issued, [data-orient="landscape"] .l-en .al-issued { font-size: 22px; }
 [data-orient="landscape"] .al-src { font-size: 20px; margin-top: 2px; }
 [data-orient="landscape"] .al-src-u { font-size: 18px; }
@@ -687,6 +692,13 @@ body.idle .ctl-open, body.ctl-on .ctl-open { opacity: 0; pointer-events: none; }
 .dl-png li { display: flex; align-items: center; gap: 8px; }
 .dl-png li .mono { flex: 1; font-size: 11px; color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; }
 .dl-png .dl { height: 28px; font-size: 12px; }
+/* #63: a renewed poster's old export is not offered; a measure's check state in the list. #57: sources list link */
+.dl-png li .hint { grid-column: auto; margin: 0; font-size: 11px; }
+.dl-png li[data-state="reissue"] { flex-wrap: wrap; }
+.ctl-dl .dl-src { margin: 10px 0 0; font-size: 13px; }
+.ctl-dl .dl-src .hint { display: inline; margin: 0; }
+.ms-line { grid-column: 2; margin: 2px 0 0; font-size: 11px; line-height: 1.35; color: var(--fg-dim); }
+.ms-line.warn { color: var(--warn); }
 .ctl-links { display: flex; flex-direction: column; gap: 6px; margin: 0; }
 @media (max-width: 480px) {
   .ctl { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 72vh; }

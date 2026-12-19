@@ -61,7 +61,7 @@ def test_static_page_lists_levels_and_works_without_script(out_mofa):
     assert "JP</code>" not in html
     # official sources and the full site, relative links only (served from /safetravel/data/)
     for href in ("https://www.cdc.gov.tw/InternationalEpidemicLevel/", "https://www.boca.gov.tw/sp-trwa-list-1.html",
-                 'href="../trip.html"', 'href="../m.html"', 'href="sources.json"', 'href="../m.css"'):
+                 'href="../trip.html"', 'href="../m.html"', 'href="sources.html"', 'href="../m.css"'):
         assert href in html
     assert not re.search(r'(href|src)="/', html)
 
@@ -69,7 +69,7 @@ def test_static_page_lists_levels_and_works_without_script(out_mofa):
 def test_sources_json_lists_every_file_with_hash_and_licence(out):
     src = json.loads((out / "sources.json").read_text(encoding="utf-8"))
     by = {f["path"]: f for f in src["files"]}
-    on_disk = {p.name + ("/" if p.is_dir() else "") for p in out.iterdir()} - {"sources.json"}
+    on_disk = {p.name + ("/" if p.is_dir() else "") for p in out.iterdir()} - {"sources.json", "sources.html"}
     assert {p[len("data/"):] for p in by} >= on_disk
     a = by["data/alerts.json"]
     assert a["sha256"] == hashlib.sha256((out / "alerts.json").read_bytes()).hexdigest()
@@ -89,7 +89,7 @@ def test_sources_json_lists_every_file_with_hash_and_licence(out):
 
 
 def test_rebuild_is_idempotent(out):
-    before = {n: (out / n).read_bytes() for n in ("static.html", "sources.json")}
+    before = {n: (out / n).read_bytes() for n in ("static.html", "sources.json", "sources.html")}
     published.write(out)
     assert {n: (out / n).read_bytes() for n in before} == before
 
@@ -314,3 +314,61 @@ def test_static_pages_survive_a_data_file_that_is_a_list(out_mofa):
     (out_mofa / "alerts.json").write_text('[{"x": 1}]', encoding="utf-8")
     static, brief = _pages(out_mofa)
     assert 'data-unknown="cdc"' in static and 'data-unknown="cdc"' in brief
+# ------------------------------------------------------------------ #57 r4: one readable list, linked at every download
+def test_sources_page_is_the_readable_list_of_sources_json(out):
+    """#57 r4: data/sources.html is built from sources.json (same sources, licences, files and downloads), works without
+    JavaScript, links the machine-readable list, and validate refuses a page that drifted from the JSON."""
+    src = json.loads((out / "sources.json").read_text(encoding="utf-8"))
+    html = (out / "sources.html").read_text(encoding="utf-8")
+    assert html == published.build_sources_page(src)
+    assert "<script" not in html and "Content-Security-Policy" in html and 'href="sources.json"' in html
+    assert "資料來源與授權清單" in html and "Sources and licences" in html
+    for k in src["sources"]:
+        assert f'data-source="{k}"' in html
+    assert {d["id"] for d in src["downloads"]} == {"trip-csv", "poster-png", "malaria-ics"}
+    for d in src["downloads"]:
+        assert f'data-download="{d["id"]}"' in html and "apache-2.0" not in d["licences"]
+    assert all(f["path"] in html for f in src["files"])
+    assert "待查核（見來源網站）" in html and "To be confirmed (see source)" in html
+    assert not re.search(r'(href|src)="/', html)
+    assert validate.validate_dir(out) == []
+    (out / "sources.html").write_text(html.replace("ODbL", "CC0"), encoding="utf-8")
+    assert any(e.startswith("sources.html: does not match sources.json") for e in validate.validate_dir(out))
+    (out / "sources.html").unlink()
+    assert any(e.startswith("sources.html: missing") for e in validate.validate_dir(out))
+
+
+# every control on the site that downloads a file, and the page it is on (#57 r4). A new one must be added here, and
+# its page must link the sources list next to it (data-sources-link -> data/sources.html).
+DOWNLOAD_CONTROLS = {
+    "web/trip.html": ['data-testid="export-csv"'],          # research CSV (js/trip-table.js exportCsv)
+    "web/slide.html": ['data-testid="downloads"'],          # poster PNGs, filled by js/slide.js renderDownloads
+    "web/malaria.html": [],                                 # calendar file, built by js/malaria.js (ics button)
+}
+DOWNLOAD_JS = {"web/js/trip-table.js": "web/trip.html", "web/js/slide.js": "web/slide.html", "web/js/malaria.js": "web/malaria.html"}
+
+
+def test_every_download_control_links_the_sources_list():
+    """#57 r4 (reviewer: the download points do not link the sources list): every page with a download control has a
+    "資料來源與授權清單 / Sources and licences" link to data/sources.html next to it (the JS-built panels add theirs at
+    run time: tests/slide-smoke.mjs, tests/trip-smoke.mjs and tests/malaria-smoke.mjs check those), and no script on
+    the site makes a download that is not listed here."""
+    root = C.ROOT
+    for js in sorted((root / "web" / "js").glob("*.js")):
+        text = js.read_text(encoding="utf-8")
+        if re.search(r"[{,]\s*['\x22]?download['\x22]?\s*:|setAttribute\(\s*['\x22]download['\x22]|\.download\s*=", text):
+            rel = js.relative_to(root).as_posix()
+            assert rel in DOWNLOAD_JS, f"{rel} makes a download: list it in DOWNLOAD_JS with its page and link the sources list"
+    for page, markers in DOWNLOAD_CONTROLS.items():
+        html = (root / page).read_text(encoding="utf-8")
+        for m in markers:
+            assert m in html, f"{page}: {m} not found"
+        if page == "web/trip.html":
+            tools = html[html.index('class="t-tools"'):]
+            tools = tools[:tools.index("</div>")]
+            assert 'data-sources-link' in tools and 'href="data/sources.html"' in tools, "trip.html: no sources link next to Export CSV"
+    for js, page in DOWNLOAD_JS.items():  # the link is built next to the download (JS) or sits beside its button (page)
+        both = (root / js).read_text(encoding="utf-8") + (root / page).read_text(encoding="utf-8")
+        assert "data/sources.html" in both and re.search(r"data-sources-link|sourcesLink", both), f"{js}: no sources link next to its download"
+    for doc in ("web/help.html", "README.md"):
+        assert "data/sources.html" in (root / doc).read_text(encoding="utf-8"), f"{doc} does not point to data/sources.html"

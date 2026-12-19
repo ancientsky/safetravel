@@ -1,5 +1,10 @@
 // Export every active poster of slide.html as PNG (1080x1920 portrait + 1920x1080 landscape) into
 // web/slides/export/, plus web/slides/export/index.json (slide.html offers them as downloads).
+// Each index row names the version of the poster its PNGs show (sha256 of the manifest entry + brand bar,
+// web/js/slide-hash.js) and a temporary measure's end date; slide.html offers a PNG only while that version is the current
+// one and the poster is within its dates, and the deploys leave out PNGs that no longer match (python -m pipeline.validate
+// web --prune-exports, #63). Every PNG also carries text chunks with its version, end date, check state and the sources
+// and licences list (scripts/png-text.mjs, #57).
 // The PNGs are deterministic, so an unchanged poster never produces a new commit; index.json keeps its
 // generated_at unless the PNG set or the manifest changed. PDFs embed a creation time (every run differs) and are
 // large, so they are only written on request with --pdf-dir DIR (never into the repo); on the page, Print / Save as
@@ -15,6 +20,8 @@ import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { renderHash, mergeAuto } from '../web/js/slide-hash.js';
+import { withText } from './png-text.mjs';
 
 const args = process.argv.slice(2);
 const pdfAt = args.indexOf('--pdf-dir');
@@ -24,6 +31,29 @@ const OUT = path.resolve('web/slides/export');
 const MANIFEST = path.resolve('web/slides/slides.json');
 const AUTO_INDEX = path.resolve('web/slides/auto/index.json');
 const DIMS = { portrait: [1080, 1920], landscape: [1920, 1080] };
+// where a saved copy of a poster points for its sources and licences (#57); the site is served from this address
+const PUBLIC_SITE = process.env.SLIDES_PUBLIC_URL || 'https://ancientsky.github.io/safetravel/';
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** tEXt chunks of one exported PNG (printable ASCII; the poster text itself is not repeated). */
+function pngFields(sl, orient, version) {
+  const f = {
+    Title: `SafeTravel TW poster ${sl.id} (${orient})`,
+    Source: `Taiwan CDC health poster. Sources and licences: ${new URL('data/sources.html', PUBLIC_SITE).href}`,
+    Comment: `Poster version sha256:${version}. Superseded when slides/export/index.json on the site lists another version for ${sl.id}.`,
+  };
+  const m = sl.measure && typeof sl.measure === 'object' ? sl.measure : null;
+  const until = DAY.test(String(sl.until || '')) ? sl.until : '';
+  if (m) {
+    const ok = DAY.test(String(m.bulletin_date || '')) && DAY.test(String(m.verified_on || '')) && String(m.verified_by || '').trim();
+    f.Disclaimer = `Temporary border measure, valid until ${until} (Asia/Taipei); do not show it after that day. `
+      + `Official notice: ${String(m.bulletin_url || '').replace(/[^\x20-\x7e]/g, '')}. `
+      + (ok ? `Checked against the notice on ${m.verified_on}.` : 'Not yet checked by staff: the official notice prevails.');
+  } else if (until) {
+    f.Disclaimer = `Valid until ${until} (Asia/Taipei).`;
+  }
+  return f;
+}
 const page = (q) => new URL(`slide.html?${new URLSearchParams({ still: '1', play: '0', ...q })}`, BASE).href;
 
 async function open(context, url) {
@@ -47,6 +77,8 @@ async function main() {
   let autoText = '';
   try { autoText = readFileSync(AUTO_INDEX, 'utf8'); } catch { /* no auto folder */ }
   const manifestText = `${readFileSync(MANIFEST, 'utf8')}\n${autoText}`;
+  const manifest = mergeAuto(JSON.parse(readFileSync(MANIFEST, 'utf8')), autoText ? JSON.parse(autoText) : null);
+  const entries = new Map(manifest.slides.map((sl) => [sl.id, sl]));
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const written = new Set(['index.json']);
   const index = {
@@ -65,12 +97,17 @@ async function main() {
       await probe.close();
       if (!ids.length) throw new Error('no active slides in web/slides/slides.json or web/slides/auto/');
       for (const id of ids) {
+        const sl = entries.get(id);
+        if (!sl) throw new Error(`${id} is in the playlist but not in slides.json / auto/index.json`);
+        const version = await renderHash(sl, manifest.brand);
+        if (!version) throw new Error('no WebCrypto: cannot name the poster version');
         const p = await open(context, page({ orient, only: id }));
         const file = `${id}-${orient}.png`;
-        await p.screenshot({ path: path.join(OUT, file), clip: { x: 0, y: 0, width, height } });
+        const png = await p.screenshot({ clip: { x: 0, y: 0, width, height } });
         await p.close();
+        writeFileSync(path.join(OUT, file), withText(png, pngFields(sl, orient, version)));
         written.add(file);
-        if (!rows.has(id)) rows.set(id, { id });
+        if (!rows.has(id)) rows.set(id, { id, sha256: version, ...(DAY.test(String(sl.until || '')) ? { until: sl.until } : {}) });
         rows.get(id)[orient] = file;
         console.log(`png  ${file}`);
       }

@@ -463,4 +463,6 @@ export default {
   card_epi_link_orig: '疾管署原文',
   // #46/#56: research CSV, last successful CDC download 26 h old or more at export time
   csv_rs_fetch_too_old: '疾管署資料最後一次成功下載已超過 26 小時，可能不是最新',
+  // #57 r4: next to every download, the one sources and licences list
+  sources_link: '資料來源與授權清單',
 };

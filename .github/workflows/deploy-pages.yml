@@ -61,6 +61,11 @@ jobs:
         run: python -m pipeline.slides_auto web --lenient
       - name: Validate the health-poster manifest (web/slides/slides.json + auto/index.json)
         run: python -m pipeline.validate web
+      # slide.html offers a PNG only while it shows the current version of its poster; the published files follow the
+      # same rule, so the old images of a renewed or expired measure cannot be fetched by URL either. Not committed:
+      # slides.yml renders the new images (and runs daily after Taipei midnight for expiries).
+      - name: Leave out poster PNGs that no longer match their poster (renewed or expired measure, #63)
+        run: python -m pipeline.validate web --prune-exports
       - name: Node.js 26 (official nodejs.org build, checksum-pinned)
         env:
           NODE_VERSION: v26.15.1
