@@ -17,23 +17,37 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
 
 ```json
 {
-  "generated_at": "2026-10-08T09:17:03+08:00",
+  "generated_at": "2026-12-19T20:07:12+08:00",
   "model": "gemini-3.5-flash",
   "sources": {
-    "alerts": {"url": "...", "fetched_at": "...", "rows": 2504, "ok": true},
-    "epidemics": {"url": "...", "fetched_at": "...", "rows": 2579, "ok": false, "reason": "HTTP 503"},
-    "flights": {"url": "...", "fetched_at": "...", "date": "2026-10-08", "ok": true}
+    "alerts": {"url": "...", "fetched_at": "2026-12-19T16:46:17+08:00", "attempted_at": null, "ok": true,
+               "period": {"from": "2016-01-19", "to": "2026-12-19"}, "degraded": false, "rows": 2592},
+    "epidemics": {"url": "...", "fetched_at": "2026-12-18T21:17:40+08:00", "attempted_at": "2026-12-19T11:17:02+08:00",
+                  "ok": false, "error": "download_failed", "reason": "HTTP 503", "degraded": true, "rows": 2579},
+    "flights": {"url": "...", "fetched_at": "...", "attempted_at": null, "ok": true, "period": {"from": "2026-12-19", "to": "2026-12-19"},
+                "degraded": false, "date": "2026-12-19"}
   },
-  "counts": {"countries_with_alerts": 120, "level3": 1, "level2": 40, "level1": 79, "epidemic_items": 2579, "ai_translated": 2579}
+  "degraded": ["epidemics"],
+  "counts": {"countries_with_alerts": 238, "level3": 1, "level2": 33, "level1": 204, "epidemic_items": 1799, "ai_translated": 1756}
 }
 ```
 
-- `sources.alerts` / `sources.epidemics` (`export.cdc_source_info`): `fetched_at` is the last **successful** Taiwan CDC
-  download (ISO timestamp), or `null` if there never was one — never the export time (`generated_at`), so a re-export
-  after a failed fetch does not look fresh. `ok` is false when the latest attempt failed, and `reason` is then required.
-  The validator keeps `ok` optional so an older `meta.json` still validates. Pages (`util.cdcSourceState`: hud.js
-  freshness pill, trip.js "CDC data" stamp) treat the CDC data as stale when `ok` is false or the older of the two
-  `fetched_at` is 26 h old or more.
+- `generated_at` is the publish (export) time only. Each `sources.<id>` keeps four clocks apart (`export.source_clock`,
+  #56): `attempted_at` the last download attempt, successful or not (`null` when none was recorded); `fetched_at` the
+  last **successful** download, or `null` if there never was one — never the export time or a file's time, so a
+  re-export after a failed fetch does not look fresh; `changed_at` (optional) the last successful download whose content
+  differed; `period {from, to}` (optional) the dates the data itself covers. `ok` is false when the latest attempt
+  failed (or no download ever succeeded); `error` (a short code: `crash`, `shrunk`, `rejected`, `download_failed`,
+  `not_configured`, `never_fetched`, `fallback`, `old_day`, `failed`, `unknown`) and `reason` (full text) are then
+  required. `degraded` is true whenever the published snapshot is not a successful download of the latest attempt;
+  the top-level `degraded` lists those source ids. `alerts` / `epidemics` add `rows`, `flights` adds `date`.
+- The validator keeps `ok` optional so an older `meta.json` still validates. Pages (`util.cdcSourceState`: hud.js
+  freshness pill, trip.js "CDC data" stamp, `js/source-stamp.js`, the quick-check and board data line) use the older of
+  the two CDC `fetched_at` and treat the CDC data as stale when `ok` is false or it is 26 h old or more
+  (`util.ALERTS_STALE_HOURS`), and as reused ("沿用 M/D HH:MM 的疾管署資料（最近一次更新失敗）") when `ok` is false or
+  `degraded` is true. An unknown time stays unknown: the stamp never falls back to `generated_at`. The quick-check and
+  board data line fall back to `alerts.json` `generated_at` ("網站資料 HH:MM" / "Site data HH:MM") only when `meta.json`
+  has no `sources.alerts` block at all.
 
 ## `alerts.json`
 
@@ -43,8 +57,10 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
   "levels": { "1": {"zh": "...", "en": "...", "instruction_zh": "...", "instruction_en": "..."}, "2": {}, "3": {} },
   "diseases": { "伊波拉病毒感染": {"zh": "伊波拉病毒感染", "en": "Ebola virus disease"} },
   "global": [
-    { "disease": "新冠併發重症", "level": 1, "effective": "2023-11-01", "countries": 247 }
+    { "disease": "新冠併發重症", "level": 1, "effective": "2023-11-01", "countries": 244, "applied_to_all": false,
+      "status": "unconfirmed", "basis": "listed for 244 places; no verified Taiwan CDC statement of worldwide scope in data/manual/global_scope.json" }
   ],
+  "country_count": 238,
   "countries": {
     "CD": {
       "name_zh": "剛果民主共和國",
@@ -63,19 +79,38 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
 ```
 
 Rules:
-- `alerts` sorted by level desc, then effective desc. Only **active** advisories (see ARCHITECTURE.md). Global advisories (same disease+level in ≥ 150 countries, e.g. 新冠併發重症 L1) are listed once in `global` with `applied_to_all: false` (kept for compatibility; nothing is applied by inference) and stay only on the rows CDC lists: each such row carries `"global": true` and counts toward `max_level`. A country CDC does not list has no entry (#62).
-- Resolution: the latest row per (disease, ISO or area, areaDetail) wins. Rows with the same `effective` timestamp are
-  ordered by the CSV, not by level: a later load (`first_seen`) wins, then the lower `alerts_raw.id` (CDC's CSV lists
-  newer rows first). A latest row of 解除 (lifted) drops the key.
+- `alerts` sorted by level desc, then effective desc. Only **active** advisories (see ARCHITECTURE.md).
+- **Worldwide scope is declared, never inferred (#62).** `global[]` lists every (disease, level) that CDC lists for 150
+  or more places, with `countries` (how many) and `status`:
+  - `"unconfirmed"`: a candidate only, with a required `basis` (the evidence it was listed on). Nothing is applied:
+    the rows stay ordinary national rows of the countries CDC lists, without `global`. Currently 新冠併發重症 L1.
+  - `"confirmed"`: only from a declaration in `data/manual/global_scope.json` (`declarations[]`: `disease`, `level`,
+    `scope: "global"`, `source_url` (https on cdc.gov.tw), `source_text` (CDC's words), `verified_by`, `verified_at`
+    (YYYY-MM-DD, not in the future), optional `exclude` [ISO2]). The entry then carries `source_url`, `source_text`,
+    `verified_by`, `verified_at` and `excluded`, and every matching row of a listed, not excluded country carries
+    `"global": true` (and still counts toward `max_level`). The file has no declarations now, so no row has
+    `global: true`.
+  - `applied_to_all` is always `false` (kept for compatibility). A country CDC does not list has no entry.
+- `country_count` is the number of keys in `countries`; validate fails when it differs, and pages use it to catch a
+  cut-off file.
+- Resolution (`export.resolve_alerts`), per (disease, ISO or area, areaDetail): a row whose `effective` is still in the
+  future (Asia/Taipei) is not current yet and takes over on the first export at or after that time; among the others
+  the latest `effective` wins; on an equal `effective` a row first seen in a later download (`first_seen`) wins, then
+  CDC's CSV order (the lower `alerts_raw.id`). **The level never decides.** A latest row of 解除 (lifted) drops the key.
+  The reason (`later_effective`, `same_effective_later_download`, `same_effective_csv_order`,
+  `same_effective_csv_order_conflict` when those rows differ in level, `only_row`) is not in this file; see it with
+  `python -m pipeline alerts-report [--iso ISO] [--disease DISEASE] [--conflicts] [--out FILE]`.
 - `name_en` is the CSV `areaDesc_EN` cleaned (e.g. `Congo,Democratic Republic of the` → `Democratic Republic of the Congo` via `data/manual/country_names.json` override when present).
 - `area_en` for sub-national rows comes from Gemini or `data/manual/areas.json`; fall back to `area_zh`.
 - `diseases` contains every disease name appearing in `alerts.json` **and** `epidemics.json`.
 - Client validity (#41): pages accept the file only when `util.alertsShapeOk()` passes — a parseable `generated_at`,
-  `levels` 1–3, and `countries` with at least `ALERTS_MIN_COUNTRIES` (50) two-letter keys, each with an `alerts` array
-  of levels 1–3 and a `max_level` equal to its top level (null or 0 when empty). Anything else is treated like a failed
+  `levels` 1–3, `countries` with two-letter keys, each with an `alerts` array of levels 1–3 and a `max_level` equal to
+  its top level (null or 0 when empty), and, when present, `country_count` equal to the number of keys. There is no
+  minimum number of countries: a complete file with few or no countries is a real "no notices". Anything else is treated like a failed
   fetch: levels render as "—" / 等級不明 with the CDC level page link, never 0 or "no advisory".
 - CDC data time on trip.html (#46/#56): the download time of the CDC source in `meta.json` `sources`; `generated_at` is
-  not used as a fallback, and a missing one reads 未知 / unknown (the CSV leaves `疾管署資料時間` empty).
+  not used as a fallback, and a missing one reads 未知 / unknown (the CSV leaves `cdc_fetched_at` empty and sets
+  `cdc_freshness` to `unknown`; see [Trip CSV](#trip-csv)).
 
 ## `epidemics.json`
 
@@ -114,26 +149,41 @@ Rules:
 - `countries` = split of `ISO3166` by comma, trimmed, upper-cased; empty list for global/regional items. Items whose `areaDesc` starts with `全球` get `countries: []` and `global: true`.
 - When Gemini is unavailable: `headline_en`/`summary_en` (and `description_en` in the details files) = zh text, `summary_zh` = first sentence of description, `ai: false`.
 - `overviews` only for countries with ≥ 1 item; generated by Gemini from that country's items (title + summary list), zh & en.
-  Its stored `items_hash` is `"v2:" + sha1` over the sorted `"id:content_hash:sha1(headline_en,summary_zh,summary_en,description_en)[:16]"`
-  of the country's two-year items (`export.overview_fingerprint`), so a notice CDC adds, removes or corrects under the
-  same id, or a corrected translation, makes the overview pending again (`gemini.overviews_pending`,
-  `import_translations.import_overviews`). Old `id:content_hash` fingerprints stay valid until an item changes or gets a
-  translation on a later day (#55).
+  Its stored `items_hash` is `"v3:" + sha1` over the exact payload the model receives (`export.overview_payload`:
+  country names, the number of notices in the two-year window and the newest `OVERVIEW_MAX_NOTICES` (80) notices in
+  order, each with date, disease and one-line Chinese summary) plus `id:content_hash` of each of those notices
+  (`export.overview_fingerprint`). A notice CDC adds, removes or corrects under the same id, a revised Chinese summary
+  or a notice ageing out of the window makes the overview pending again (`gemini.overviews_pending`,
+  `import_translations.import_overviews`); English translations of the notices, which the model never sees, do not.
+  Older `"v2:"` and `id:content_hash` fingerprints stay current only while they match and no notice row changed or got
+  a translation on a later day than the overview (#55).
 - An overview that is not current is never published: the entry is the fallback built from the CDC notices, with
   `"ai": false, "pending": true`, and its text starts with 「AI 概況更新中…請以下方疾管署公告為準」 / "AI overview being
   updated… rely on the CDC notices below". `pending` appears only with `ai: false`. `pipeline pending` writes
-  `overviews/hashes.json` (`{ISO2: {hash, at}}`); `import_overviews` refuses ("changed since pending") an overview whose
-  items or existing translations changed after `at`.
+  `overviews/hashes.json` (`{ISO2: {hash, at}}`; `pending --only overviews` rewrites only these inputs);
+  `import_overviews` reads it from `<out>/../hashes.json` (or `--hashes`), refuses to import without it, and skips
+  ("changed since pending: ISO …") an overview whose fingerprint is no longer the one written.
+- Held translations (#53): a stored digest translation that fails the fact checks (`factcheck.digest_checks`:
+  numbers, months, units, contact details, polarity, obligation / prohibition words, number-to-place attribution) and
+  has no review for that exact text in the database table `translation_reviews` is not published: the item shows
+  CDC's Chinese with `ai: false`, and the overview payload uses the Chinese (`export.held_translations`). Travel-warning
+  translations are held the same way (`mofa.held_translations`).
 
 ## `sources.json` (per-file sources and licences, #57)
 
 Written last by `export_all` (`pipeline/published.py`; also `python -m pipeline static`) from the data files only, with
 the time from `meta.json`, so it is the same on every run. Keys: `generated_at`, `about_zh`, `about_en`,
-`licences{id: {name_zh, name_en, url}}`, `sources{id: {name_zh, name_en, url, licence, redistribution{zh, en},
-fetched_at}}` and `files[]`. Each file entry has `path`, `sources`, `licences`, plus `bytes`, `sha256`, `data_time`;
+`degraded` (source ids whose published snapshot is reused), `licences{id: {name_zh, name_en, url}}` (`ogdl`,
+`odbl-1.0`, `public-domain`, `apache-2.0`, `unknown`), `sources{id: {name_zh, name_en, url, licence,
+redistribution{zh, en}, version{zh, en}, attribution{zh, en}, fetched_at}}` (plus `attempted_at`, `ok`, `degraded` for
+cdc, mofa, mac, cwa and tdx) and `files[]`. It is the single provenance list of the site: the mirror's `status.json`
+points to it (`"provenance": "data/sources.json"`). Each file entry has `path`, `sources`, `licences`, plus `bytes`,
+`sha256`, `data_time`, `entries{rule_zh, rule_en, by_source}` (how each entry maps to a source) and, only when one of
+its sources is degraded, `degraded` (those source ids);
 directories (`epidemics/`, `travelmed/`) carry `files{name: {bytes, sha256}}` instead, and `arrivals.json` (not in git)
 carries `note_zh` / `note_en` and no hash. Licences are only those stated in README / NOTICE; an unknown one is
-`"unknown"` (見來源網站 / see source). The site's own additions (translations, summaries, names) are a separate source;
+`"unknown"` (「待查核（見來源網站）」 / "To be confirmed (see source)"): currently mac, flightconnections and who, to
+be confirmed by the maintainer. The site's own additions (translations, summaries, names) are a separate source;
 the repository's Apache-2.0 licence is never applied to third-party data. `validate.check_published` fails when a data
 file is missing from the list, its size or sha256 differs, or it has no source or licence — a new kind of data file
 needs an entry in `published.FILES`.
@@ -147,13 +197,26 @@ level 2+, MOFA red and orange (marked "some areas" or "MAC"), links to each noti
 and `sources.json`. `<meta name="safetravel-data-time">` must equal `meta.json` `generated_at` (checked by validate).
 The `<noscript>` of index, trip, arrivals, m and help link it.
 
+## `static-brief.html` (no-JavaScript brief, #60)
+
+Also written by `published.py` (`build_brief`) with every export and listed in `sources.json`. Every page's
+`<noscript>` shows it in place in an `<iframe class="noscript-brief" src="data/static-brief.html">` (the pages' CSP
+allows `frame-src 'self'`), above the link to `static.html`. Both languages, no script (CSP without `script-src`),
+`<base target="_top">` so its links open in the whole window. It shows the publish time, the CDC download time and
+latest effective date (`meta.json` `sources.alerts.period.to`), the MOFA time (未知 / unknown when not known), one
+`role="status"` note per degraded CDC or MOFA source ("疾管署：沿用 M/D HH:MM 的資料（最近一次更新失敗）" /
+"Taiwan CDC: showing data from M/D HH:MM (the latest update failed)"), the CDC level 3 list, the number of level 2
+places, the MOFA red list and links to the official pages, `static.html` and `sources.json`. The drill keeps it under
+40 KB.
+
 ## `epidemics/<KEY>.json`
 
 One file per country key in `web/data/epidemics/`: `<ISO2>.json` for every alpha-2 that appears in any item's `countries`, plus `_global.json` for items whose `countries` is empty (global/regional). Compact JSON, UTF-8, keyed by `epidemics.json` item id:
 
 ```json
 {
-  "tBYXtWARDQm_4vJR_H_4Hw": { "zh": "原文…", "en": "Full translation…" }
+  "tBYXtWARDQm_4vJR_H_4Hw": { "zh": "原文…", "en": "Full translation…",
+                              "excerpt": { "zh": ["…剛果民主共和國…"], "en": ["…DR Congo…"] } }
 }
 ```
 
@@ -162,6 +225,11 @@ Rules:
 - Items with empty `countries` appear only in `_global.json`.
 - No file contains an id that is not in `epidemics.json` `items`; every item with `has_full: true` is present in each of its countries' files (or in `_global.json`).
 - `zh`/`en` are strings; `en` falls back to the zh text when Gemini is unavailable.
+- `excerpt` (optional, only in `<ISO2>.json` files, only for items that list several countries, #58): the passages
+  about that country, `{"zh": [segments], "en": [segments]}`. Every segment is a verbatim, non-empty slice of the
+  entry's own `zh` / `en` text (never rewritten); `zh` is never empty, `en` may be `[]` when the translation does not
+  line up. Checked by `validate.check_excerpt`. m.html shows it on the country card above the whole-notice summary; no
+  excerpt → the card shows the multi-country reminder.
 - The exporter rewrites the directory every run and deletes any other `*.json` file in it, so countries that drop out of the 2-year window disappear.
 
 
@@ -258,7 +326,7 @@ Written by `pipeline/places.py` during `export_all` (and re-exported idempotentl
 
 Inbound international passenger flights per Taiwan airport / quarantine checkpoint for the arrivals board. Unlike the files above it is **not** written by `pipeline/export.py`, **not** committed (`.gitignore`), and is published straight to GitHub Pages by `.github/workflows/arrivals.yml` every ~10 minutes (`python -m pipeline arrivals`, built by `pipeline/arrivals.py`). The page must treat it as optional: it can be absent (fresh deployment, no TDX credentials) or older than the other data files.
 
-**The authoritative contract (fields, window, codeshare/checkpoint/status rules, usage counters) is `docs/ARRIVALS.md`.** Summary: `generated_at`, `source` (`tdx` | `tdx-anon`), `endpoint`, `tdx_updated`, `window` (`generated_at − 2 h … + 4 h`), `refresh_minutes`, `quota` (call counters carried between runs), `airports` (Taiwan airports with short zh/en names, coordinates, in-window flight count, TPE checkpoints A–D), and `flights` (sorted by best time; times `YYYY-MM-DDTHH:MM+08:00`; origin `lat`/`lon` or `null`). `python -m pipeline validate` checks it when present (`pipeline/validate.py: check_arrivals`).
+**The authoritative contract (fields, window, codeshare/checkpoint/status rules, usage counters) is `docs/ARRIVALS.md`.** Summary: `generated_at`, `source` (`tdx` | `tdx-anon`), `endpoint`, `tdx_updated`, `window` (`generated_at − 2 h … + 4 h`), `refresh_minutes` (`{day: 10, night: 30, night_until: 5}`: pages count the data as late after 2 × the interval + 5 min, night before `night_until` o'clock Taipei; age from `tdx_updated`, else `generated_at`; no time at all counts as late), `quota` (call counters carried between runs), `airports` (Taiwan airports with short zh/en names, coordinates, in-window flight count, TPE checkpoints A–D), and `flights` (sorted by best time; times `YYYY-MM-DDTHH:MM+08:00`; origin `lat`/`lon` or `null`). `python -m pipeline validate` checks it when present (`pipeline/validate.py: check_arrivals`).
 
 ## `watch.json` (outbreak route watch)
 
@@ -273,11 +341,12 @@ file only changes when the inputs do.
 ```json
 { "sets": [ {
   "id": "irkutsk", "hub_zh": "伊爾庫次克", "hub_en": "Irkutsk",
-  "title_zh": "…", "title_en": "…", "reason_zh": "原因未明肺炎；媒體曾報疑似鼠疫，…", "reason_en": "Pneumonia of undetermined cause; …",
+  "title_zh": "…", "title_en": "…", "reason_zh": "未確認疫情:一名實驗室人員死於原因未明肺炎;…", "reason_en": "Not a confirmed outbreak: one laboratory worker died of pneumonia of undetermined cause; …",
   "source_zh": "FlightConnections（…）", "source_en": "FlightConnections (…)", "source_url": "https://www.flightconnections.com/", "as_of": "2026-10",
   "outbreak_source_zh": "WHO 疾病爆發新聞 DON620（…）", "outbreak_source_en": "WHO Disease Outbreak News DON620 (…)",
   "outbreak_url": "https://www.who.int/emergencies/disease-outbreak-news/item/2026-DON620",
   "outbreak_as_of": "2026-10-10", "review_by": "2027-01-31",
+  "status": "unconfirmed", "owner_zh": "", "owner_en": "", "reviewed_by": "", "reviewed_on": "",
   "hub": { "iata": "IKT", "country": "RU", "lat": 52.268, "lon": 104.389 },
   "routes": [ { "iata": "OVB", "city_en": "Novosibirsk", "city_zh": "新西伯利亞", "country": "RU",
                 "lat": 55.0126, "lon": 82.6507, "monthly": 176 } ],
@@ -292,12 +361,64 @@ only), `outbreak_as_of` and `review_by` (YYYY-MM-DD, Asia/Taipei, or ""; same na
 a bad date becomes "" and a missing `review_by` is logged). The menu shows "Outbreak source: …" with its date, or
 "Outbreak source not given"; after `review_by` (or without one) the reason is tagged "Needs review" and the map
 label and legend show "Outbreak info needs review" instead of the reason (map label and legend show only the text
-before `；` / `;`). A watch past `review_by` (or without one) is not drawn at all (#51): its switch is disabled and the
-menu shows `watch_review_note` with the sources; `python -m pipeline validate` (`check_watch`) logs a warning for it,
-without failing. Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are kept and drawn faint); coordinates from `airports.json`, else the set's `coords` override
-(`[lat, lon]`); a route without coordinates is dropped with a warning. To add or retire a watch, add/remove the
-`<id>.json` + CSV pair (or set `"enabled": false`) and run `python -m pipeline watch`. Deep link: `?watch=<id>`.
+before `；` / `;`).
 
+**Confirmation and review (#51).** Each set carries `status` (`confirmed` | `unconfirmed` | `historical`), `owner_zh` /
+`owner_en` (who keeps it up to date; "" = not assigned), `reviewed_by` and `reviewed_on` (YYYY-MM-DD; "" = not
+reviewed), same names in `data/manual/watch/<id>.json`. A set is **current** (`watch.js standing()`) only when `status`
+is `confirmed`, `reviewed_by` is not empty, `reviewed_on` is on or before today (Asia/Taipei) and today is not past
+`review_by`; an owner is not required to draw it. Every other set is `unreviewed`, `unconfirmed`, `historical` or
+`expired`: it is never drawn (also not from `?watch=` or a remembered setting, which only open the menu), its switch is
+disabled and the menu lists it under 「不列為現況（未確認、歷史、待審查或待複核）」 with its tag and note. The page
+re-checks every 60 s, at Taipei midnight and when the tab becomes visible. `python -m pipeline validate` (`check_watch`)
+fails on a bad `status`, a `reviewed_on` in the future (Taipei day, or the `SAFETRAVEL_NOW` day when later), a
+`reviewed_on` after `review_by`, or one of `reviewed_by` / `reviewed_on` without the other; it warns about a missing
+status, a confirmed set that is not reviewed, a set without owner and a set past `review_by`. Now: `kinshasa` is
+confirmed, owner OASIS, reviewed by YL on 2026-12-19, review by 2027-01-31 (current, drawn); `irkutsk` is
+`unconfirmed` (WHO DON620) with no owner or reviewer (listed, not drawn).
+Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are kept and drawn faint); coordinates from `airports.json`, else the set's `coords` override
+(`[lat, lon]`); a route without coordinates is dropped with a warning. To add or retire a watch, add/remove the
+`<id>.json` + CSV pair (or set `"enabled": false`) and run `python -m pipeline watch`. Deep link: `?watch=<id>` (e.g. `?watch=kinshasa`).
+
+
+## Trip CSV
+
+The "all destinations" export of trip.html (`web/js/trip-csv.js`, #46), built in the browser from `warnings.json`,
+`alerts.json` and `meta.json`; tested by `node tests/trip-csv.test.mjs` (run before each deploy). The same data
+exported from the Chinese and the English page gives the same bytes. File name `safetravel-destinations-<date>.csv`.
+
+- UTF-8 with BOM, CRLF, every cell quoted, cells separated by `,`; lists inside a cell joined with `;` in data order;
+  rows sorted by ISO code; only the rows the table currently shows. A cell starting with `=`, `+`, `-`, `@`, tab or CR
+  gets a leading `'` (formula guard).
+- One header row of fixed ASCII names (`CSV_COLUMNS`); `schema_version` (first column of every row) is
+  `safetravel-trip-csv/2` and changes whenever names or order change.
+- Machine columns: `schema_version`, `iso2`, `name_zh`, `name_en`, `region`; MOFA / MAC: `mofa_status`, `mofa_reason`,
+  `mofa_source` (`mofa` | `mac`), `mofa_level` (0–4, empty when only some areas are rated), `mofa_level_max`,
+  `mofa_scope` (`national` | `areas_only`), `mofa_updated` (YYYY-MM-DD), `mofa_url`, `mofa_source_checked_at`; Taiwan
+  CDC: `cdc_status`, `cdc_reason`, `cdc_freshness`, `cdc_level_max`, `cdc_level_national`, `cdc_level_area_max`,
+  `cdc_level_global_background`, `cdc_max_scope` (`national`, `area`, `global`, `;`-joined), `cdc_effective` (earliest
+  effective date of the top-level rows), `cdc_diseases_national`, `cdc_diseases_area`, `cdc_diseases_global`,
+  `cdc_fetched_at`, `cdc_attempted_at` (ISO 8601, +08:00), `cdc_source_url`.
+- Label columns (both languages whatever the page language): `region_zh`, `region_en`, `mofa_level_zh`,
+  `mofa_level_en`, `cdc_level_max_zh`, `cdc_level_max_en`, `cdc_diseases_en`, `mofa_status_zh`, `mofa_status_en`,
+  `cdc_status_zh`, `cdc_status_en`.
+- `*_status`: `ok`, `not_listed` (file read, no entry: a CDC level 0 is a true zero) or `unavailable` (the file could not
+  be used: level cells empty, never 0). `*_reason`: `warnings_load_failed`, `warnings_malformed`, `alerts_load_failed`,
+  `alerts_malformed`, `refresh_failed`, `fetch_time_unknown`, `meta_unavailable`.
+- `cdc_freshness` from `meta.json` `sources.alerts`: `current`; `stale` when `ok` is false (the last good download is
+  kept; reason `refresh_failed`); `unknown` when there is no `fetched_at` (time cells empty, never `generated_at`).
+- With no row carrying `global: true` (see `alerts.json`), `cdc_level_global_background` is 0 and
+  `cdc_diseases_global` empty for every listed country.
+
+## `slides.json` temporary measures
+
+Posters for temporary border measures (template `alert`) carry `until` (YYYY-MM-DD, Taiwan time) and a `measure`
+object `{bulletin_url, bulletin_date, verified_by, verified_on, _note}`; see [SLIDES.md](SLIDES.md). `bulletin_url`
+must be https on cdc.gov.tw. validate fails on an active alert poster without `measure`, missing or unknown keys, no
+`until`, a bad `bulletin_url` or date, `verified_on` in the future or before `bulletin_date`, `verified_on` without
+`verified_by`, or `bulletin_date` after `until`; it warns while `bulletin_date`, `verified_by` or `verified_on` are
+empty. The two Ebola posters have the bulletin link and `until` 2027-02-26; their bulletin date, checker and check day
+are to be filled in by the maintainer.
 
 ## `weather.json` (world-city forecast)
 
