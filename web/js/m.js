@@ -104,7 +104,7 @@ const levelsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role=
 /** Data time of arrivals.json; out of date (the board's rule, arrivals.js) in the warning colour. */
 function flightStamp(now) {
   const s = arrivalsStale(arrivals, now);
-  if (s.ageMin == null) return '';
+  if (s.ageMin == null) return arrivals?.failed ? '' : `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale">${esc(t('arr_time_unknown_bar'))}</p>`; // #42
   return s.stale
     ? `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale">${esc(t('arr_stale_bar', { time: dayHm(s.gen, now), ago: t('arr_ago', { n: s.ageMin }) }))}</p>`
     : `<p class="f-stamp">${esc(t('m_updated', { n: s.ageMin }))}</p>`;
@@ -381,7 +381,7 @@ function renderFlights() {
     </div>
     ${cps.length ? `<p class="f-cpnote">${esc(t('m_cp_note'))}</p>` : ''}
     ${known ? '' : levelsFailed()}
-    <p class="f-stamp${fresh.stale ? ' is-stale' : ''}"${fresh.stale ? ' role="status" data-testid="m-flights-stale"' : ''}>${ago == null ? '' : esc(fresh.stale
+    <p class="f-stamp${fresh.stale ? ' is-stale' : ''}"${fresh.stale ? ' role="status" data-testid="m-flights-stale"' : ''}>${ago == null ? esc(t(arrivals.failed ? 'arr_error' : 'arr_time_unknown_bar')) : esc(fresh.stale
     ? t('arr_stale_bar', { time: dayHm(fresh.gen, now), ago: t('arr_ago', { n: ago }) }) : t('m_updated', { n: ago }))} · <a href="${esc(boardHref(known))}" data-testid="m-board-link">${esc(t('m_full_board'))} ↗</a></p>
     <h3 class="f-head">${esc(t('arr_upcoming'))} · ${esc(winText('next'))} · ${up.length}</h3>${list(up)}
     <h3 class="f-head">${esc(t('arr_arrived'))} · ${esc(winText('past'))} · ${past.length}</h3>${list(past)}${

@@ -589,4 +589,7 @@ export default {
   m_set_dark: 'Dark',
   m_airport_label: ({ name, code }) => (name ? `${name} ${code}` : code),
   m_airport_nodata: ({ ap }) => `No flight data for ${ap} right now, so upcoming flights cannot be checked (this does not mean none are risky). See all flights or pick another airport.`,
+  // arrivals.json without a usable data time (tdx_updated / generated_at): unknown age is never fresh (#42)
+  arr_time_unknown: 'data time unknown',
+  arr_time_unknown_bar: 'The flight data has no readable update time, so it cannot be confirmed as current. Times may have changed — check the airport\'s own displays.',
 };

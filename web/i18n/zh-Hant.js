@@ -586,4 +586,7 @@ export default {
   m_set_dark: '深色',
   m_airport_label: ({ name, code }) => (name ? `${name.endsWith('機場') ? name : `${name}機場`} ${code}` : code),
   m_airport_nodata: ({ ap }) => `${ap} 目前沒有航班資料，無法判定接下來的班機（不代表沒有風險班機）；請看全部航班或改選機場。`,
+  // arrivals.json without a usable data time (tdx_updated / generated_at): unknown age is never fresh (#42)
+  arr_time_unknown: '資料時間不明',
+  arr_time_unknown_bar: '航班資料沒有可辨識的更新時間，無法確認是否為最新；班機時間可能已變動，請以機場公告為準。',
 };

@@ -1649,6 +1649,46 @@ async function run(browser) {
     return 'stale: home says out of date, card row "取消"; fresh: cancelled listed apart, L2+ count 1, board same';
   });
 
+  // #42: a snapshot without a usable data time (tdx_updated / generated_at missing or unparsable) has an unknown age,
+  // and unknown is never fresh: m.html and the board say "time unknown / cannot confirm", never "no risky flights"
+  await check('m.html + board: flight data without a readable time is treated as out of date, never "no risky flights" (#42)', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let doc = mDoc({ flights: [] });
+    delete doc.tdx_updated;
+    delete doc.generated_at;
+    await pm.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }));
+    await pm.goto(new URL('m.html?role=officer#/', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#view-home [data-testid="m-flights-stale"]', { timeout: 10000 });
+    const home = await pm.locator('#view-home').textContent();
+    await pm.evaluate(() => { location.hash = '#/flights'; });
+    await pm.waitForSelector('#view-flights [data-testid="m-flights-stale"]', { timeout: 10000 });
+    const fl = await pm.locator('#view-flights').textContent();
+    await pm.goto(new URL('arrivals.html?l2=1', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="arrivals-stale"]:not([hidden])', { timeout: 15000 });
+    const board = await pm.evaluate(() => ({
+      bar: document.querySelector('[data-testid="arrivals-stale"]').textContent,
+      status: document.querySelector('#arrivals .arr-status')?.textContent || '',
+      empty: document.querySelector('#arrivals .arr-empty')?.textContent || '',
+    }));
+    // unparsable times, English
+    doc = mDoc({ flights: [] });
+    doc.tdx_updated = 'not-a-time';
+    doc.generated_at = '';
+    await pm.goto(new URL('m.html?role=officer&lang=en#/', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#view-home [data-testid="m-flights-stale"]', { timeout: 10000 });
+    const homeEn = await pm.locator('#view-home').textContent();
+    await ctx.close();
+    assert(/沒有可辨識的更新時間/.test(home) && /已逾期/.test(home) && !/未來 60 分鐘沒有/.test(home), `home ${home.slice(0, 240)}`);
+    assert(/沒有可辨識的更新時間/.test(fl) && !/此時段沒有/.test(fl), `flights tab ${fl.slice(0, 240)}`);
+    assert(/沒有可辨識的更新時間/.test(board.bar) && /時間不明/.test(board.status) && !/此時段沒有/.test(board.empty) && /已逾期/.test(board.empty), `board ${JSON.stringify(board)}`);
+    assert(/no readable update time/.test(homeEn) && !/No flights from level 2\+ areas in the next 60/.test(homeEn), `home en ${homeEn.slice(0, 240)}`);
+    assert(!errs.length, errs[0]);
+    return 'missing / unparsable time → stale + "time unknown" on home, flights tab and board';
+  });
+
   await check('airport routes: Taoyuan by default; menu switches add 松山/高雄 (stored, at least one stays), ?hubs= pins, the board follows', async () => {
     const ctx = await page.context().browser().newContext({ viewport: { width: 1440, height: 900 } });
     const ph = await ctx.newPage();
