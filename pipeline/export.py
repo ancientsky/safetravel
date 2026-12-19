@@ -91,18 +91,48 @@ def resolve_iso(row, territories: dict) -> str:
     return ""
 
 
-def _row_order(r) -> tuple:
-    """Version order of alerts_raw rows that share an `effective` timestamp (CDC's CSV has no version field).
-    A row first seen in a later download is newer than every row of earlier downloads; within one download the CSV
-    order decides (load_alerts inserts in CSV order and CDC lists newer rows first, so a lower id is newer)."""
-    return (r["first_seen"] or "", -r["id"])
+_DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
-def _basis(win, lose) -> str:
-    """Why row `win` replaced row `lose` of the same key (see latest_alerts)."""
-    if _ts(win["effective"]) != _ts(lose["effective"]):
+def latest_load(conn) -> int | None:
+    """alert_loads.seq of the newest TCDCTravelAlertAll.csv loaded (None before download tracking, #62)."""
+    r = conn.execute("SELECT MAX(seq) m FROM alert_loads").fetchone()
+    return r["m"] if r else None
+
+
+def _eff_keys(rows) -> dict:
+    """{row id: comparable effective time}. A date-only stamp ("2025-03-05") says nothing about the hour, so every row of
+    the same key on that Taipei day compares at day precision (midnight): the downloads decide between them, not the
+    hour CDC happened to print on one of them."""
+    ts = {r["id"]: _ts(r["effective"]) for r in rows}
+    days = {ts[r["id"]].date() for r in rows if _DATE_ONLY.fullmatch((r["effective"] or "").strip())}
+    return {i: (t.replace(hour=0, minute=0, second=0, microsecond=0) if t.date() in days else t) for i, t in ts.items()}
+
+
+def version_key(r, eff: datetime, latest: int | None) -> tuple:
+    """Sort key (larger = newer) of one alerts_raw row within its (disease, place, areaDetail) key (#62).
+
+    1. the later `effective` (at day precision against a date-only stamp of the same day, _eff_keys);
+    2. on a tie, a row CDC's latest file still lists beats one it no longer lists (a lift that was withdrawn, so the
+       level is restored);
+    3. then the row listed again most recently (since_load: it came back after a gap, or was printed once more); rows
+       stored before download tracking fall back to their first download (first_seen) and count as older than any
+       tracked load;
+    4. then the position in the latest file that lists both (CDC prints newer rows first), else the insert order.
+    The level never decides. CDC's CSV has no version field; this is the order the downloads show."""
+    listed = latest is None or r["last_load"] == latest
+    pos = r["seen_pos"] if listed and r["seen_pos"] is not None else r["id"]
+    return (eff, listed, r["since_load"] or 0, r["first_seen"] or "", -pos)
+
+
+def _basis(win, lose, ew, el, latest) -> str:
+    """Why row `win` replaced row `lose` of the same key (version_key)."""
+    kw, kl = version_key(win, ew, latest), version_key(lose, el, latest)
+    if kw[0] != kl[0]:
         return "later_effective"
-    if (win["first_seen"] or "") != (lose["first_seen"] or ""):
+    if kw[1] != kl[1]:
+        return "same_effective_still_listed"
+    if kw[2:4] != kl[2:4]:
         return "same_effective_later_download"
     return "same_effective_csv_order"
 
@@ -110,13 +140,16 @@ def _basis(win, lose) -> str:
 def resolve_alerts(conn, now: datetime | None = None) -> list[dict]:
     """Every (disease, iso-or-area, areaDetail) key with its current row and the reason (#62).
 
-    Rules, in order: a row whose `effective` is still in the future (Asia/Taipei) is not current yet and takes over
-    on the first export at or after that time; among the others the latest `effective` wins; on equal `effective` a
-    row first seen in a later download wins (a correction or lift CDC publishes with the old timestamp); within one
-    download CDC's CSV order decides. The level never decides. Returns [{"key", "iso", "chosen": row, "basis",
-    "rows": [all raw rows of the key, newest first], "future": [rows not yet in effect]}]. 嚴重特殊傳染性肺炎 rows
-    are discarded entirely; rows with an unknown severity are skipped."""
+    A row whose `effective` is still in the future (Asia/Taipei) is not current yet and takes over on the first export
+    at or after that time; among the others the newest by version_key wins: the latest `effective`; on equal
+    `effective` the row CDC's latest file still lists, then the row (re)listed in the latest download, then CDC's CSV
+    order. The level never decides. Returns [{"key", "iso", "chosen": row, "basis", "ambiguous", "date_only_tie",
+    "rows": [all raw rows of the key, newest first], "future": [rows not yet in effect]}]. `ambiguous`: the two newest
+    rows differ in level and only the CSV order (or a date-only stamp) tells them apart; such keys are logged by the
+    export and listed by `alerts-report --conflicts`. 嚴重特殊傳染性肺炎 rows are discarded entirely; rows with an
+    unknown severity are skipped."""
     now = now or C.now()
+    latest = latest_load(conn)
     territories = _manual("territories.json")
     territories["_name_fix"] = _name_fix()
     keys: dict[tuple, dict] = {}
@@ -129,16 +162,23 @@ def resolve_alerts(conn, now: datetime | None = None) -> list[dict]:
         keys.setdefault(key, {"key": key, "iso": iso, "rows": []})["rows"].append(r)
     out = []
     for k in keys.values():
-        rows = sorted(k["rows"], key=lambda r: (_ts(r["effective"]), _row_order(r)), reverse=True)
+        eff = _eff_keys(k["rows"])
+        rows = sorted(k["rows"], key=lambda r: version_key(r, eff[r["id"]], latest), reverse=True)
         k["rows"] = rows
         k["future"] = [r for r in rows if _ts(r["effective"]) > now]
         cur = [r for r in rows if _ts(r["effective"]) <= now]
         if not cur:
             continue  # nothing in effect yet: the key appears once its first row takes effect
         k["chosen"] = cur[0]
-        k["basis"] = _basis(cur[0], cur[1]) if len(cur) > 1 else "only_row"
-        if len(cur) > 1 and k["basis"] == "same_effective_csv_order" and cur[0]["severity_level"] != cur[1]["severity_level"]:
-            k["basis"] = "same_effective_csv_order_conflict"
+        k["basis"], k["ambiguous"], k["date_only_tie"] = "only_row", False, False
+        if len(cur) > 1:
+            w, l = cur[0], cur[1]
+            k["basis"] = _basis(w, l, eff[w["id"]], eff[l["id"]], latest)
+            k["date_only_tie"] = eff[w["id"]] == eff[l["id"]] and _ts(w["effective"]) != _ts(l["effective"])
+            differ = w["severity_level"] != l["severity_level"]
+            if k["basis"] == "same_effective_csv_order" and differ:
+                k["basis"] = "same_effective_csv_order_conflict"
+            k["ambiguous"] = differ and (k["basis"] == "same_effective_csv_order_conflict" or k["date_only_tie"])
         out.append(k)
     return out
 
@@ -151,7 +191,8 @@ def latest_alerts(conn, now: datetime | None = None) -> list[dict]:
     for k in resolve_alerts(conn, now):
         r = k["chosen"]
         out.append({"ts": _ts(r["effective"]), "level": C.LEVEL_OF[r["severity_level"]], "iso": k["iso"], "row": r,
-                    "disease": r["alert_disease"], "k": k["iso"] or r["areaDesc"], "basis": k["basis"]})
+                    "disease": r["alert_disease"], "k": k["iso"] or r["areaDesc"], "basis": k["basis"],
+                    "ambiguous": k["ambiguous"]})
     return out
 
 
@@ -160,13 +201,16 @@ def alerts_report(conn, now: datetime | None = None) -> list[dict]:
     def raw(r):
         return {"id": r["id"], "effective": r["effective"], "level": C.LEVEL_OF.get(r["severity_level"]),
                 "severity_level": r["severity_level"], "first_seen": r["first_seen"], "areaDesc": r["areaDesc"],
-                "ISO3166": r["ISO3166"], "areaDetail": r["areaDetail"]}
+                "ISO3166": r["ISO3166"], "areaDetail": r["areaDetail"], "listed_in_latest_file": r["last_load"] == latest
+                if latest is not None else None, "position": r["seen_pos"], "times_listed": r["seen_count"]}
+    latest = latest_load(conn)
     out = []
     for k in resolve_alerts(conn, now):
         d, _, detail = k["key"]
         out.append({"disease": d, "iso": k["iso"], "area": k["key"][1], "area_detail": detail,
                     "level": C.LEVEL_OF[k["chosen"]["severity_level"]], "effective": k["chosen"]["effective"],
-                    "basis": k["basis"], "chosen_id": k["chosen"]["id"], "rows": [raw(r) for r in k["rows"]],
+                    "basis": k["basis"], "ambiguous": k["ambiguous"], "date_only_tie": k["date_only_tie"],
+                    "chosen_id": k["chosen"]["id"], "rows": [raw(r) for r in k["rows"]],
                     "not_yet_effective": [r["id"] for r in k["future"]]})
     out.sort(key=lambda x: (x["disease"], x["area"], x["area_detail"]))
     return out
@@ -222,6 +266,9 @@ def global_declarations() -> tuple[dict[tuple, dict], list[str]]:
 def build_alerts(conn, generated_at: str, names: Names) -> dict:
     latest = latest_alerts(conn)
     act = active_alerts(conn, latest)
+    amb = sorted(f"{a['disease']} {a['k']}" for a in latest if a["ambiguous"])
+    if amb:  # #62: only CDC's CSV order (or a date-only stamp) separates two levels; see alerts-report --conflicts
+        C.log.warning("CDC advisory order ambiguous for %d keys (check on the CDC site): %s", len(amb), "; ".join(amb[:20]))
     # "global" scope (#62) is declared, never inferred: a disease + level is global only when data/manual/
     # global_scope.json holds a verified declaration of CDC's own worldwide wording. Then its rows carry
     # "global": true (except in countries the declaration excludes). A disease + level CDC lists for >= 150 places

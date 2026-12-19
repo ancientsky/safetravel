@@ -97,11 +97,18 @@ Rules:
   cut-off file.
 - Resolution (`export.resolve_alerts`), per (disease, ISO or area, areaDetail): a row whose `effective` is still in the
   future (Asia/Taipei) is not current yet and takes over on the first export at or after that time; among the others
-  the latest `effective` wins; on an equal `effective` a row first seen in a later download (`first_seen`) wins, then
-  CDC's CSV order (the lower `alerts_raw.id`). **The level never decides.** A latest row of 解除 (lifted) drops the key.
-  The reason (`later_effective`, `same_effective_later_download`, `same_effective_csv_order`,
-  `same_effective_csv_order_conflict` when those rows differ in level, `only_row`) is not in this file; see it with
-  `python -m pipeline alerts-report [--iso ISO] [--disease DISEASE] [--conflicts] [--out FILE]`.
+  the latest `effective` wins (a date-only stamp ties with every timed stamp of the same Taipei day); on an equal
+  `effective`: (1) a row CDC's latest file still lists beats one it no longer lists, so a lift that CDC withdraws
+  restores the level; (2) then the row listed again most recently (`alerts_raw.since_load`: first listed, back after a
+  gap, or printed once more than before; rows stored before download tracking use `first_seen`); (3) then CDC's CSV
+  order in the latest file (`seen_pos`, top = newer; else the lower `alerts_raw.id`). **The level never decides.** A
+  latest row of 解除 (lifted) drops the key. Each distinct CSV loaded is one `alert_loads` row; loading the same file
+  again changes nothing (#62). The reason (`later_effective`, `same_effective_still_listed`,
+  `same_effective_later_download`, `same_effective_csv_order`, `same_effective_csv_order_conflict` when those rows
+  differ in level, `only_row`) and `ambiguous` (two levels that only the CSV order or a date-only stamp separates; the
+  export logs them and `pipeline validate` prints a WARNING, never a violation) are not in this file; see them with
+  `python -m pipeline alerts-report [--iso ISO] [--disease DISEASE] [--conflicts] [--out FILE]`. The `warnings.json`
+  `changes.cdc` list uses the same order, one change per key and day.
 - `name_en` is the CSV `areaDesc_EN` cleaned (e.g. `Congo,Democratic Republic of the` → `Democratic Republic of the Congo` via `data/manual/country_names.json` override when present).
 - `area_en` for sub-national rows comes from Gemini or `data/manual/areas.json`; fall back to `area_zh`.
 - `diseases` contains every disease name appearing in `alerts.json` **and** `epidemics.json`.
