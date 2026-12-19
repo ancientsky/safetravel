@@ -598,4 +598,11 @@ export default {
   // arrivals.json without a usable data time (tdx_updated / generated_at): unknown age is never fresh (#42)
   arr_time_unknown: '資料時間不明',
   arr_time_unknown_bar: '航班資料沒有可辨識的更新時間，無法確認是否為最新；班機時間可能已變動，請以機場公告為準。',
+  // #53: translation status of Taiwan CDC digests on English pages (shown only in English)
+  tr_ai_tag: 'AI 翻譯 · 以中文原文為準',
+  tr_pending_tag: '譯文待確認 · 顯示中文原文',
+  tr_source_orig: '疾管署原文',
+  // #55: AI country overview withheld until it is regenerated from the current notices
+  ov_pending_chip: 'AI 概況更新中',
+  spot_ov_pending: '更新中',
 };

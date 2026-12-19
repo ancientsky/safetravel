@@ -601,4 +601,11 @@ export default {
   // arrivals.json without a usable data time (tdx_updated / generated_at): unknown age is never fresh (#42)
   arr_time_unknown: 'data time unknown',
   arr_time_unknown_bar: 'The flight data has no readable update time, so it cannot be confirmed as current. Times may have changed — check the airport\'s own displays.',
+  // #53: translation status of Taiwan CDC digests on English pages (AI translation vs. Chinese original shown)
+  tr_ai_tag: 'AI translation · Chinese original prevails',
+  tr_pending_tag: 'Translation pending · Chinese original shown',
+  tr_source_orig: 'Taiwan CDC original (Chinese)',
+  // #55: AI country overview withheld until it is regenerated from the current notices
+  ov_pending_chip: 'AI overview updating',
+  spot_ov_pending: 'Updating',
 };

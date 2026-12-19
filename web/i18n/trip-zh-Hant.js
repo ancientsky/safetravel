@@ -445,4 +445,8 @@ export default {
   csv_src_cdc: '疾管署',
   csv_src_mofa: '外交部',
   csv_src_mac: '陸委會',
+  // #53: translation status of Taiwan CDC outbreak items (shown only in English)
+  card_epi_tr_ai: 'AI 翻譯 · 以中文原文為準',
+  card_epi_tr_pending: '譯文待確認 · 顯示中文原文',
+  card_epi_link_orig: '疾管署原文',
 };

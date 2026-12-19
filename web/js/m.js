@@ -189,12 +189,18 @@ function newsItem(it, sel) {
   const tip = all.length > 1 ? t(iso ? 'm_news_multi_tip' : 'm_news_multi_tip_all') : '';
   // the tag and the whole reminder are visible text, also on phones (no tooltip to hover, #58)
   const multi = tip ? `<span class="n-multi" data-testid="news-multi">${esc(t('m_news_multi'))}</span>` : '';
+  // #53: in English, an AI translation says so; an item not translated yet (or held back by the fact check) says the
+  // Chinese original is shown; both link CDC's Chinese original
+  const en = getLang() === 'en';
+  const zhOnly = en && (!it.ai || h.fallback || s.fallback);
+  const tr = !en ? (it.ai ? `<span class="n-ai">${esc(t('m_ai'))}</span>` : '')
+    : `<span class="n-ai" data-testid="${zhOnly ? 'tr-pending' : 'tr-ai'}">${esc(t(zhOnly ? 'tr_pending_tag' : 'tr_ai_tag'))}</span>`;
   return `<li class="n-item">
-      <div class="n-meta"><span class="mono">${esc(fmtDay(it.date))}</span>${it.ai ? `<span class="n-ai">${esc(t('m_ai'))}</span>` : ''}<span>${esc(pick(it, 'disease').text)}</span>${multi}</div>
-      <h3>${esc(h.text)}</h3>
+      <div class="n-meta"><span class="mono">${esc(fmtDay(it.date))}</span>${tr}<span>${esc(pick(it, 'disease').text)}</span>${multi}</div>
+      <h3${en && h.fallback ? ' lang="zh-Hant"' : ''}>${esc(h.text)}</h3>
       ${tip ? `<p class="n-multi-note" data-testid="news-multi-note">${esc(tip)}</p>` : ''}
-      <p>${esc(truncate(s.text, 220))}</p>
-      <div class="n-foot">${isos.map((c) => chip(c)).join('')}${url ? `<a class="m-chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(t('m_source'))} ↗</a>` : ''}</div>
+      <p${en && s.fallback ? ' lang="zh-Hant"' : ''}>${esc(truncate(s.text, 220))}</p>
+      <div class="n-foot">${isos.map((c) => chip(c)).join('')}${url ? `<a class="m-chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(t(en ? 'tr_source_orig' : 'm_source'))} ↗</a>` : ''}</div>
     </li>`;
 }
 

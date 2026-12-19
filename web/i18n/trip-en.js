@@ -445,4 +445,8 @@ export default {
   csv_src_cdc: 'Taiwan CDC',
   csv_src_mofa: 'MOFA',
   csv_src_mac: 'MAC',
+  // #53: translation status of Taiwan CDC outbreak items on the English card
+  card_epi_tr_ai: 'AI translation · Chinese original prevails',
+  card_epi_tr_pending: 'Translation pending · Chinese original shown',
+  card_epi_link_orig: 'Taiwan CDC original (Chinese)',
 };
