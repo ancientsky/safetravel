@@ -65,6 +65,10 @@ if (want('jitter')) {
   const firsts = [];
   for (const r of [0, 0.999]) {
     const { pg, ctx, hits } = await open('m.html?lang=zh&role=public', /\/version\.json/, () => json({ code: 'dev' }), { random: r });
+    // the page arms its first poll at the end of its start-up (after `load`): wait for the baseline read, so the fake
+    // clock does not run ahead of it and count start-up time as lateness
+    await pg.waitForFunction(() => window.__hits.some((h) => /version\.json/.test(h.url)), null, { timeout: 15000 });
+    await pg.waitForTimeout(200);
     const start = await now(pg);
     await run(pg, 8 * 60_000, 10_000);
     const t = (await hits.get()).filter((h) => /version\.json/.test(h.url)).map((h) => h.t)[1]; // [0] is the start-up baseline read
