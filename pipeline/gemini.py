@@ -17,6 +17,7 @@ import requests
 from . import common as C
 from . import db
 from . import export as X
+from . import factcheck
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
 MAX_TRIES = 6
@@ -262,6 +263,16 @@ def _translate_batch(conn, client, rows: list, stats: dict, depth: int = 0) -> N
                 or (r["description"] and not _str(o.get("description_en")))):
             missing.append(r)
             continue
+        # high-risk facts (#53): a lost or changed number, month, negation or direction keeps the item pending
+        risk = (factcheck.risk_notes(r["headline"], o.get("headline_en"))
+                + factcheck.risk_notes(r["description"] or r["headline"], o.get("description_en") or o.get("headline_en"))
+                + factcheck.summary_notes(f"{r['headline'] or ''} {r['description'] or ''}", o.get("summary_en"), "en")
+                + factcheck.summary_notes(f"{r['headline'] or ''} {r['description'] or ''}", o.get("summary_zh"), "zh"))
+        if risk:
+            C.log.warning("translate: %s blocked: %s", r["id"], "; ".join(risk)[:200])
+            db.ai_failure_add(conn, "translate", r["content_hash"], "high-risk check: " + "; ".join(risk))
+            stats["blocked"] = stats.get("blocked", 0) + 1
+            continue
         db.put_translation(conn, r["content_hash"], headline_en=_str(o["headline_en"]),
                            summary_zh=_trim_zh(_str(o["summary_zh"])), summary_en=_trim_en(_str(o["summary_en"])),
                            description_en=_str(o.get("description_en")), model=client.model)
@@ -436,7 +447,7 @@ def fill_names(conn, client, stats: dict) -> None:
 
 # --------------------------------------------------------------------- main
 def enrich(conn, client: Client | None) -> dict:
-    stats = {"translated": 0, "overviews": 0, "names": 0, "errors": 0, "consecutive_errors": 0, "calls": 0,
+    stats = {"translated": 0, "blocked": 0, "overviews": 0, "names": 0, "errors": 0, "consecutive_errors": 0, "calls": 0,
              "skipped": False, "stopped": None}
     if client is None:
         stats["skipped"] = True

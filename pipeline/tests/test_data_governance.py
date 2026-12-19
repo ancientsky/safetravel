@@ -2,6 +2,8 @@
 checks (#53)."""
 import json
 
+import pytest
+
 from pipeline import common as C
 from pipeline import db, export, gemini, validate
 from pipeline import import_translations as I
@@ -142,19 +144,127 @@ def test_number_notes_normalises_cdc_forms():
     assert I.number_notes(zh, bad) == ["month 10 (October) not in the English", "number 2987 not in the English"]
 
 
-def test_translation_checks_flag_a_changed_number(conn):
-    head, desc = "剛果民主共和國伊波拉疫情", "迄至10/1累計8,376例確定病例(4,042例死亡),致死率48.3%。"
+def _epid(conn, eid, head, desc):
     h = C.sha1(head, desc)
     conn.execute("INSERT INTO epidemics(id,content_hash,row_hash,effective,headline,description) VALUES(?,?,?,?,?,?)",
-                 ("e1", h, "r", "2026-10-02T00:00:00+08:00", head, desc))
+                 (eid, h, "r", "2026-10-02T00:00:00+08:00", head, desc))
+    return h
+
+
+def test_translation_checks_flag_a_changed_number(conn):
+    head, desc = "剛果民主共和國伊波拉疫情", "迄至10/1累計8,376例確定病例(4,042例死亡),致死率48.3%。"
+    h = _epid(conn, "e1", head, desc)
     good = {"hash": h, "headline_en": "Ebola in the Democratic Republic of the Congo", "summary_zh": "摘要",
             "summary_en": "Sum", "description_en": "As of 1 October, 8,376 confirmed cases (4,042 deaths); CFR 48.3%."}
     assert I.translation_checks(conn, [good]) == []
     bad = dict(good, description_en="As of 1 October, 8,736 confirmed cases (4,042 deaths); CFR 48.3%.")
     checks = I.translation_checks(conn, [bad])
     assert [(c["id"], c["field"], c["notes"]) for c in checks] == [("e1", "description_en", ["number 8376 not in the English"])]
-    # the check never blocks the import itself
-    assert I.import_translations(conn, [bad], "m") == (1, 0)
+    # #53: a changed number blocks that item; it stays pending (no translation row)
+    ok, skipped, blocked = I.import_translations(conn, [bad], "m")
+    assert (ok, skipped) == (0, 0) and [c["id"] for c in blocked] == ["e1"]
+    assert h not in db.get_translations(conn)
+    # after a person checked it: --accept <hash> or <id> imports exactly that item
+    assert I.import_translations(conn, [bad], "m", accept=["e1"])[:2] == (1, 0)
+    assert db.get_translations(conn)[h]["description_en"].startswith("As of 1 October, 8,736")
+
+
+def test_negative_to_positive_flip_is_blocked_rest_of_batch_imported(conn):
+    """#53 acceptance: a synthetic 陰性 → positive flip with every number intact must not be published silently."""
+    h1 = _epid(conn, "e1", "日本-不明原因呼吸道疾病", "日本通報5例疑似病例,新冠及流感快篩皆呈陰性,尚無確定病例。")
+    h2 = _epid(conn, "e2", "泰國-登革熱", "泰國今年截至10/1累計報告1,234例病例,較去年同期減少。")
+    base = {"summary_zh": "摘要", "summary_en": "Summary"}
+    flip = dict(base, hash=h1, headline_en="Japan – Respiratory illness of unknown cause",
+                description_en="Japan reported 5 suspected cases; rapid tests for COVID-19 and influenza were all "
+                               "positive, with no confirmed cases yet.")
+    fine = dict(base, hash=h2, headline_en="Thailand – Dengue",
+                description_en="As of 1 October, Thailand has reported 1,234 cases this year, fewer than a year earlier.")
+    checks = I.translation_checks(conn, [flip, fine])
+    assert {c["id"] for c in checks} == {"e1"}
+    assert any("陰性" in n for c in checks for n in c["notes"])
+    ok, skipped, blocked = I.import_translations(conn, [flip, fine], "m")
+    assert (ok, skipped) == (1, 0) and {c["hash"] for c in blocked} == {h1}
+    assert h2 in db.get_translations(conn) and h1 not in db.get_translations(conn)
+    # a correct English passes
+    right = dict(flip, description_en="Japan reported 5 suspected cases; rapid tests for COVID-19 and influenza were "
+                                      "all negative, and there are no confirmed cases yet.")
+    assert I.translation_checks(conn, [right]) == []
+    # the summaries may leave facts out but must not reverse them
+    assert [c["field"] for c in I.translation_checks(conn, [dict(right, summary_en="Japan: all 5 tests positive")])] == ["summary_en"]
+    assert [c["field"] for c in I.translation_checks(conn, [dict(right, summary_zh="日本5例快篩陽性")])] == ["summary_zh"]
+
+
+@pytest.mark.parametrize("zh,en,why", [
+    ("本週無新增病例。", "Three new cases were reported this week.", "no / not"),
+    ("該案未確診。", "The case was confirmed.", "no / not"),
+    ("該國尚無確定病例。", "The country has confirmed cases.", "no / not"),
+    ("檢體檢出陽性。", "The sample was negative.", "陽性"),
+    ("病例數較去年同期增加。", "Case numbers decreased compared with the same period last year.", "increase"),
+    ("疫情持續下降。", "The epidemic continues to rise.", "decrease"),
+    ("當局已解除緊急狀態。", "The authorities declared a state of emergency.", "lifted"),
+    ("當局發布緊急狀態。", "The authorities lifted the state of emergency.", "lifted"),
+    ("該國宣布發生疫情。", "No new cases have been reported in the country.", "no / not"),
+])
+def test_polarity_flips_are_listed(zh, en, why):
+    notes = I.polarity_notes(zh, en)
+    assert notes and any(why in n for n in notes), notes
+
+
+@pytest.mark.parametrize("zh,en", [
+    ("本週無新增病例。", "No new cases were reported this week."),
+    ("該案未確診。", "The case has not been confirmed."),
+    ("檢驗結果呈陰性。", "The test result was negative."),
+    ("檢體檢出陽性。", "The sample tested positive."),
+    ("病例數較去年同期增加。", "Cases rose compared with the same period last year."),
+    ("疫情趨緩。", "The outbreak is easing."),
+    ("當局已解除緊急狀態。", "The authorities have ended the state of emergency."),
+    ("19例為無症狀感染者。", "19 were asymptomatic infections."),
+    ("產品已下架。", "The products have been withdrawn."),
+])
+def test_polarity_paraphrases_pass(zh, en):
+    assert I.polarity_notes(zh, en) == []
+
+
+def test_import_cli_blocks_lists_and_accepts(conn, root, tmp_path, monkeypatch, capsys):
+    import sys
+    h = _epid(conn, "e1", "日本-呼吸道疾病", "日本通報5例疑似病例,檢驗結果均呈陰性。")
+    conn.commit()
+    f = tmp_path / "out.json"
+    f.write_text(json.dumps([{"hash": h, "headline_en": "Japan – Respiratory illness", "summary_zh": "摘要",
+                              "summary_en": "Summary", "description_en": "Japan reported 5 suspected cases, all positive."}]),
+                 encoding="utf-8")
+    dbf = str(root / "data" / "safetravel.db")
+    monkeypatch.setattr(sys, "argv", ["x", "translations", str(f), "--db", dbf])
+    I.main()
+    out = capsys.readouterr().out
+    assert f"blocked: {h} e1 description_en" in out and "陰性" in out and "imported 0, skipped 0, blocked 1" in out
+    assert h not in db.get_translations(db.connect(dbf))
+    monkeypatch.setattr(sys, "argv", ["x", "translations", str(f), "--db", dbf, "--check"])
+    with pytest.raises(SystemExit) as e:
+        I.main()
+    assert e.value.code == 1
+    monkeypatch.setattr(sys, "argv", ["x", "translations", str(f), "--db", dbf, "--accept", h])
+    I.main()
+    out = capsys.readouterr().out
+    assert "accepted by hand" in out and "imported 1, skipped 0, blocked 0" in out
+    assert h in db.get_translations(db.connect(dbf))
+
+
+def test_warning_and_travelmed_items_are_blocked_one_by_one(conn):
+    from pipeline import mofa
+    ok_zh, bad_zh = "自2026年3月1日起提升為紅色警示", "外交部已解除該國旅遊警示"
+    items = [{"hash": mofa.text_hash(ok_zh), "kind": "summary", "zh": ok_zh, "en": "Raised to red from 1 March 2026"},
+             {"hash": mofa.text_hash(bad_zh), "kind": "summary", "zh": bad_zh, "en": "MOFA has issued a travel warning"}]
+    ok, skipped, blocked = I.import_warnings(conn, items, "m")
+    assert (ok, skipped) == (1, 0) and [c["hash"] for c in blocked] == [items[1]["hash"]]
+    assert I.import_warnings(conn, items[1:], "m", accept=[items[1]["hash"]])[:2] == (1, 0)
+    tm = [{"kind": "line", "zh": "出發前4至6週接種第1劑", "en": "Get the first dose 2 to 4 weeks before departure"},
+          {"kind": "line", "zh": "無需接種", "en": "Vaccination is not needed"}]
+    checks = I.travelmed_checks(tm)
+    assert [c["hash"] for c in checks] == [I.travelmed_key(tm[0])]
+    todo, blocked, _ = I.split_blocked(tm, checks, key=I.travelmed_key)
+    assert todo == tm[1:] and len(blocked) == 1
+    assert I.split_blocked(tm, checks, [I.travelmed_key(tm[0])], key=I.travelmed_key)[0] == tm
 
 
 def test_warning_checks():

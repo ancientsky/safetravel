@@ -6,6 +6,7 @@ Usage:
   python pipeline/import_translations.py diseases <file.json> [--model NAME]
   python pipeline/import_translations.py warnings <dir-or-file.json> [--model NAME]
   python pipeline/import_translations.py travelmed <file.json> [--check]
+  ... translations | warnings | travelmed ... [--check] [--accept KEY ...]
 
 translations: JSON list (or a directory of JSON lists) of
   {"hash": <epidemics.content_hash>, "headline_en", "description_en", "summary_zh", "summary_en"}
@@ -17,11 +18,15 @@ warnings: JSON list (or a directory of JSON lists) of {"hash", "kind", "zh", "en
   summaries and area names (from `python -m pipeline pending`), stored in mofa_translations.
 travelmed: JSON list of {"kind", "zh", "en"} for travel prescription page text (from `python -m pipeline pending`,
   travelmed/in/lines.json), merged into data/manual/travelmed_lines_en.json. Only text that is pending is accepted.
-  --check writes nothing and lists refused items and numbers/months to verify; exit status 1 if anything is listed.
+  --check writes nothing and lists refused and blocked items; exit status 1 if anything is listed.
 
-translations and warnings also list ("check: ...") every headline_en / description_en / en in which a number or month
-of the Chinese does not reappear (number_notes); with --check nothing is written and the exit status is 1 if anything
-is listed, without it everything valid is imported as before and the list is only printed.
+High-risk facts (#53, pipeline/factcheck.py): an item of translations, warnings or travelmed whose English loses or
+changes a number or month of the Chinese, or drops or reverses its polarity (陰性/陽性 ↔ negative/positive, 無/未 ↔
+no/not/none for cases and confirmation, 解除 ↔ lifted, 增加/上升 ↔ increase, 減少/下降 ↔ decrease; summaries:
+reversals only) is BLOCKED: it is not imported, so its text stays pending (untranslated, or the previous translation
+stays), and a "blocked: <key> ... | <reason>" line names it. The other items of the batch are imported. After checking
+an item by hand, import it with --accept <key> (content hash or epidemic id; warnings: hash; travelmed: the tm-...
+key printed). With --check nothing is written and the exit status is 1 while anything is blocked.
 """
 from __future__ import annotations
 
@@ -41,105 +46,69 @@ sys.path.insert(0, str(ROOT))
 from pipeline import common as C  # noqa: E402
 from pipeline import db  # noqa: E402
 from pipeline import export as X  # noqa: E402
+from pipeline.factcheck import number_notes, polarity_notes, risk_notes, summary_notes  # noqa: E402,F401
 
 TPE = timezone(timedelta(hours=8))
 CJK = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff]")
 REQUIRED = ("headline_en", "description_en", "summary_zh", "summary_en")
 
-# ---- numbers and months of the Chinese that should reappear in the English (epidemic digests, travel warnings)
-_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-          "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]
-_ORD = ["zeroth", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
-        "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth",
-        "nineteenth", "twentieth"]
-_WORD_EXTRA = {1: "a|an|single|once", 2: "twice|double|both|pair", 3: "triple", 10: "decade", 12: "dozen",
-               100: "hundred|century"}
-_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-           "November", "December"]
-_THOUS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
-_LEAD0 = re.compile(r"(?<![\d.])0+(?=\d)")
-_UNIT = {"萬": 10000, "千": 1000, "百": 100}
-
-
-def _zh_numbers(zh: str) -> str:
-    """CDC digest Chinese → plain digits: 2,746 → 2746, 8萬4,369 → 84369, 1.6萬 → 16000, 5成 → 50%,
-    9/28 → 9月28日, 2025/3/1 → 2025年3月1日, 5-7月 → 5月-7月, 去(2025)年 → 去年 ("last year");
-    億 amounts are left out (the English says "billion")."""
-    zh = _LEAD0.sub("", _THOUS.sub("", zh))
-    zh = re.sub(r"([今去前])\s*\(\s*\d{4}\s*\)\s*年", r"\1年", zh)
-    zh = re.sub(r"(?<=\d)\s+(?=[萬億千百\d])|(?<=[萬億])\s+(?=\d)", "", zh)
-    zh = re.sub(r"\d+(?:\.\d+)?億", "", zh)
-    zh = re.sub(r"(\d+)成", lambda m: f"{int(m.group(1)) * 10}%", zh)
-    zh = re.sub(r"(\d+(?:\.\d+)?)(?=\s*[-~～至到]\s*\d+(?:\.\d+)?([萬千百]))", r"\1\2", zh)  # 2.4-2.8萬
-
-    def mag(m):
-        return str(int(round(float(m.group(1)) * _UNIT[m.group(2)] + (int(m.group(3)) if m.group(3) else 0))))
-    zh = re.sub(r"(\d+(?:\.\d+)?)([萬千百])(\d{1,4}(?!\d))?", mag, zh)
-    zh = re.sub(r"(\d{4})/(\d{1,2})/(\d{1,2})", r"\1年\2月\3日", zh)
-    zh = re.sub(r"(?<!\d)(\d{1,2})\s*[-~～至到]\s*(?=\d{1,2}月)", r"\1月-", zh)
-
-    def md(m):
-        mo, d = int(m.group(1)), int(m.group(2))
-        return f"{mo}月{d}日" if 1 <= mo <= 12 and 1 <= d <= 31 else m.group(0)
-    return re.sub(r"(?<![\d/.])(\d{1,2})/(\d{1,2})(?![\d/])", md, zh)
-
-
-def _en_numbers(en: str) -> str:
-    """English side: 2,746 → 2746, 1.2 million → 1200000, 11/16 and 2026/11/16 → November 16."""
-    en = _LEAD0.sub("", _THOUS.sub("", en))
-    en = re.sub(r"(\d+(?:\.\d+)?)\s*(million|billion)",
-                lambda m: str(int(round(float(m.group(1)) * (1e6 if m.group(2) == "million" else 1e9)))), en)
-
-    def md(m):
-        mo, d = int(m.group(2)), int(m.group(3))
-        return f"{m.group(1) or ''}{_MONTHS[mo - 1]} {d}" if 1 <= mo <= 12 and 1 <= d <= 31 else m.group(0)
-    return re.sub(r"(?<![\d/.])(\d{4}/)?(\d{1,2})/(\d{1,2})(?![\d/])", md, en)
-
-
-def number_notes(zh, en) -> list[str]:
-    """Months and numbers of the Chinese that do not reappear in the English (travelmed.fact_notes after normalising
-    CDC's Chinese number and date forms); a small number written as a word ("3例" → "three cases") is fine.
-    Notes for the routine to compare by hand; nothing is refused for them."""
-    from pipeline.travelmed import fact_notes
-    zh, en = str(zh or ""), str(en or "")
-    low = en.lower()
-    out = []
-    for n in fact_notes(_zh_numbers(zh), _en_numbers(en)):
-        m = re.fullmatch(r"number (\d+) not in the English", n)
-        k = int(m.group(1)) if m else -1
-        alt = "|".join(x for x in ((f"{_WORDS[k]}|{_ORD[k]}") if 0 <= k <= 20 else "", _WORD_EXTRA.get(k, "")) if x)
-        if alt and re.search(rf"\b({alt})\b", low):
-            continue
-        out.append(n)
-    return out
-
-
 def translation_checks(conn: sqlite3.Connection, items: list[dict]) -> list[dict]:
-    """Epidemic digests: [{hash, id, field, zh, en, notes}] for headline_en / description_en whose numbers or months
-    differ from CDC's Chinese."""
+    """Epidemic digests: [{hash, id, field, zh, en, notes}] for every field whose facts differ from CDC's Chinese:
+    headline_en / description_en (numbers, months, polarity: risk_notes), summary_en / summary_zh (reversals only:
+    a summary may leave things out)."""
     rows = {r[0]: (r[1], r[2], r[3]) for r in conn.execute("SELECT content_hash, id, headline, description FROM epidemics")}
     out = []
     for it in items:
         r = rows.get(it.get("hash"))
         if not r:
             continue
-        for field, zh in (("headline_en", r[1]), ("description_en", r[2])):
-            notes = number_notes(zh, it.get(field))
+        src = f"{r[1] or ''} {r[2] or ''}"
+        for field, notes in (("headline_en", risk_notes(r[1], it.get("headline_en"))),
+                             ("description_en", risk_notes(r[2] or r[1], it.get("description_en"))),
+                             ("summary_en", summary_notes(src, it.get("summary_en"), "en")),
+                             ("summary_zh", summary_notes(src, it.get("summary_zh"), "zh"))):
             if notes:
+                zh = r[1] if field == "headline_en" else (r[2] or r[1]) if field == "description_en" else src
                 out.append({"hash": it["hash"], "id": r[0], "field": field, "zh": zh, "en": str(it.get(field) or ""),
                             "notes": notes})
     return out
 
 
 def warning_checks(items: list[dict]) -> list[dict]:
-    """Travel-warning texts: [{hash, kind, field, zh, en, notes}] whose numbers or months differ from the Chinese."""
+    """Travel-warning texts: [{hash, kind, field, zh, en, notes}] whose numbers, months or polarity differ from the
+    Chinese."""
     out = []
     for it in items:
-        notes = number_notes(it.get("zh"), it.get("en"))
+        notes = risk_notes(it.get("zh"), it.get("en"))
         if notes:
             out.append({"hash": it.get("hash"), "kind": it.get("kind"), "field": "en", "zh": str(it.get("zh") or ""),
                         "en": str(it.get("en") or ""), "notes": notes})
     return out
+
+
+def travelmed_key(it: dict) -> str:
+    """What --accept takes for a travel prescription line (these have no hash of their own)."""
+    return "tm-" + C.sha1(str(it.get("kind") or ""), str(it.get("zh") or ""))[:12]
+
+
+def travelmed_checks(items: list[dict]) -> list[dict]:
+    out = []
+    for it in items:
+        notes = risk_notes(it.get("zh"), it.get("en"))
+        if notes:
+            out.append({"hash": travelmed_key(it), "kind": it.get("kind"), "field": "en", "zh": str(it.get("zh") or ""),
+                        "en": str(it.get("en") or ""), "notes": notes})
+    return out
+
+
+def split_blocked(items: list[dict], checks: list[dict], accept=(), key=lambda it: it.get("hash")) -> tuple[list, list, list]:
+    """(items to import, checks that block an item, checks a person accepted with --accept). An item is blocked as a
+    whole when any of its fields has a note; `accept` holds hashes (or epidemic ids) checked by hand."""
+    accept = {str(a).strip() for a in accept or () if str(a).strip()}
+    accepted = [c for c in checks if c["hash"] in accept or (c.get("id") and c["id"] in accept)]
+    blocking = [c for c in checks if c not in accepted]
+    bad = {c["hash"] for c in blocking}
+    return [it for it in items if key(it) not in bad], blocking, accepted
 
 
 def load_items(path: Path) -> list[dict]:
@@ -153,11 +122,14 @@ def load_items(path: Path) -> list[dict]:
     return out
 
 
-def import_translations(conn: sqlite3.Connection, items: list[dict], model: str) -> tuple[int, int]:
+def import_translations(conn: sqlite3.Connection, items: list[dict], model: str,
+                        accept=()) -> tuple[int, int, list[dict]]:
+    """-> (imported, skipped as invalid, checks that blocked an item). Blocked items are not written (#53)."""
+    todo, blocked, _ = split_blocked(items, translation_checks(conn, items), accept)
     known = {r[0] for r in conn.execute("SELECT content_hash FROM epidemics")}
     now = datetime.now(TPE).isoformat(timespec="seconds")
     ok = skipped = 0
-    for it in items:
+    for it in todo:
         h = it.get("hash")
         if h not in known or any(not str(it.get(k, "")).strip() for k in REQUIRED):
             skipped += 1
@@ -172,7 +144,16 @@ def import_translations(conn: sqlite3.Connection, items: list[dict], model: str)
         )
         ok += 1
     conn.commit()
-    return ok, skipped
+    return ok, skipped, blocked
+
+
+def import_warnings(conn: sqlite3.Connection, items: list[dict], model: str,
+                    accept=()) -> tuple[int, int, list[dict]]:
+    """MOFA travel-warning texts -> mofa_translations, high-risk mismatches blocked like import_translations."""
+    from pipeline import mofa
+    todo, blocked, _ = split_blocked(items, warning_checks(items), accept)
+    ok, skipped = mofa.import_translations(conn, todo, model)
+    return ok, skipped, blocked
 
 
 def import_overviews(conn: sqlite3.Connection, data: dict, model: str) -> tuple[int, int]:
@@ -214,6 +195,16 @@ def import_diseases(conn: sqlite3.Connection, data: dict, model: str) -> tuple[i
     return ok, skipped
 
 
+def _print_blocked(blocked: list[dict], accepted: list[dict], check: bool) -> None:
+    for c in blocked:
+        print(f"blocked: {c['hash']} {c.get('id') or c.get('kind') or ''} {c['field']}: {c['en'][:80]} | {'; '.join(c['notes'])}")
+    for c in accepted:
+        print(f"accepted by hand: {c['hash']} {c.get('id') or c.get('kind') or ''} {c['field']}: {'; '.join(c['notes'])}")
+    if blocked and not check:
+        print("blocked items were not imported (their text stays pending); fix the English, or after checking by hand "
+              "re-run with --accept <key> for each")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("kind", choices=["translations", "overviews", "diseases", "warnings", "travelmed"])
@@ -222,33 +213,40 @@ def main() -> None:
     ap.add_argument("--db", default=str(ROOT / "data" / "safetravel.db"))
     ap.add_argument("--check", action="store_true",
                     help="translations / warnings / travelmed: report only, write nothing (exit 1 if anything is listed)")
+    ap.add_argument("--accept", action="append", default=[], metavar="KEY",
+                    help="translations / warnings / travelmed: import this blocked item anyway after checking it by hand "
+                         "(the key printed on its 'blocked:' line: content hash, epidemic id or tm-...); repeatable")
     a = ap.parse_args()
     if a.kind == "travelmed":
         from pipeline import travelmed
-        st = travelmed.import_english(json.loads(Path(a.path).read_text(encoding="utf-8")), check_only=a.check)
+        items = json.loads(Path(a.path).read_text(encoding="utf-8"))
+        checks = travelmed_checks(items)
+        items, blocked, accepted = split_blocked(items, checks, a.accept, key=travelmed_key)
+        st = travelmed.import_english(items, check_only=a.check)
         for r in st["refused"]:
             print(f"refused ({r['why']}): {r['kind']} {str(r['zh'])[:60]}")
-        for c in st["check"]:
-            print(f"check: {c['kind']} {c['zh'][:60]} -> {c['en'][:80]} | {'; '.join(c['notes'])}")
+        for c in st["check"]:  # digits the English writes as words, accepted items: informational
+            print(f"note: {c['kind']} {c['zh'][:60]} -> {c['en'][:80]} | {'; '.join(c['notes'])}")
+        _print_blocked(blocked, accepted, a.check)
         verb = "would import" if a.check else "imported"
-        print(f"travelmed: {verb} {st['imported']}, refused {len(st['refused'])}, to check {len(st['check'])}")
-        raise SystemExit(1 if a.check and (st["refused"] or st["check"]) else 0)
+        print(f"travelmed: {verb} {st['imported']}, refused {len(st['refused'])}, blocked {len({c['hash'] for c in blocked})}")
+        raise SystemExit(1 if a.check and (st["refused"] or blocked) else 0)
     conn = sqlite3.connect(a.db)
     if a.kind in ("translations", "warnings"):
         items = load_items(Path(a.path))
         checks = translation_checks(conn, items) if a.kind == "translations" else warning_checks(items)
-        for c in checks:
-            print(f"check: {c['hash']} {c.get('id') or c.get('kind') or ''} {c['field']}: {c['en'][:80]} | {'; '.join(c['notes'])}")
+        todo, blocked, accepted = split_blocked(items, checks, a.accept)
+        _print_blocked(blocked, accepted, a.check)
+        n_blocked = len({c["hash"] for c in blocked})
         if a.check:
-            print(f"{a.kind}: would import {len(items)} items, to check {len(checks)}")
-            raise SystemExit(1 if checks else 0)
+            print(f"{a.kind}: would import {len(todo)} items, blocked {n_blocked}")
+            raise SystemExit(1 if blocked else 0)
         if a.kind == "translations":
-            ok, skipped = import_translations(conn, items, a.model)
+            ok, skipped, _ = import_translations(conn, items, a.model, a.accept)
         else:
-            from pipeline import mofa
             conn = db.connect(a.db)  # creates mofa_translations on databases older than the table
-            ok, skipped = mofa.import_translations(conn, items, a.model)
-        print(f"{a.kind}: imported {ok}, skipped {skipped}, to check {len(checks)}")
+            ok, skipped, _ = import_warnings(conn, items, a.model, a.accept)
+        print(f"{a.kind}: imported {ok}, skipped {skipped}, blocked {n_blocked}")
         return
     if a.kind == "diseases":
         ok, skipped = import_diseases(conn, json.loads(Path(a.path).read_text(encoding="utf-8")), a.model)
