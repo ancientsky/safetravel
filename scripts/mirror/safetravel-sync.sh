@@ -48,6 +48,7 @@ CRIT_AFTER_MIN=${CRIT_AFTER_MIN:-120}     #                                     
 DATA_WARN_HOURS=${DATA_WARN_HOURS:-26}    # --check: data/meta.json older than this -> WARNING (upstream stalled)
 ARR_WARN_MIN=${ARR_WARN_MIN:-60}          # --check: data/arrivals.json older than this, missing or unreadable -> WARNING
                                           #          (0 = do not check; e.g. a mirror without the arrivals board)
+ARR_MIN_FLIGHTS=${ARR_MIN_FLIGHTS:-1}     # --check: fewer flights than this in arrivals.json (its window is 6 h) -> WARNING
 
 REPO=$BASE/repo            # sparse, shallow git checkout (web/ only)
 RELEASES=$BASE/releases    # one directory per published version, unchanged files hard-linked
@@ -165,16 +166,73 @@ sync_repo() {
 }
 
 # ------------------------------------------------------------------ arrivals.json: only on GitHub Pages (not in git)
+# arrivals_problem <file> [min flights]: prints what is wrong with an arrivals.json, or nothing when it looks usable.
+# A structural sanity check only (pipeline/validate.py check_arrivals is the full contract, docs/ARRIVALS.md): the
+# file can carry a fresh generated_at and still be useless to the quarantine board — airports missing or empty,
+# flights not a list, rows without flight number, airport or time, counts that disagree with the rows, or no flights
+# at all (the window is generated_at -2 h ... +4 h; Taoyuan alone always has arrivals in six hours).
+arrivals_problem() {
+  python3 - "$1" "${2:-1}" <<'PY' 2>/dev/null || echo "cannot be read as JSON"
+import json, re, sys
+with open(sys.argv[1], encoding='utf-8') as f:
+    d = json.load(f)
+try:
+    want = int(sys.argv[2])
+except ValueError:
+    want = 1
+def problem():
+    if not isinstance(d, dict):
+        return 'is not a JSON object'
+    if not d.get('generated_at'):
+        return 'has no generated_at'
+    w = d.get('window')
+    if not (isinstance(w, dict) and isinstance(w.get('from'), str) and isinstance(w.get('to'), str)):
+        return 'has no window'
+    ap = d.get('airports')
+    if not isinstance(ap, dict) or not ap:
+        return 'has no airports'
+    for k, a in ap.items():
+        if not (isinstance(a, dict) and type(a.get('flights')) is int and a['flights'] >= 0):
+            return 'airport %s has no valid flight count' % str(k)[:8]
+    fl = d.get('flights')
+    if not isinstance(fl, list):
+        return 'flights is not a list'
+    bad = []
+    t = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}')
+    for i, r in enumerate(fl):
+        if not (isinstance(r, dict) and isinstance(r.get('flight'), str) and r['flight'].strip()
+                and r.get('airport') in ap and isinstance(r.get('scheduled'), str) and t.match(r['scheduled'])):
+            bad.append(i)
+    if bad:
+        return '%d of %d flight rows lack a flight number, a listed airport or a scheduled time (first: #%d)' % (len(bad), len(fl), bad[0])
+    total = sum(a['flights'] for a in ap.values())
+    if total != len(fl):
+        return 'airport flight counts (%d) do not match the %d flight rows' % (total, len(fl))
+    if len(fl) < want:
+        return 'lists %d flights in its window (expected at least %d)' % (len(fl), want)
+    return ''
+print(problem())
+PY
+}
+
 fetch_arrivals() {
-  local out=$TMP/arrivals.json
+  local out=$TMP/arrivals.json bad=""
   if curl -fsS --max-time "$HTTP_TIMEOUT" --retry 2 --retry-delay 5 -H 'Cache-Control: no-cache' \
        -o "$out" "$SITE_URL/data/arrivals.json?t=$(date +%s)" && json_ok "$out" flights; then
-    mv -f "$out" "$STATE/arrivals.json"
-  else
+    # structurally broken (not merely quiet): keep the previous copy, which --check then reports as it ages
+    bad=$(arrivals_problem "$out" 0)
+    if [ -z "$bad" ] || [ ! -f "$STATE/arrivals.json" ]; then
+      [ -z "$bad" ] || warn "downloaded arrivals.json $bad; publishing it anyway (there is no previous copy)"
+      mv -f "$out" "$STATE/arrivals.json"
+      return
+    fi
+    warn "downloaded arrivals.json $bad; keeping the previous copy"
     rm -f "$out"
-    if [ -f "$STATE/arrivals.json" ]; then warn "arrivals.json not refreshed; keeping the previous copy"
-    else warn "arrivals.json unavailable; the arrivals board stays empty until it can be downloaded"; fi
+    return
   fi
+  rm -f "$out"
+  if [ -f "$STATE/arrivals.json" ]; then warn "arrivals.json not refreshed; keeping the previous copy"
+  else warn "arrivals.json unavailable; the arrivals board stays empty until it can be downloaded"; fi
 }
 
 fingerprint() {
@@ -326,7 +384,7 @@ print(int(datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timesta
 
 do_check() {
   trap - ERR
-  local now age code=0 msg=() gen_s hours arr_s arr_min
+  local now age code=0 msg=() gen_s hours arr_s arr_min arr_bad
   now=$(date +%s)
   if [ ! -f "$STATE/last_success" ]; then
     echo "CRITICAL - SafeTravel mirror has never synced successfully"; exit 2
@@ -353,6 +411,9 @@ do_check() {
       [ "$arr_min" -ge 0 ] || arr_min=0
       msg+=("arrivals ${arr_min} min old")
       if [ "$arr_min" -ge "$ARR_WARN_MIN" ]; then [ "$code" -lt 1 ] && code=1; msg+=("(arrivals board stale: check the airport's own flight information)"); fi
+      # a fresh time stamp on a file whose flight content is unusable is no better than an old file
+      arr_bad=$(arrivals_problem "$LIVE/data/arrivals.json" "$ARR_MIN_FLIGHTS")
+      if [ -n "$arr_bad" ]; then [ "$code" -lt 1 ] && code=1; msg+=("(arrivals.json $arr_bad: check the airport's own flight information)"); fi
     else
       [ "$code" -lt 1 ] && code=1; msg+=("data/arrivals.json missing or unreadable")
     fi
@@ -401,7 +462,15 @@ do_selftest() {
     && ok "pruning keeps the newest releases and the live one" || no "pruning left: $n"
   # status file and the monitoring probe (dates are parsed in python3)
   mkdir -p "$LIVE/data"; printf '{"generated_at": "%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" > "$LIVE/data/meta.json"
-  cp "$LIVE/data/meta.json" "$LIVE/data/arrivals.json"
+  python3 - "$LIVE/data/arrivals.json" <<'PY'
+import datetime, json, sys
+now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+iso = lambda dt: dt.isoformat()
+json.dump({'generated_at': iso(now), 'window': {'from': iso(now - datetime.timedelta(hours=2)), 'to': iso(now + datetime.timedelta(hours=4))},
+           'airports': {'TPE': {'flights': 1}},
+           'flights': [{'airport': 'TPE', 'flight': 'CI 101', 'scheduled': now.strftime('%Y-%m-%dT%H:%M+00:00')}]},
+          open(sys.argv[1], 'w', encoding='utf-8'))
+PY
   write_status ok selftest; touch "$STATE/last_success"
   json_ok "$STATE/status.json" last_success && ok "status.json written and readable" || no "status.json"
   v=$( ( do_check ) 2>&1 ); case "$v" in OK\ -*|WARNING\ -*data*h\ old*) ok "--check answers: ${v:0:80}" ;; *) no "--check answered: $v" ;; esac
