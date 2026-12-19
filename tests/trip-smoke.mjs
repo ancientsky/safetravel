@@ -875,7 +875,7 @@ async function run(page, context) {
     // the "now" filter and card label only claim the published session, and the note asks to check holidays (#44)
     const nowChip = await pr.$eval('[data-testid="cl-now"]', (b) => b.textContent);
     const note = await pr.evaluate(() => document.querySelector('#clinics')?.textContent || '');
-    assert(nowChip === '本時段有門診（依公告）' && !/現在有門診/.test(note) && /國定假日請先確認/.test(note), `now chip “${nowChip}”`);
+    assert(nowChip === '依公告本時段有門診' && !/現在有門診/.test(note) && /國定假日請先確認/.test(note), `now chip “${nowChip}”`);
     await pr.close();
     return `${all} clinics, 臺北市 ${tp}, M痘 ${mp}`;
   });
@@ -1285,7 +1285,7 @@ async function run(page, context) {
     return `#JP ${height}px; clinics ${counts.cl[0]}/${counts.cl[2]}, cities ${counts.wx[0]}/${counts.wx[2]}, destinations ${counts.t[0]}/${counts.t[2]}`;
   });
 
-  await check('#70: English clinic status "In session now (…, per published hours)" wraps: no page overflow at 320/390 × zh/en × normal/largest text', async () => {
+  await check('#70: English clinic status "Session listed for this time (…, per published hours)" wraps: no page overflow at 320/390 × zh/en × normal/largest text', async () => {
     const out = [];
     for (const width of [320, 390]) {
       for (const lang of ['zh', 'en']) {
@@ -1309,6 +1309,61 @@ async function run(page, context) {
       }
     }
     return out.join(' ');
+  });
+
+  // #44: CDC lists only coarse sessions (上午／下午／晚上). A synthetic clinic with a morning session only (really opening
+  // at 09:00), at 08:05 on a Tuesday: the label may only say a session is listed for this time per the published hours,
+  // with "call first" — never "open now"; the next-session and no-hours wording stay "per published hours" / unknown.
+  await check('#44: morning-only clinic at 08:05 is "listed per published hours, call first", never "open now" (zh + en)', async () => {
+    const out = [];
+    for (const lang of ['zh', 'en']) {
+      const ctx = await context.browser().newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Taipei' });
+      const p = await ctx.newPage();
+      p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+      await p.route('**/data/travelmed.json*', async (r) => {
+        const res = await r.fetch();
+        const d = await res.json();
+        const base = d.clinics[0];
+        d.clinics = [
+          { ...base, id: 'syn-am', name: '合成上午門診', name_en: 'Synthetic Morning Clinic', hours: ['100', '100', '100', '100', '100', '000', '000'] },
+          { ...base, id: 'syn-none', name: '合成無時段', name_en: 'Synthetic No Hours', hours: ['000', '000', '000', '000', '000', '000', '000'] },
+        ];
+        await r.fulfill({ response: res, json: d });
+      });
+      await p.clock.setFixedTime(new Date('2026-12-15T08:05:00+08:00')); // Tuesday 08:05, before the real 09:00 opening
+      await p.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}#clinics`, { waitUntil: 'load' });
+      await p.waitForSelector('[data-testid="cl-card"][data-id="syn-am"] [data-testid="cl-status"]', { timeout: 15000 });
+      const read = () => p.evaluate(() => ({
+        am: document.querySelector('[data-testid="cl-card"][data-id="syn-am"] [data-testid="cl-status"]').textContent,
+        none: document.querySelector('[data-testid="cl-card"][data-id="syn-none"] [data-testid="cl-status"]').textContent,
+        chip: document.querySelector('[data-testid="cl-now"]').textContent,
+        sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+      }));
+      const at805 = await read();
+      await p.clock.setFixedTime(new Date('2026-12-15T13:00:00+08:00')); // afternoon: next listed session is tomorrow morning
+      await p.reload({ waitUntil: 'load' });
+      await p.waitForSelector('[data-testid="cl-card"][data-id="syn-am"] [data-testid="cl-status"]', { timeout: 15000 });
+      const at1300 = await read();
+      await p.clock.setFixedTime(new Date('2026-12-18T13:00:00+08:00')); // Friday afternoon: next is Monday
+      await p.reload({ waitUntil: 'load' });
+      await p.waitForSelector('[data-testid="cl-card"][data-id="syn-am"] [data-testid="cl-status"]', { timeout: 15000 });
+      const fri = await read();
+      await ctx.close();
+      const j = JSON.stringify({ at805, at1300, fri });
+      if (lang === 'en') {
+        assert(!/in session now|open now|is open/i.test(at805.am + at805.chip) && /listed for this time/i.test(at805.am) && /per published hours/.test(at805.am) && /call first/.test(at805.am), `en 08:05 ${j}`);
+        assert(/^Listed session: tomorrow morning \(per published hours\)$/.test(at1300.am), `en tomorrow ${j}`);
+        assert(/^Next listed session: Mon morning \(per published hours\)$/.test(fri.am), `en next ${j}`);
+        assert(/unknown/i.test(at805.none), `en no hours ${j}`);
+      } else {
+        assert(!/現在|正在/.test(at805.am + at805.chip) && /依公告/.test(at805.am) && /通常有門診/.test(at805.am) && /電話確認/.test(at805.am), `zh 08:05 ${j}`);
+        assert(at1300.am === '依公告明天上午有門診' && fri.am === '依公告下次門診：週一上午', `zh next ${j}`);
+        assert(/未知/.test(at805.none), `zh no hours ${j}`);
+      }
+      assert(at805.sw === at805.cw, `${lang} 320 px overflow ${at805.sw} > ${at805.cw}`);
+      out.push(`${lang}: “${at805.am}”`);
+    }
+    return out.join(' · ');
   });
 
   await check('#71: the 5-minute clinic refresh keeps focus, scroll and nodes; "in session now" emptying moves focus to the heading and announces it', async () => {
