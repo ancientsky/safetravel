@@ -191,22 +191,21 @@ export function cdcSourceState(meta, now = Date.now()) {
   return { at, failed };
 }
 
-/** alerts.json lists ~240 countries; a file with fewer than this is truncated / a stub, not "few advisories" (#41). */
-export const ALERTS_MIN_COUNTRIES = 50;
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 /**
- * Is this a complete alerts.json (DATA_CONTRACT.md)? Only then may a country without a row count as "no notice"
+ * Is this a valid alerts.json (DATA_CONTRACT.md)? Only then may a country without a row count as "no notice"
  * (level 0). A file that loaded but is malformed or incomplete means the levels are unknown, like a failed download
- * (#41): an object with `generated_at` (a date), `levels` 1–3, and a `countries` map of at least ALERTS_MIN_COUNTRIES
- * ISO-2 codes whose entries each have an `alerts` array (every row a level 1–3) and a `max_level` equal to the highest
- * row level (0 or null with no rows).
+ * (#41): an object with `generated_at` (a date), `levels` 1–3, and a `countries` map of ISO-2 codes whose entries each
+ * have an `alerts` array (every row a level 1–3) and a `max_level` equal to the highest row level (0 or null with no
+ * rows). A small or even empty map is valid (a real "no notices"); a cut-off file is caught by `country_count`, the
+ * number of countries the pipeline wrote: when present it must be an integer equal to the keys in `countries`.
  */
 export function alertsShapeOk(a) {
   if (!isObj(a) || typeof a.generated_at !== 'string' || !Number.isFinite(Date.parse(a.generated_at))) return false;
   if (!isObj(a.levels) || ![1, 2, 3].every((l) => isObj(a.levels[l]))) return false;
   if (!isObj(a.countries)) return false;
   const entries = Object.entries(a.countries);
-  if (entries.length < ALERTS_MIN_COUNTRIES) return false;
+  if ('country_count' in a && !(Number.isInteger(a.country_count) && a.country_count === entries.length)) return false; // truncated
   for (const [iso, c] of entries) {
     if (!/^[A-Z]{2}$/.test(iso) || !isObj(c) || !Array.isArray(c.alerts)) return false;
     let top = 0;
@@ -218,4 +217,31 @@ export function alertsShapeOk(a) {
     if (top ? m !== top : !(m === null || m === 0)) return false;
   }
   return true;
+}
+
+/** CDC data older than this (hours since the last successful download) is an old snapshot: shown with its date, never
+ *  as a confident "none" (#41). Same 26 h as the freshness pill (cdcSourceState): the CDC runs twice a day. */
+export const ALERTS_STALE_HOURS = 26;
+/**
+ * How old are the advisory levels on screen (#41, #48)? `at` = the last successful CDC download of the levels
+ * (meta.json sources.alerts.fetched_at), or — for a meta.json without that block, or none at all — the time alerts.json
+ * was published (generated_at, which is never earlier than the download). `stale`: at least ALERTS_STALE_HOURS old,
+ * or no usable time at all (`unknown`). `failed`: meta.json says the latest download attempt failed (sources.alerts.ok).
+ * `basis`: 'fetched' | 'published' | 'none'.
+ */
+export function alertsFreshness(meta, alerts, now = Date.now()) {
+  const s = isObj(meta?.sources?.alerts) ? meta.sources.alerts : null;
+  const failed = s?.ok === false;
+  let at = NaN;
+  let basis = 'none';
+  if (s && ('fetched_at' in s || typeof s.ok === 'boolean')) {
+    at = typeof s.fetched_at === 'string' ? Date.parse(s.fetched_at) : NaN;
+    if (Number.isFinite(at)) basis = 'fetched';
+  } else {
+    at = typeof alerts?.generated_at === 'string' ? Date.parse(alerts.generated_at) : NaN;
+    if (Number.isFinite(at)) basis = 'published';
+  }
+  if (!Number.isFinite(at)) return { stale: true, unknown: true, at: NaN, ageH: null, failed, basis };
+  const ageH = Math.max(0, (now - at) / 3.6e6);
+  return { stale: ageH >= ALERTS_STALE_HOURS, unknown: false, at, ageH, failed, basis };
 }

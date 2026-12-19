@@ -2239,3 +2239,11 @@ pattern.pat path { fill: none; stroke: var(--pat-ink); stroke-width: 1.5; stroke
 .legend-unknown { margin: 8px 0 0; font-size: calc(11.5px * var(--ts)); color: var(--fg-dim); }
 .legend-unknown a { color: inherit; }
 .levels-failed a { color: inherit; }
+/* arrivals.html: advisory data time, last check, update button and a notice that stays (#48) */
+.board-data { flex: 1 0 100%; order: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 0; font-size: calc(12px * var(--ts-hud)); color: var(--fg-dim); }
+.board-data-btn { font: inherit; color: var(--accent, inherit); background: none; border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; min-height: 32px; cursor: pointer; }
+.board-data-btn[aria-disabled="true"] { opacity: .6; cursor: default; }
+.board-data-note { color: var(--fg); }
+.board-data.is-stale .board-data-note, .board-data.is-stale [data-testid="m-data-src"] { color: var(--lvl2); font-weight: 700; }
+.board-head { flex-wrap: wrap; row-gap: 2px; }
+:root[data-theme="light"] .board-data.is-stale .board-data-note, :root[data-theme="light"] .board-data.is-stale [data-testid="m-data-src"] { color: #a85400; }

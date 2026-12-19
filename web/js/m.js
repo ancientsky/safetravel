@@ -5,7 +5,7 @@
 // Data: alerts.json + countries.json at start; warnings.json, epidemics-recent.json, arrivals.json and the place
 // index (places.js) only when a view needs them. Every data string is escaped (esc) before it reaches innerHTML.
 import {
-  state, levelOf, groupAlerts, warnLevel, warningOf, warnAreasAbove, levelsKnown, setAlerts, CDC_LEVELS_URL,
+  state, levelOf, groupAlerts, warnLevel, warningOf, warnAreasAbove, levelsKnown, setAlerts, levelsState, levelsTime, CDC_LEVELS_URL,
 } from './state.js';
 import {
   setLang, getLang, isEn, t, applyStatic, bindData, countryName, countryAltName, diseaseName, levelShort, levelFull,
@@ -19,7 +19,7 @@ import {
 } from './places.js';
 import { bindTextSize, TEXT_SIZES } from './textsize.js';
 import {
-  bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm, boardPageHref,
+  bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm, boardPageHref, officialFlightsUrl,
 } from './arrivals.js';
 import { autoReload } from './autoreload.js';
 
@@ -35,6 +35,8 @@ const POPULAR = ['JP', 'KR', 'TH', 'VN', 'CN', 'HK', 'MO', 'PH', 'ID', 'MY', 'SG
 const POPULAR_FIRST = 8; // shown on the traveller home before 「更多目的地」 (#68)
 const WINDOWS = [30, 60, 120, 0];
 const MOFA_HOSTS = ['www.boca.gov.tw', 'boca.gov.tw', 'www.mac.gov.tw', 'mac.gov.tw'];
+const BOCA_OFFICIAL = 'https://www.boca.gov.tw/sp-trwa-list-1.html'; // MOFA travel warning list (warnings.json failed)
+const MAC_OFFICIAL = 'https://www.mac.gov.tw/';
 const STATUSES = new Set(['arrived', 'on_time', 'early', 'delayed', 'changed', 'cancelled', 'other']);
 const HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const hm = (ms) => (Number.isFinite(ms) ? HM.format(ms) : '—');
@@ -51,53 +53,163 @@ const app = {
 };
 
 // ---------------------------------------------------------------- data (each file fetched at most once)
+// Only a response that downloaded, parsed and passed its file's check is kept (#41): a failed, malformed or truncated
+// one is dropped from the cache, so the next retry really downloads the file again. A request that hangs counts as
+// failed after FETCH_TIMEOUT_MS, so no section stays "loading" forever.
+const FETCH_TIMEOUT_MS = 20_000;
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const VALID = {
+  'alerts.json': alertsShapeOk,
+  'countries.json': isObj,
+  'meta.json': isObj,
+  'warnings.json': (w) => isObj(w) && isObj(w.countries),
+  'epidemics-recent.json': (d) => isObj(d) && Array.isArray(d.items) && d.items.every(isObj),
+  'arrivals.json': (d) => isObj(d) && Array.isArray(d.flights) && isObj(d.airports),
+};
 const cache = new Map();
 function getJSON(file, { fresh = false } = {}) {
   if (fresh || !cache.has(file)) {
-    cache.set(file, fetch(`data/${file}${fresh ? `?t=${Math.floor(Date.now() / 30000)}` : ''}`, { cache: fresh ? 'no-store' : 'no-cache' })
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS) : 0;
+    cache.set(file, fetch(`data/${file}${fresh ? `?t=${Math.floor(Date.now() / 30000)}` : ''}`, { cache: fresh ? 'no-store' : 'no-cache', signal: ctl?.signal })
       .then((r) => { if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); return r.json(); })
-      .catch((e) => { cache.delete(file); throw e; }));
+      .then((j) => { if (VALID[file] && !VALID[file](j)) throw new Error(`${file}: malformed`); return j; })
+      .catch((e) => { cache.delete(file); throw e; })
+      .finally(() => clearTimeout(timer)));
   }
   return cache.get(file);
 }
 let arrivals = null; // data/arrivals.json
+let arrivalsFailedAt = 0; // the latest arrivals.json download failed (an older good copy may still be on screen)
 let recent = null; // data/epidemics-recent.json
 let warningsFailedAt = 0; // a failed warnings.json shows "could not be loaded" and is retried a minute later, not in a loop
-function needWarnings() {
-  if (state.data.warnings || cache.has('warnings.json') || Date.now() - warningsFailedAt < 60_000) return;
-  getJSON('warnings.json').then((w) => { state.data.warnings = w; warningsFailedAt = 0; rerender(); }, () => { warningsFailedAt = Date.now(); rerender(); });
+function needWarnings(force = false) {
+  if (state.data.warnings || cache.has('warnings.json') || (!force && Date.now() - warningsFailedAt < 60_000)) return;
+  getJSON('warnings.json', { fresh: force }).then((w) => { state.data.warnings = w; warningsFailedAt = 0; rerender(); }, () => { warningsFailedAt = Date.now(); rerender(); });
 }
 /** alerts.json failed at start: levels are unknown (not "none"); retried every minute and from the notice's button. */
 function retryAlerts() {
   if (levelsKnown() || cache.has('alerts.json')) return;
-  getJSON('alerts.json').then((a) => {
-    if (!setAlerts(a)) { cache.delete('alerts.json'); return; } // malformed / incomplete: still unknown (#41)
+  getJSON('alerts.json', { fresh: true }).then((a) => {
+    if (!setAlerts(a)) return; // (getJSON already rejected anything malformed)
     countryIndex = null; // search names come from alerts.json too
     rerender();
-  }, () => {});
+    renderDataBar();
+  }, () => { rerender(); });
 }
-function needRecent() {
+function needRecent(force = false) {
   if (recent || cache.has('epidemics-recent.json')) return;
-  getJSON('epidemics-recent.json').then((d) => { recent = d; rerender(); }, () => { recent = { items: [], failed: true }; rerender(); });
+  getJSON('epidemics-recent.json', { fresh: force }).then((d) => { recent = d; rerender(); }, () => { recent = { items: [], failed: true }; rerender(); });
+}
+// ---------------------------------------------------------------- data status line (#48)
+// What the page shows and how old it is: the CDC data time (meta.json sources.alerts.fetched_at, else the publish time),
+// when this page last checked for new data, an "update" button, and a notice that stays: "updated to …" after new data
+// was applied in place, or "could not check — showing data of …" after a failed check, until the next good check.
+const dstat = { checkedAt: 0, notice: '', noticeAt: 0, checking: false };
+let reloader = null;
+function renderDataBar() {
+  let bar = $('#m-data');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'm-data';
+    bar.className = 'm-data';
+    bar.dataset.testid = 'm-databar';
+    $('#m-main').prepend(bar);
+  }
+  const now = Date.now();
+  const { at, basis } = levelsTime(now);
+  const st = levelsState(now);
+  const src = Number.isFinite(at) ? t(basis === 'fetched' ? 'm_data_src' : 'm_data_pub', { time: dayHm(at, now) }) : t('m_data_src_unknown');
+  const checked = dstat.checkedAt ? t('m_data_checked', { time: dayHm(dstat.checkedAt, now) }) : '';
+  const notice = dstat.notice === 'applied' ? t('m_data_applied', { time: Number.isFinite(at) ? dayHm(at, now) : '—' })
+    : dstat.notice === 'failed' ? t('m_data_check_failed', { time: dayHm(dstat.noticeAt, now), data: Number.isFinite(at) ? dayHm(at, now) : t('m_time_unknown') })
+      : dstat.notice === 'current' ? t('m_data_current') : '';
+  const bad = dstat.notice === 'failed' || st === 'stale' || st === 'failed';
+  bar.dataset.state = dstat.notice || 'idle';
+  bar.classList.toggle('is-stale', bad);
+  const key = [src, checked, notice, dstat.checking, bad, getLang()].join('|');
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  const hadFocus = bar.contains(document.activeElement);
+  const top0 = bar.getBoundingClientRect().top;
+  const h0 = bar.offsetHeight;
+  const sy0 = window.scrollY;
+  bar.innerHTML = `<p class="m-data-line"><span data-testid="m-data-src">${esc(src)}</span>${checked ? `<span class="m-data-chk" data-testid="m-data-checked">${esc(checked)}</span>` : ''}<button type="button" class="m-link-btn m-data-btn" data-testid="m-data-refresh" data-refresh-data${
+    dstat.checking ? ' aria-busy="true" aria-disabled="true"' : ''}>${esc(dstat.checking ? t('m_data_checking') : t('m_data_refresh'))}</button></p>${
+    notice ? `<p class="m-data-note${bad ? ' is-stale' : ''}" role="status" data-testid="m-data-notice">${esc(notice)}</p>` : ''}`;
+  if (hadFocus) bar.querySelector('[data-refresh-data]')?.focus({ preventScroll: true });
+  // scrolled past the line: what is on screen must not jump when it grows or shrinks (browsers with scroll anchoring
+  // have done it already)
+  const dh = bar.offsetHeight - h0;
+  const done = window.scrollY - sy0;
+  if (dh && top0 < 0 && Math.abs(dh - done) > 1) window.scrollBy(0, dh - done);
+  // a new notice also pops up where it is seen, whatever the scroll position (#48)
+  if (notice && (dstat.notice === 'applied' || dstat.notice === 'failed') && toastKey !== `${dstat.notice}|${dstat.noticeAt}|${at}`) {
+    toastKey = `${dstat.notice}|${dstat.noticeAt}|${at}`;
+    toast(notice, bad);
+  }
+}
+let toastKey = '';
+let toastTimer = 0;
+/** A short notice above the bottom bar (polite status; gone after 10 s, the line at the top keeps it). */
+function toast(text, warn) {
+  let el = $('#m-toast');
+  if (!el) {
+    el = document.createElement('p');
+    el.id = 'm-toast';
+    el.className = 'm-toast';
+    el.dataset.testid = 'm-data-toast';
+    el.setAttribute('role', 'status');
+    document.body.append(el);
+  }
+  el.classList.toggle('is-stale', !!warn);
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 10_000);
+}
+/** autoreload.js onStatus: the outcome of each check for new data (timer or the update button). */
+function onDataStatus(s) {
+  dstat.checking = false;
+  if (s.ok) {
+    dstat.checkedAt = s.at;
+    if (s.applied) dstat.notice = 'applied';
+    else if (s.manual && dstat.notice !== 'applied') dstat.notice = 'current';
+    else if (dstat.notice === 'failed') dstat.notice = '';
+  } else {
+    dstat.notice = 'failed';
+    dstat.noticeAt = s.at;
+  }
+  renderDataBar();
+}
+async function refreshData() {
+  if (dstat.checking || !reloader) return;
+  dstat.checking = true;
+  renderDataBar();
+  if (!levelsKnown()) retryAlerts();
+  if (app.role === 'officer') needArrivals(true);
+  try { await reloader.checkNow(); } catch { onDataStatus({ ok: false, at: Date.now() }); }
 }
 /**
  * New advisory data published (meta.json generated_at changed, autoreload.js onData, #48): fetch the data files again
  * and re-render in place — same view, country card, tab, scroll position and keyboard focus; no page reload. A file
- * that fails or is incomplete leaves the data on screen as it is, and the next poll tries again.
+ * that fails or is malformed leaves the data on screen as it is (with a notice that stays), and the next poll retries.
  */
 async function applyNewData(gen) {
   const fresh = { fresh: true };
-  const [a, c, w, r] = await Promise.all([
+  const [a, c, w, r, m] = await Promise.all([
     getJSON('alerts.json', fresh).catch(() => null),
     getJSON('countries.json', fresh).catch(() => null),
     state.data.warnings ? getJSON('warnings.json', fresh).catch(() => null) : null,
     recent && !recent.failed ? getJSON('epidemics-recent.json', fresh).catch(() => null) : null,
+    getJSON('meta.json', fresh).catch(() => null),
   ]);
-  if (!alertsShapeOk(a)) return false;
+  if (!a) return false; // missing or malformed (getJSON's check): keep what is on screen
   setAlerts(a);
-  if (c && typeof c === 'object') state.data.countries = c;
-  if (w?.countries) state.data.warnings = w;
-  if (r && Array.isArray(r.items)) recent = r;
+  if (c) state.data.countries = c;
+  if (w) state.data.warnings = w;
+  if (r) recent = r;
+  if (m) state.data.meta = m;
   countryIndex = null; // search names come from alerts.json / countries.json
   const y = window.scrollY;
   rerender();
@@ -105,29 +217,22 @@ async function applyNewData(gen) {
   const input = $('#m-q');
   if (input.value.trim() && !$('#m-results').hidden) { app.results = search(input.value); app.active = Math.min(app.active, app.results.length - 1); renderResults(); }
   if (app.view === 'card') document.title = `${countryName(app.iso)} · ${t('m_title')}`;
-  document.documentElement.dataset.dataVersion = gen; // visible to tests / diagnostics
-  announce(t('m_data_updated'));
+  document.documentElement.dataset.dataVersion = gen; // visible to tests / diagnostics (the notice: onDataStatus)
   return true;
-}
-/** A short message for screen readers (polite live region, created on first use). */
-function announce(text) {
-  let el = $('#m-live');
-  if (!el) {
-    el = document.createElement('p');
-    el.id = 'm-live';
-    el.className = 'sr-only';
-    el.setAttribute('role', 'status');
-    document.body.append(el);
-  }
-  el.textContent = '';
-  setTimeout(() => { el.textContent = text; }, 50);
 }
 function needArrivals(force = false) {
   if (app.role !== 'officer') return;
   if (!force && (arrivals || cache.has('arrivals.json'))) return;
   getJSON('arrivals.json', { fresh: true }).then((d) => {
-    if (d && Array.isArray(d.flights)) { arrivals = d; rerender(); }
-  }, () => { if (!arrivals) { arrivals = { flights: [], airports: {}, failed: true }; rerender(); } });
+    arrivals = d;
+    arrivalsFailedAt = 0;
+    rerender();
+  }, () => {
+    // failed, malformed or hung (#42): an older good copy stays (its age decides "out of date"), else the failure notice
+    arrivalsFailedAt = Date.now();
+    if (!arrivals || arrivals.failed) arrivals = { flights: [], airports: {}, failed: true };
+    rerender();
+  });
 }
 
 // ---------------------------------------------------------------- small renderers
@@ -146,13 +251,44 @@ const statusText = (f) => {
 /** Levels unknown (alerts.json failed): say so, link Taiwan CDC's own list and offer a retry — never "none". */
 const levelsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="status" data-testid="levels-failed"><p>${esc(t('m_levels_failed'))}</p><p class="m-fail-act"><a href="${
   esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a><button type="button" class="m-link-btn" data-retry-alerts>${esc(t('m_retry'))}</button></p></div>`;
-/** Data time of arrivals.json; out of date (the board's rule, arrivals.js) in the warning colour. */
-function flightStamp(now) {
+/** The outbreak news file failed or is malformed (#41): one notice with a retry everywhere, never "no news". */
+const newsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="status" data-testid="news-failed"><p>${esc(t('m_news_failed'))}</p><p class="m-fail-act"><button type="button" class="m-link-btn" data-retry-news>${
+  esc(t('m_retry'))}</button></p></div>`;
+/** Levels from an old snapshot (#41): shown with their date, never as current; official list + "check again". */
+function levelsStale(cls = 'm-empty') {
+  const { at } = levelsTime();
+  return `<div class="${esc(cls)} m-fail m-stale" role="status" data-testid="levels-stale"><p>${esc(t('m_levels_stale', { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') }))}</p><p class="m-fail-act"><a href="${
+    esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a><button type="button" class="m-link-btn" data-refresh-data>${esc(t('m_data_refresh'))}</button></p></div>`;
+}
+/** The levels notice for the current state ('' when the levels are current). */
+const levelsNotice = (cls) => { const st = levelsState(); return st === 'stale' ? levelsStale(cls) : st === 'ok' ? '' : levelsFailed(cls); };
+/** "As of <date>" wording for a zero from an old snapshot, else the plain zero (#41). */
+function noneText(key) {
+  if (levelsState() !== 'stale') return t(key);
+  const { at } = levelsTime();
+  return t(`${key}_stale`, { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') });
+}
+/** Link to the airport's own flight information (#42). */
+const officialFlights = (code = app.fcfg.airport) => `<a href="${esc(officialFlightsUrl(code))}" target="_blank" rel="noopener noreferrer" data-testid="m-flights-official">${esc(t('arr_official'))} ↗</a>`;
+/**
+ * The state of arrivals.json, the same on the officer home, the country card and the flights tab (#42): its data time
+ * and age; out of date by the board's rule (arrivals.js arrivalsStale, configurable through refresh_minutes) or with no
+ * readable time; or failed. Out of date / failed also link the airport's own flight page and offer a retry.
+ * `extra`: more markup for the line (the flights tab adds its link to the full board).
+ */
+function flightStamp(now, extra = '') {
+  const retry = `<button type="button" class="m-link-btn" data-retry-flights>${esc(t('m_retry'))}</button>`;
+  if (!arrivals) return '';
+  if (arrivals.failed) {
+    return `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale" data-state="failed">${esc(t('m_flights_failed', { time: dayHm(arrivalsFailedAt, now) }))} ${officialFlights()} ${retry}${extra}</p>`;
+  }
   const s = arrivalsStale(arrivals, now);
-  if (s.ageMin == null) return arrivals?.failed ? '' : `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale">${esc(t('arr_time_unknown_bar'))}</p>`; // #42
-  return s.stale
-    ? `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale">${esc(t('arr_stale_bar', { time: dayHm(s.gen, now), ago: t('arr_ago', { n: s.ageMin }) }))}</p>`
-    : `<p class="f-stamp">${esc(t('m_updated', { n: s.ageMin }))}</p>`;
+  const failedNote = arrivalsFailedAt ? ` ${t('m_flights_retry_failed', { time: dayHm(arrivalsFailedAt, now) })}` : '';
+  if (s.unknown) return `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale" data-state="unknown">${esc(t('arr_time_unknown_bar') + failedNote)} ${officialFlights()} ${retry}${extra}</p>`;
+  if (s.stale) {
+    return `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale" data-state="stale">${esc(t('arr_stale_bar', { time: dayHm(s.gen, now), ago: t('arr_ago', { n: s.ageMin }) }) + failedNote)} ${officialFlights()} ${retry}${extra}</p>`;
+  }
+  return `<p class="f-stamp" data-testid="m-flights-stamp" data-state="fresh">${esc(t('m_flights_time', { time: dayHm(s.gen, now), n: s.ageMin }) + failedNote)}${extra}</p>`;
 }
 
 function flightRow(f, now) {
@@ -176,8 +312,51 @@ function flightRow(f, now) {
     </li>`;
 }
 
+// ---------------------------------------------------------------- multi-country news on a country card (#58)
+// One CDC notice may cover several countries (its official list, `countries`) while its short summary is about one of
+// them. The pipeline cuts, by rule, the sentences of the official Chinese text that name each listed country (and an
+// English passage only when the stored translation lines up) into epidemics/<ISO>.json "excerpt"; the card loads that
+// file when it shows such a notice and puts this country's passage first. Without one: the visible "may be about
+// another country" reminder and the link to the full text.
+const details = new Map(); // iso -> { state: 'loading' | 'ready' | 'failed', body }
+function needDetails(iso) {
+  const cur = details.get(iso);
+  if (cur && (cur.state !== 'failed' || Date.now() - cur.at < 60_000)) return cur;
+  const dir = typeof recent?.details_dir === 'string' && /^[a-z-]+\/$/.test(recent.details_dir) ? recent.details_dir : 'epidemics/';
+  const rec = { state: 'loading', body: null, at: Date.now() };
+  details.set(iso, rec);
+  fetch(`data/${dir}${iso}.json`, { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    .then((b) => { if (!isObj(b)) throw new Error('malformed'); rec.state = 'ready'; rec.body = b; }, () => { rec.state = 'failed'; rec.at = Date.now(); })
+    .finally(() => { if (app.view === 'card' && app.iso === iso) rerender(); });
+  return rec;
+}
+/** This country's verbatim passage of a multi-country notice in the page language, or null (none / not loaded). */
+function excerptOf(it, iso) {
+  const d = details.get(iso);
+  const ex = d?.state === 'ready' ? d.body?.[it.id]?.excerpt : null;
+  const segs = ex && Array.isArray(ex[isEn() ? 'en' : 'zh']) ? ex[isEn() ? 'en' : 'zh'].filter((x) => typeof x === 'string' && x.trim()) : [];
+  return segs.length ? truncate(segs.join(isEn() ? ' … ' : '…'), 420) : null;
+}
+/**
+ * Later notices on the same disease for this country go directly above the earlier ones (#58): a correction (the
+ * Australian suspected Ebola case that tested negative, 12/11) sits next to the report it corrects (12/8), marked
+ * 「後續更新」, the earlier one 「較早報導」 — nothing is removed. `list` is newest first.
+ */
+function threadNews(list) {
+  const out = [];
+  const used = new Set();
+  for (const it of list) {
+    if (used.has(it)) continue;
+    used.add(it);
+    const older = list.filter((o) => !used.has(o) && o.disease_zh && o.disease_zh === it.disease_zh);
+    out.push({ it, role: older.length ? 'update' : '' });
+    for (const o of older) { used.add(o); out.push({ it: o, role: 'earlier', of: it }); }
+  }
+  return out;
+}
+
 /** One outbreak news item; `sel` is the country of the card it is shown on (a string), when there is one. */
-function newsItem(it, sel) {
+function newsItem(it, sel, role = '', of = null) {
   const h = pick(it, 'headline');
   const s = pick(it, 'summary');
   const url = safeUrl(it.url);
@@ -185,16 +364,22 @@ function newsItem(it, sel) {
   const all = [...new Set((Array.isArray(it.countries) ? it.countries : []).filter((c) => ISO2.test(c)))];
   // the card's own country first, so it is never cut off by the four-tag limit
   const isos = (all.includes(iso) ? [iso, ...all.filter((c) => c !== iso)] : all).slice(0, 4);
-  // one CDC report about several countries has one short summary, which may be about another of them
-  const tip = all.length > 1 ? t(iso ? 'm_news_multi_tip' : 'm_news_multi_tip_all') : '';
-  // the tag and the whole reminder are visible text, also on phones (no tooltip to hover, #58)
-  const multi = tip ? `<span class="n-multi" data-testid="news-multi">${esc(t('m_news_multi'))}</span>` : '';
-  return `<li class="n-item">
-      <div class="n-meta"><span class="mono">${esc(fmtDay(it.date))}</span>${it.ai ? `<span class="n-ai">${esc(t('m_ai'))}</span>` : ''}<span>${esc(pick(it, 'disease').text)}</span>${multi}</div>
+  const multi = all.length > 1;
+  const ex = multi && iso ? excerptOf(it, iso) : null;
+  // one CDC report about several countries has one short summary, which may be about another of them: this
+  // country's own passage first when there is one, else the whole reminder as visible text, also on phones (#58)
+  const tip = multi && !ex ? t(iso ? 'm_news_multi_tip' : 'm_news_multi_tip_all') : '';
+  const tag = multi ? `<span class="n-multi" data-testid="news-multi">${esc(t('m_news_multi'))}</span>` : '';
+  const thread = role === 'update' ? `<span class="n-update" data-testid="news-update">${esc(t('m_news_update'))}</span>`
+    : role === 'earlier' ? `<span class="n-earlier" data-testid="news-earlier">${esc(t('m_news_earlier', { date: fmtDay(of?.date) }))}</span>` : '';
+  const exBlock = ex ? `<div class="n-excerpt" data-testid="news-excerpt"${isEn() ? '' : ' lang="zh-Hant"'}><b>${esc(t('m_news_excerpt', { c: countryName(iso) }))}</b>${esc(ex)}</div>` : '';
+  return `<li class="n-item${role === 'earlier' ? ' is-earlier' : ''}" data-nid="${esc(it.id)}">
+      <div class="n-meta"><span class="mono">${esc(fmtDay(it.date))}</span>${it.ai ? `<span class="n-ai">${esc(t('m_ai'))}</span>` : ''}<span>${esc(pick(it, 'disease').text)}</span>${tag}${thread}</div>
       <h3>${esc(h.text)}</h3>
+      ${exBlock}
       ${tip ? `<p class="n-multi-note" data-testid="news-multi-note">${esc(tip)}</p>` : ''}
-      <p>${esc(truncate(s.text, 220))}</p>
-      <div class="n-foot">${isos.map((c) => chip(c)).join('')}${url ? `<a class="m-chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(t('m_source'))} ↗</a>` : ''}</div>
+      <p>${ex ? `<span class="n-sum-label">${esc(t('m_news_sum_label'))}</span>` : ''}${esc(truncate(s.text, 220))}</p>
+      <div class="n-foot">${isos.map((c) => chip(c)).join('')}${url ? `<a class="m-chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(t(multi ? 'm_source_full' : 'm_source'))} ↗</a>` : ''}</div>
     </li>`;
 }
 
@@ -241,7 +426,7 @@ function renderHome() {
   const l3 = byLevel(3);
   const l2 = byLevel(2);
   const parts = [];
-  const levelList = (list) => (list.length ? `<div class="m-chips">${list.map((iso) => chip(iso)).join('')}</div>` : `<p class="m-empty">${esc(t('m_none'))}</p>`);
+  const levelList = (list) => (list.length ? `<div class="m-chips">${list.map((iso) => chip(iso)).join('')}</div>` : `<p class="m-empty">${esc(noneText('m_none'))}</p>`);
   if (app.role === 'officer') {
     // the airport (and checkpoints) chosen on the flights tab, not always Taoyuan (#72)
     needArrivals();
@@ -249,21 +434,22 @@ function renderHome() {
     const known = Object.keys(arrivals?.airports || {});
     let body;
     if (!arrivals) body = `<p class="m-empty">${esc(t('arr_loading'))}</p>`;
-    else if (arrivals.failed) body = `<p class="m-empty m-fail" role="status" data-testid="risky-failed">${esc(t('arr_error'))}</p>`;
+    else if (arrivals.failed) body = `${flightStamp(now)}<p class="m-empty m-fail" data-testid="risky-failed">${esc(t('arr_error'))}</p>`;
     else if (known.length && !known.includes(code)) {
       body = `${flightStamp(now)}<p class="m-empty m-fail" role="status" data-testid="risky-nodata">${esc(t('m_airport_nodata', { ap: airportLabel(code) }))}</p>`;
-    } else if (!levelsKnown()) body = `<p class="m-empty m-fail" role="status" data-testid="risky-unknown">${esc(t('m_risky_unknown'))}</p>`;
+    } else if (!levelsKnown()) body = `${flightStamp(now)}<p class="m-empty m-fail" role="status" data-testid="risky-unknown">${esc(t('m_risky_unknown'))}</p>`;
     else {
       const { up } = windowed(airportFlights(code), now, 60, true);
       const stale = arrivalsStale(arrivals, now).stale; // an old snapshot is no evidence that nothing risky is coming
       body = `${flightStamp(now)}${up.length ? `<ol class="f-list">${up.slice(0, 6).map((f) => flightRow(f, now)).join('')}</ol>`
-        : `<p class="m-empty">${esc(stale ? t('m_flights_stale_none') : t('m_no_risky'))}</p>`}`;
+        : `<p class="m-empty">${esc(stale ? t('m_flights_stale_none') : noneText('m_no_risky'))}</p>`}`;
     }
     const cp = cpText(code);
     const ap = airportLabel(code);
     parts.push(sec(t('m_sec_risky'), body, { sub: cp ? t('m_sec_risky_sub_cp', { ap, cp }) : t('m_sec_risky_sub', { ap }), more: `<button type="button" class="m-link-btn more" data-go="flights">${esc(t('m_all_flights'))} →</button>` }));
     if (!levelsKnown()) parts.push(sec(t('m_sec_levels'), levelsFailed()));
     else {
+      if (levelsState(now) === 'stale') parts.push(sec(t('m_sec_levels'), levelsStale()));
       parts.push(sec(t('m_sec_l3'), levelList(l3), { sub: t('m_count', { n: l3.length }) }));
       parts.push(sec(t('m_sec_l2'), levelList(l2), { sub: t('m_count', { n: l2.length }) }));
     }
@@ -279,7 +465,7 @@ function renderHome() {
     if (!levelsKnown()) parts.push(sec(t('m_sec_levels'), levelsFailed()));
     else {
       const open = app.levelsOpen;
-      parts.push(sec(t('m_sec_warn'), `<button type="button" class="m-disclose" data-levels aria-expanded="${open}" aria-controls="m-levels" data-testid="levels-toggle">${
+      parts.push(sec(t('m_sec_warn'), `${levelsNotice()}<button type="button" class="m-disclose" data-levels aria-expanded="${open}" aria-controls="m-levels" data-testid="levels-toggle">${
         esc(t('m_levels_toggle', { l3: l3.length, l2: l2.length }))}<span class="caret" aria-hidden="true"></span></button>
         <div id="m-levels" class="m-levels"${open ? '' : ' hidden'}><h3>${esc(t('m_sec_l3'))} <small>${esc(t('m_count', { n: l3.length }))}</small></h3>${levelList(l3)}
         <h3>${esc(t('m_sec_l2'))} <small>${esc(t('m_count', { n: l2.length }))}</small></h3>${levelList(l2)}</div>`));
@@ -287,8 +473,9 @@ function renderHome() {
   }
   needRecent();
   const items = (recent?.items || []).slice(0, 3);
-  parts.push(sec(t('m_sec_news'), recent ? (items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(recent.failed ? t('m_load_failed') : t('m_none'))}</p>`)
-    : `<p class="m-empty">${esc(t('m_loading'))}</p>`, { more: `<button type="button" class="m-link-btn more" data-go="news">${esc(t('m_all_news'))} →</button>` }));
+  parts.push(sec(t('m_sec_news'), !recent ? `<p class="m-empty">${esc(t('m_loading'))}</p>` : recent.failed ? newsFailed()
+    : items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(t('m_news_none_all'))}</p>`,
+  { more: `<button type="button" class="m-link-btn more" data-go="news">${esc(t('m_all_news'))} →</button>` }));
   node.innerHTML = parts.join('');
 }
 
@@ -315,10 +502,10 @@ function renderCard() {
   let cdcBody;
   if (!levelsKnown()) cdcBody = levelsFailed('c-text');
   else {
-    cdcBody = `<div class="c-level">${lvlBadge(iso)}${lvl ? `<span>${esc(levelFull(lvl))}</span>` : ''}${
+    cdcBody = `${levelsNotice('c-text')}<div class="c-level">${lvlBadge(iso)}${lvl ? `<span>${esc(levelFull(lvl))}</span>` : ''}${
       partial ? `<span class="c-scope" data-testid="cdc-partial">${esc(t('m_cdc_partial'))}</span>` : ''}</div>
       ${partial && baseLvl ? `<p class="m-note">${esc(t('m_cdc_base', { l: levelShort(baseLvl) }))}</p>` : ''}
-      ${lvl ? `<p class="c-instr">${esc(levelInstruction(lvl))}</p>` : `<p class="c-text">${esc(t('m_no_advisory'))}</p>`}
+      ${lvl ? `<p class="c-instr">${esc(levelInstruction(lvl))}</p>` : `<p class="c-text">${esc(noneText('m_no_advisory'))}</p>`}
       ${groups.length ? `<ul class="c-list">${groups.map((g) => `<li>${badge(g.level, `L${levelNum(g.level)}`, 'badge-sm')}<span class="d-name">${esc(diseaseName(g.disease))}</span>${
         g.effective ? `<span class="d-date">${esc(t('m_effective', { date: fmtDay(g.effective) }))}</span>` : ''}${
         scope(g) ? `<span class="d-area">${esc(scope(g))}</span>` : ''}</li>`).join('')}</ul>` : ''}`;
@@ -328,7 +515,13 @@ function renderCard() {
       ${cdcBody}
     </div>`;
   let mofa;
-  if (!state.data.warnings) mofa = `<p class="c-text">${esc(t(warningsFailedAt ? 'm_load_failed' : 'm_loading'))}</p>`;
+  if (!state.data.warnings) {
+    // loading, or failed / malformed (#41): a retry and the official list, never a confident "no warning"
+    const mac = MAC_ISO.has(iso);
+    mofa = warningsFailedAt ? `<div class="c-text m-fail" role="status" data-testid="wl-failed"><p>${esc(t('m_wl_failed'))}</p><p class="m-fail-act"><a href="${
+      esc(mac ? MAC_OFFICIAL : BOCA_OFFICIAL)}" target="_blank" rel="noopener noreferrer">${esc(t(mac ? 'm_mac_link' : 'm_mofa_link'))} ↗</a><button type="button" class="m-link-btn" data-retry-warnings>${
+      esc(t('m_retry'))}</button></p></div>` : `<p class="c-text" data-testid="wl-loading">${esc(t('m_loading'))}</p>`;
+  }
   else {
     const w = warningOf(iso);
     const wl = warnLevel(iso);
@@ -360,19 +553,27 @@ function renderCard() {
     needArrivals();
     let body;
     if (!arrivals) body = `<p class="c-text">${esc(t('arr_loading'))}</p>`;
+    else if (arrivals.failed) body = flightStamp(now);
     else {
       const list = (arrivals.flights || []).filter((f) => f.country === iso && Number.isFinite(bestTime(f)));
       const { up, past, cancelled } = windowed(list, now, 0, false);
       const rows = [...up, ...past, ...cancelled].slice(0, 10);
-      const stale = arrivalsStale(arrivals, now).stale;
+      const stale = arrivalsStale(arrivals, now).stale; // old rows stay as reference, an empty list is never "none" (#42)
       body = `${flightStamp(now)}${rows.length ? `<ol class="f-list">${rows.map((f) => flightRow(f, now)).join('')}</ol>`
-        : `<p class="c-text">${esc(arrivals.failed ? t('arr_error') : stale ? t('m_flights_stale_none') : t('m_no_flights_from'))}</p>`}`;
+        : `<p class="c-text">${esc(stale ? t('m_flights_stale_none') : t('m_no_flights_from'))}</p>`}`;
     }
     flights = `<div class="c-block"><h3>${esc(t('m_flights_from'))}<small class="f-stamp">${esc(t('arr_window_next_all'))} · ${esc(t('arr_window_past_all'))}</small></h3>${body}</div>`;
   }
-  const items = (recent?.items || []).filter((it) => Array.isArray(it.countries) && it.countries.includes(iso)).slice(0, 5);
+  // this country's notices, newest first; later notices on the same disease directly above the earlier ones (#58);
+  // five at most, but an update is never shown without the report right below it
+  const mine = (recent?.items || []).filter((it) => Array.isArray(it.countries) && it.countries.includes(iso));
+  const threaded = threadNews(mine);
+  let cut = Math.min(5, threaded.length);
+  if (cut < threaded.length && threaded[cut - 1].role === 'update') cut++; // its earlier report comes with it
+  const items = threaded.slice(0, cut);
+  if (items.some(({ it }) => Array.isArray(it.countries) && it.countries.length > 1)) needDetails(iso);
   const news = `<div class="c-block"><h3>${esc(t('m_news_country'))}</h3>${!recent ? `<p class="c-text">${esc(t('m_loading'))}</p>`
-    : items.length ? `<ul class="n-list">${items.map((it) => newsItem(it, iso)).join('')}</ul>` : `<p class="c-text">${esc(recent.failed ? t('m_load_failed') : t('m_news_none'))}</p>`}</div>`;
+    : recent.failed ? newsFailed('c-text') : items.length ? `<ul class="n-list">${items.map(({ it, role, of }) => newsItem(it, iso, role, of)).join('')}</ul>` : `<p class="c-text">${esc(t('m_news_none'))}</p>`}</div>`;
   const mapLink = `<a class="m-btn" href="./#/country/${esc(iso)}">${esc(t('m_on_map'))}</a>`;
   const tripLink = (cls = 'm-btn') => `<a class="${cls}" href="trip.html#${esc(iso)}" data-testid="card-trip">${esc(t('m_trip_full'))}</a>`;
   // travellers: what to do before the trip comes right after the two official ratings, before news and the map (#68)
@@ -411,7 +612,6 @@ function renderFlights() {
   const known = levelsKnown();
   const nRisk = [...risky.up, ...risky.past].filter((f) => levelOf(f.country) >= 2).length;
   const fresh = arrivalsStale(arrivals, now); // the board's rule: older than 2× the refresh interval + 5 min
-  const ago = fresh.ageMin;
   const opts = (airports.length ? airports : [app.fcfg.airport]).map((code) => {
     const a = arrivals.airports?.[code];
     const name = a ? (isEn() ? a.name_en : a.name_zh) : code;
@@ -421,7 +621,7 @@ function renderFlights() {
   const cpBtns = checkpointsOf(app.fcfg.airport).map((c) => `<button type="button" data-fcp="${esc(c.id)}" aria-pressed="${cps.includes(c.id)}" aria-label="${esc(t('arr_cp_aria', { id: c.id, term: c.terminal }))}">${esc(t('arr_cp_label', { id: c.id, term: c.terminal }))}</button>`).join('');
   const cpRow = cpBtns ? `<div class="seg f-cps" role="group" aria-label="${esc(t('m_cp_label'))}" data-testid="m-checkpoints"><button type="button" data-fcp="" aria-pressed="${!cps.length}">${esc(t('arr_cp_all'))}</button>${cpBtns}</div>` : '';
   const list = (rows) => (rows.length ? `<ol class="f-list">${rows.map((f) => flightRow(f, now)).join('')}</ol>`
-    : `<p class="m-empty">${esc(fresh.stale ? t('m_flights_stale_none') : app.fcfg.risk && known ? t('arr_empty_risk') : t('arr_empty'))}</p>`);
+    : `<p class="m-empty">${esc(fresh.stale || arrivals.failed ? t('m_flights_stale_none') : app.fcfg.risk && known ? noneText('arr_empty_risk') : t('arr_empty'))}</p>`);
   const winText = (dir) => (app.fcfg.win ? t(`arr_window_${dir}`, { n: app.fcfg.win }) : t(`arr_window_${dir}_all`));
   node.innerHTML = `${viewHead('m_tab_flights')}
     <div class="f-tools">
@@ -432,9 +632,8 @@ function renderFlights() {
       ${cpRow}
     </div>
     ${cps.length ? `<p class="f-cpnote">${esc(t('m_cp_note'))}</p>` : ''}
-    ${known ? '' : levelsFailed()}
-    <p class="f-stamp${fresh.stale ? ' is-stale' : ''}"${fresh.stale ? ' role="status" data-testid="m-flights-stale"' : ''}>${ago == null ? esc(t(arrivals.failed ? 'arr_error' : 'arr_time_unknown_bar')) : esc(fresh.stale
-    ? t('arr_stale_bar', { time: dayHm(fresh.gen, now), ago: t('arr_ago', { n: ago }) }) : t('m_updated', { n: ago }))} · <a href="${esc(boardHref(known))}" data-testid="m-board-link">${esc(t('m_full_board'))} ↗</a></p>
+    ${levelsNotice('m-empty')}
+    ${flightStamp(now, ` · <a href="${esc(boardHref(known))}" data-testid="m-board-link">${esc(t('m_full_board'))} ↗</a>`)}
     <h3 class="f-head">${esc(t('arr_upcoming'))} · ${esc(winText('next'))} · ${up.length}</h3>${list(up)}
     <h3 class="f-head">${esc(t('arr_arrived'))} · ${esc(winText('past'))} · ${past.length}</h3>${list(past)}${
     cancelled.length ? `<h3 class="f-head f-head-cx">${esc(t('arr_cancelled'))} · ${cancelled.length}</h3><ol class="f-list">${cancelled.map((f) => flightRow(f, now)).join('')}</ol>` : ''}`;
@@ -445,13 +644,16 @@ function renderNews() {
   needRecent();
   if (!recent) { node.innerHTML = `${viewHead('m_tab_news')}<p class="m-empty">${esc(t('m_loading'))}</p>`; return; }
   const onlyRisk = !!app.newsRisk;
-  const items = (recent.items || []).filter((it) => !onlyRisk || (it.countries || []).some((c) => levelOf(c) >= 2));
-  // "none right now" only when both the news and (for the level 2+ filter) the levels loaded (#41)
+  // levels unknown: the level 2+ filter is paused — every item is listed with a notice, the choice is kept and applies
+  // again once the levels load (#41); "none right now" only from loaded news and current levels
+  const paused = onlyRisk && !levelsKnown();
+  const items = (recent.items || []).filter((it) => !onlyRisk || paused || (Array.isArray(it.countries) ? it.countries : []).some((c) => levelOf(c) >= 2));
   let body;
-  if (recent.failed) {
-    body = `<div class="m-empty m-fail" role="status" data-testid="news-failed"><p>${esc(t('m_load_failed'))}</p><p class="m-fail-act"><button type="button" class="m-link-btn" data-retry-news>${esc(t('m_retry'))}</button></p></div>`;
-  } else if (onlyRisk && !levelsKnown()) body = levelsFailed();
-  else body = items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(t('m_none'))}</p>`;
+  if (recent.failed) body = newsFailed();
+  else {
+    const list = items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(onlyRisk ? noneText('m_news_none_l2') : t('m_news_none_all'))}</p>`;
+    body = `${paused ? `${levelsFailed()}<p class="m-note" data-testid="news-filter-paused">${esc(t('m_news_filter_paused'))}</p>` : onlyRisk ? levelsNotice() : ''}${list}`;
+  }
   node.innerHTML = `${viewHead('m_tab_news')}<div class="f-tools"><div class="seg" role="group" aria-label="${esc(t('m_news_filter'))}">
       <button type="button" data-nrisk="0" aria-pressed="${!onlyRisk}">${esc(t('m_news_all'))}</button>
       <button type="button" data-nrisk="1" aria-pressed="${onlyRisk}">${esc(t('m_news_l2'))}</button></div>
@@ -472,7 +674,7 @@ function rerender(key = focusKey()) {
 // Views are rebuilt with innerHTML (officers: every minute when the flights refresh), which would drop the keyboard
 // focus to <body>. Remember which control had it, by its data attribute, and put it back on the new copy.
 const FOCUS_ATTRS = ['data-fid', 'data-fwin', 'data-fcp', 'data-frisk', 'data-fairport', 'data-nrisk', 'data-go', 'data-back', 'data-iso',
-  'data-more-pop', 'data-levels', 'data-staff', 'href'];
+  'data-more-pop', 'data-levels', 'data-staff', 'data-retry-alerts', 'data-retry-news', 'data-retry-warnings', 'data-retry-flights', 'data-refresh-data', 'href'];
 function focusKey() {
   const el = document.activeElement;
   const view = el?.closest?.('#m-main [data-view]');
@@ -802,9 +1004,12 @@ async function main() {
     app.fcfg.cps = Array.isArray(s.cps) ? s.cps.filter((id) => typeof id === 'string' && /^[A-D]$/.test(id)) : [];
   } catch { /* ignore */ }
 
-  const [alerts, countriesJson] = await Promise.all([getJSON('alerts.json').catch(() => null), getJSON('countries.json').catch(() => null)]);
-  if (!setAlerts(alerts)) cache.delete('alerts.json'); // malformed / incomplete = levels unknown, retried (#41)
+  const [alerts, countriesJson, meta] = await Promise.all([getJSON('alerts.json').catch(() => null), getJSON('countries.json').catch(() => null),
+    getJSON('meta.json').catch(() => null)]);
+  setAlerts(alerts); // missing / malformed / truncated = levels unknown, retried (#41)
   state.data.countries = countriesJson;
+  state.data.meta = meta; // CDC download time of the levels: an old snapshot is marked (#41, #48)
+  dstat.checkedAt = Date.now();
 
   bindRoleDialog();
   // ?role= from a link sets the role (and is remembered); a reload or Back / Forward keeps the role stored since,
@@ -836,7 +1041,10 @@ async function main() {
   $('#m-main').addEventListener('click', (e) => {
     if (e.target.closest('[data-back]')) { goBack(); return; }
     if (e.target.closest('[data-retry-alerts]')) { retryAlerts(); return; }
-    if (e.target.closest('[data-retry-news]')) { recent = null; rerender(); return; }
+    if (e.target.closest('[data-retry-news]')) { recent = null; needRecent(true); rerender(); return; }
+    if (e.target.closest('[data-retry-warnings]')) { warningsFailedAt = 0; needWarnings(true); rerender(); return; }
+    if (e.target.closest('[data-retry-flights]')) { needArrivals(true); return; }
+    if (e.target.closest('[data-refresh-data]')) { refreshData(); return; }
     if (e.target.closest('[data-staff]')) { setRole('officer', { manual: true }); window.scrollTo({ top: 0 }); return; }
     if (e.target.closest('[data-more-pop]')) { app.morePop = !app.morePop; rerender(); return; }
     if (e.target.closest('[data-levels]')) { app.levelsOpen = !app.levelsOpen; rerender(); return; }
@@ -901,6 +1109,7 @@ async function main() {
     settings.refresh();
     if (app.role) setRole(app.role, { save: false });
     if (input.value.trim()) update();
+    renderDataBar();
   });
   $('[data-testid="theme-toggle"]').addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -909,15 +1118,21 @@ async function main() {
     settings.refresh();
   });
 
-  // officers: arrivals refresh every minute while the page is visible; levels that failed to load are retried (#41)
+  // officers: arrivals refresh every minute while the page is visible; levels that failed to load are retried (#41);
+  // a snapshot that has just become old is re-rendered with its date (#41)
+  let lastLevels = levelsState();
   setInterval(() => {
     if (!document.hidden) retryAlerts();
+    const ls = levelsState();
+    if (ls !== lastLevels) { lastLevels = ls; rerender(); renderDataBar(); }
     if (document.hidden || app.role !== 'officer') return;
     if (app.view === 'flights' || app.view === 'home' || app.view === 'card') needArrivals(true);
   }, 60_000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && app.role === 'officer' && arrivals) needArrivals(true); });
-  // new site code: reload at an idle moment; new advisory data (meta.json, twice a day): updated in place (#48)
-  autoReload({ data: true, idleMs: 5 * 60_000, onData: applyNewData });
+  // new site code: reload at an idle moment; new advisory data (meta.json, twice a day): updated in place, with a
+  // visible "updated to …" notice, and a check that fails leaves a notice that stays (#48)
+  reloader = autoReload({ data: true, idleMs: 5 * 60_000, onData: applyNewData, onStatus: onDataStatus });
+  renderDataBar();
   window.__safetravel = { app, state };
   document.body.dataset.ready = '1';
 }

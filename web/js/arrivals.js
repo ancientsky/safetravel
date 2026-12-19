@@ -3,7 +3,7 @@
 // chosen Taiwan airport / checkpoint, with the origin country's advisory level, plus a map layer of their routes.
 // Data: data/arrivals.json (docs/ARRIVALS.md), published every 10 min (30 min at night) outside git.
 import {
-  state, emit, levelOf, groupAlerts, levelsKnown, CDC_LEVELS_URL,
+  state, emit, levelOf, groupAlerts, levelsKnown, levelsState, levelsTime, CDC_LEVELS_URL,
 } from './state.js';
 import {
   t, isEn, countryName, diseaseName, badge, levelShort,
@@ -88,21 +88,49 @@ export const bestTime = (f) => ts(f.status === 'cancelled' ? f.scheduled : (f.ac
 export const isCancelled = (f) => f?.status === 'cancelled';
 
 /**
- * Is arrivals.json out of date? Older than twice its own refresh interval (refresh_minutes.day, or .night before
- * 05:00 Taipei; 10 min when missing) plus 5 minutes. One rule for the board and m.html.
- * Data time = tdx_updated, else generated_at; when neither parses the age is unknown, and unknown is never fresh:
- * stale + unknown (#42), so an empty list cannot read as "no risky flights".
- * @returns {{ stale: boolean, unknown: boolean, ageMin: number|null, gen: number }} gen = the data time (ms), NaN when unknown
+ * Freshness rule for arrivals.json, shared by the board (map page and arrivals.html) and every m.html view (#42):
+ * out of date once older than STALE_FACTOR × the refresh interval + STALE_GRACE_MIN. The interval comes from the file
+ * itself (refresh_minutes.day / .night, written by pipeline/arrivals.py from the same REFRESH it is scheduled with); the
+ * night interval applies before refresh_minutes.night_until o'clock Taipei (NIGHT_UNTIL_DEFAULT when absent).
+ */
+export const STALE_FACTOR = 2;
+export const STALE_GRACE_MIN = 5;
+export const REFRESH_DEFAULT_MIN = 10;
+export const NIGHT_UNTIL_DEFAULT = 5;
+/** Minutes between two arrivals.json updates at this moment (Taipei day / night), from the file's refresh_minutes. */
+export function refreshEvery(data, now = Date.now()) {
+  const rm = data?.refresh_minutes;
+  const nu = Number(rm?.night_until);
+  const nightUntil = Number.isInteger(nu) && nu >= 0 && nu <= 23 ? nu : NIGHT_UNTIL_DEFAULT;
+  const hour = Number(hm(now).slice(0, 2));
+  const v = Number(hour < nightUntil ? rm?.night : rm?.day);
+  return Number.isFinite(v) && v > 0 ? v : REFRESH_DEFAULT_MIN;
+}
+/**
+ * Is arrivals.json out of date (rule above)? Data time = tdx_updated, else generated_at; when neither parses the age is
+ * unknown, and unknown is never fresh: stale + unknown (#42), so an empty list cannot read as "no risky flights".
+ * @returns {{ stale: boolean, unknown: boolean, ageMin: number|null, gen: number, limit: number }} gen = the data time
+ *          (ms), NaN when unknown; limit = the age in minutes after which it counts as out of date
  */
 export function arrivalsStale(data, now = Date.now()) {
   const a = ts(data?.tdx_updated);
   const gen = Number.isFinite(a) ? a : ts(data?.generated_at);
-  if (!Number.isFinite(gen)) return { stale: true, unknown: true, ageMin: null, gen: NaN };
+  const limit = refreshEvery(data, now) * STALE_FACTOR + STALE_GRACE_MIN;
+  if (!Number.isFinite(gen)) return { stale: true, unknown: true, ageMin: null, gen: NaN, limit };
   const ageMin = Math.max(0, Math.round((now - gen) / 60000));
-  const hour = Number(hm(now).slice(0, 2));
-  const every = Number((hour < 5 ? data.refresh_minutes?.night : data.refresh_minutes?.day)) || 10;
-  return { stale: ageMin > every * 2 + 5, unknown: false, ageMin, gen };
+  return { stale: ageMin > limit, unknown: false, ageMin, gen, limit };
 }
+
+/** The airports' own flight information pages (official source to check when our copy is out of date or failed, #42). */
+export const OFFICIAL_FIDS = {
+  TPE: 'https://www.taoyuan-airport.com/',
+  TSA: 'https://www.tsa.gov.tw/flights/international/regular?id=405402e8-1961-49f3-b2b7-13966e7b65a9&culture=1',
+  RMQ: 'https://www.tca.gov.tw/?act=fids&code=regular_flight',
+  TNN: 'https://www.tna.gov.tw/FlightSchedule/International',
+  KHH: 'https://www.kia.gov.tw/FLIPLAN.html',
+};
+/** Official flight information page for an airport (Taoyuan's when the airport has none listed). */
+export const officialFlightsUrl = (code) => OFFICIAL_FIDS[code] || OFFICIAL_FIDS.TPE;
 
 /**
  * The board. `standalone` (arrivals.html): always open, fills its page, no map layer / dock / drag / close.
@@ -158,20 +186,27 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
   levelsBar.dataset.key = '';
   staleBar.after(levelsBar);
   function renderLevelsBar() {
+    const st = levelsState();
     const known = levelsKnown();
     root.classList.toggle('levels-unknown', !known);
-    const key = known ? '' : (isEn() ? 'en' : 'zh');
-    if (levelsBar.dataset.key === key) return; // rebuilt only when it appears, goes or changes language
+    root.classList.toggle('levels-stale', st === 'stale');
+    const show = st === 'failed' || st === 'stale';
+    const at = show ? levelsTime().at : NaN;
+    const key = show ? `${st}|${isEn() ? 'en' : 'zh'}|${at}` : '';
+    if (levelsBar.dataset.key === key) return; // rebuilt only when it appears, goes or changes language / time
     levelsBar.dataset.key = key;
-    levelsBar.hidden = known;
+    levelsBar.dataset.state = st;
+    levelsBar.hidden = !show;
     levelsBar.textContent = '';
-    if (known) return;
+    if (!show) return;
     const a = document.createElement('a');
     a.href = CDC_LEVELS_URL;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     a.textContent = `${t('m_cdc_official')} ↗`;
-    levelsBar.append(`${t('arr_levels_failed')} `, a);
+    // an old snapshot (#41): the levels are still shown and filtered, with their date, never as current
+    const msg = st === 'stale' ? t('arr_levels_stale', { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') }) : t('arr_levels_failed');
+    levelsBar.append(`${msg} `, a);
   }
   function renderL2(n) {
     l2Btn.hidden = n == null;
@@ -254,7 +289,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
       if (res.status === 404) { data = null; status = 'none'; } else {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const d = await res.json();
-        if (!d || !Array.isArray(d.flights) || typeof d.airports !== 'object') throw new Error('bad arrivals.json');
+        if (!d || !Array.isArray(d.flights) || !d.airports || typeof d.airports !== 'object') throw new Error('bad arrivals.json');
         data = d;
         status = 'ready';
       }
@@ -429,6 +464,17 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     root.classList.toggle('is-big', !!cfg.big);
   }
 
+  /** Link to the chosen airport's own flight information (stale / failed flight data, #42). */
+  function officialLink() {
+    const a = document.createElement('a');
+    a.href = officialFlightsUrl(cfg.airport);
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.dataset.testid = 'arrivals-official';
+    a.textContent = `${t('arr_official')} ↗`;
+    return a;
+  }
+
   function renderStatus(now) {
     if (!data) staleBar.hidden = true;
     if (status === 'loading' && !data) { statusNode.textContent = t('arr_loading'); statusNode.className = 'arr-status'; return; }
@@ -438,8 +484,14 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     statusNode.className = `arr-status${stale ? ' is-stale' : ''}`;
     root.classList.toggle('is-stale', stale);
     statusNode.textContent = unknown ? t('arr_time_unknown') : stale ? t('arr_stale', { ago }) : t('arr_updated', { time: hm(gen), ago });
+    const barText = unknown ? t('arr_time_unknown_bar') : stale ? t('arr_stale_bar', { time: dayHm(gen, now), ago }) : '';
+    const barKey = `${barText}|${cfg.airport}`;
     staleBar.hidden = !stale;
-    staleBar.textContent = unknown ? t('arr_time_unknown_bar') : stale ? t('arr_stale_bar', { time: dayHm(gen, now), ago }) : '';
+    if (staleBar.dataset.key !== barKey) { // the official flight page to check instead (#42)
+      staleBar.dataset.key = barKey;
+      staleBar.textContent = barText;
+      if (stale) staleBar.append(' ', officialLink());
+    }
     // TDX API usage is for whoever runs the site: a quiet footer note (map page), else the status tooltip
     const q = data.quota;
     const quota = q?.cap_month ? t('arr_quota', { used: q.calls_month ?? 0, cap: q.cap_month }) : '';
@@ -510,6 +562,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     if (!data) {
       const msg = status === 'none' ? t('arr_none') : status === 'error' ? t('arr_error') : t('arr_loading');
       body.innerHTML = `<p class="arr-empty">${esc(msg)}</p>`;
+      if (status === 'error' || status === 'none') body.firstChild.append(' ', officialLink()); // #42
       renderL2(null);
       layer.update([]);
       return;
@@ -537,7 +590,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
       </section>` : '';
     body.innerHTML = `${q ? `<p class="arr-found mono">${esc(t('arr_find_count', { q, n: up.length + past.length + cancelled.length }))}</p>` : ''}<p class="arr-summary"><span>${esc(t('arr_count', { up: up.length, past: past.length }))}</span></p>${
       empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : arrivalsStale(data, now).stale ? t('m_flights_stale_none') // old or undated snapshot: never "none" (#42)
-        : cfg.risk && levelsKnown() ? t('arr_empty_risk') : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
+        : cfg.risk && levelsKnown() ? (levelsState(now) === 'stale' ? t('arr_empty_risk_stale', { time: dayHm(levelsTime(now).at, now) }) : t('arr_empty_risk')) : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
       empty ? '' : section('upcoming', 'next', up) + section('arrived', 'past', past) + cancelledSec}`;
     fitChips();
     if (inBody && !body.contains(document.activeElement)) {

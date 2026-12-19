@@ -1,14 +1,14 @@
 // arrivals.html: the inbound flights board on its own page (tablets and screens at the quarantine counters).
 // Same board as the map page (js/arrivals.js, standalone mode): no map, so it only needs alerts.json (origin
 // levels) and countries.json (names) besides data/arrivals.json. A row opens the destination card on trip.html.
-import { state, setAlerts, levelsKnown } from './state.js';
+import { state, setAlerts, levelsKnown, levelsState, levelsTime } from './state.js';
 import { setLang, t, applyStatic, bindData, getLang } from './i18n.js';
 import {
   $, storageGet, storageSet, urlLang, syncUrlLang, langHref, alertsShapeOk,
 } from './util.js';
 import { bindTextSize } from './textsize.js';
 import { startClock } from './hud.js';
-import { createArrivals } from './arrivals.js';
+import { createArrivals, dayHm } from './arrivals.js';
 import { autoReload } from './autoreload.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
@@ -21,6 +21,70 @@ async function getJSON(file, { fresh = false } = {}) {
   const res = await fetch(`data/${file}${fresh ? `?t=${Date.now()}` : ''}`, { cache: fresh ? 'no-store' : 'no-cache' });
   if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
   return res.json();
+}
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// ---------------------------------------------------------------- advisory data line (#48)
+// Under the header: the CDC data time of the levels, when the board last checked for new data, an "update" button,
+// and a notice that stays — "updated to …" once new data was applied in place, or "could not check — showing data
+// of …" after a failed check, until the next good check.
+const dstat = { checkedAt: 0, notice: '', noticeAt: 0, checking: false };
+function renderDataBar() {
+  const bar = $('#board-data');
+  if (!bar) return;
+  const now = Date.now();
+  const { at, basis } = levelsTime(now);
+  const st = levelsState(now);
+  const src = Number.isFinite(at) ? t(basis === 'fetched' ? 'm_data_src' : 'm_data_pub', { time: dayHm(at, now) }) : t('m_data_src_unknown');
+  const checked = dstat.checkedAt ? t('m_data_checked', { time: dayHm(dstat.checkedAt, now) }) : '';
+  const notice = dstat.notice === 'applied' ? t('m_data_applied', { time: Number.isFinite(at) ? dayHm(at, now) : '—' })
+    : dstat.notice === 'failed' ? t('m_data_check_failed', { time: dayHm(dstat.noticeAt, now), data: Number.isFinite(at) ? dayHm(at, now) : t('m_time_unknown') })
+      : dstat.notice === 'current' ? t('m_data_current') : '';
+  const bad = dstat.notice === 'failed' || st === 'stale' || st === 'failed';
+  bar.dataset.state = dstat.notice || 'idle';
+  bar.classList.toggle('is-stale', bad);
+  const key = [src, checked, notice, dstat.checking, getLang()].join('|');
+  if (bar.dataset.key === key) return;
+  bar.dataset.key = key;
+  const hadFocus = bar.contains(document.activeElement);
+  bar.textContent = '';
+  const line = document.createElement('span');
+  line.dataset.testid = 'm-data-src';
+  line.textContent = src;
+  bar.append(line);
+  if (checked) { const c = document.createElement('span'); c.className = 'board-data-chk'; c.dataset.testid = 'm-data-checked'; c.textContent = checked; bar.append(c); }
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'board-data-btn';
+  btn.dataset.testid = 'm-data-refresh';
+  if (dstat.checking) { btn.setAttribute('aria-disabled', 'true'); btn.setAttribute('aria-busy', 'true'); }
+  btn.textContent = t(dstat.checking ? 'm_data_checking' : 'm_data_refresh');
+  btn.addEventListener('click', () => refreshData());
+  bar.append(btn);
+  if (notice) { const n = document.createElement('span'); n.className = 'board-data-note'; n.setAttribute('role', 'status'); n.dataset.testid = 'm-data-notice'; n.textContent = notice; bar.append(n); }
+  if (hadFocus) btn.focus({ preventScroll: true });
+}
+function onDataStatus(s) {
+  dstat.checking = false;
+  if (s.ok) {
+    dstat.checkedAt = s.at;
+    if (s.applied) dstat.notice = 'applied';
+    else if (s.manual && dstat.notice !== 'applied') dstat.notice = 'current';
+    else if (dstat.notice === 'failed') dstat.notice = '';
+  } else {
+    dstat.notice = 'failed';
+    dstat.noticeAt = s.at;
+  }
+  renderDataBar();
+}
+let reloader = null;
+let retryLevels = () => {};
+async function refreshData() {
+  if (dstat.checking || !reloader) return;
+  dstat.checking = true;
+  renderDataBar();
+  retryLevels();
+  try { await reloader.checkNow(); } catch { onDataStatus({ ok: false, at: Date.now() }); }
 }
 
 function applyTheme(theme) {
@@ -47,10 +111,20 @@ async function main() {
   const textSize = bindTextSize($('[data-testid="textsize-toggle"]'), { t });
 
   // origin levels and names; the board still works if they fail, and then says the levels are unknown (#41)
-  const [alerts, countries] = await Promise.all([getJSON('alerts.json').catch(() => null), getJSON('countries.json').catch(() => null)]);
-  setAlerts(alerts); // a malformed / incomplete file counts as failed: levels unknown, retried below (#41)
+  const [alerts, countries, meta] = await Promise.all([getJSON('alerts.json').catch(() => null), getJSON('countries.json').catch(() => null),
+    getJSON('meta.json').catch(() => null)]);
+  setAlerts(alerts); // a malformed / truncated file counts as failed: levels unknown, retried below (#41)
   state.data.countries = countries;
-
+  state.data.meta = isObj(meta) ? meta : null; // CDC download time: an old snapshot of the levels is marked (#41)
+  dstat.checkedAt = Date.now();
+  // the data line under the header (#48)
+  if (!$('#board-data')) {
+    const bar = document.createElement('p');
+    bar.id = 'board-data';
+    bar.className = 'board-data';
+    bar.dataset.testid = 'board-databar';
+    $('.board-disc').after(bar);
+  }
   const board = createArrivals({
     root: $('#arrivals'),
     button: null,
@@ -60,15 +134,25 @@ async function main() {
   });
   board.init();
   window.__safetravel = { state, arrivals: board.debug };
-  // levels unknown: try alerts.json again every minute (with the board's own poll) until it loads
-  const retryAlerts = setInterval(() => {
-    if (levelsKnown()) { clearInterval(retryAlerts); return; }
-    if (document.hidden) return;
-    getJSON('alerts.json').then((a) => {
+  // levels unknown: alerts.json is downloaded again (a fresh copy, never a cached failure) every minute with the
+  // board's own poll and from the update button, until a valid file arrives; the flights stay, the L2+ filter is
+  // paused meanwhile and applies again by itself (#41). A snapshot that has just become old is re-rendered (#41).
+  let busy = false;
+  retryLevels = () => {
+    if (levelsKnown() || busy) return;
+    busy = true;
+    getJSON('alerts.json', { fresh: true }).then((a) => {
       if (levelsKnown() || !setAlerts(a)) return;
-      clearInterval(retryAlerts);
       board.refresh();
-    }, () => {});
+      renderDataBar();
+    }, () => {}).finally(() => { busy = false; });
+  };
+  let lastLevels = levelsState();
+  setInterval(() => {
+    if (document.hidden) return;
+    retryLevels();
+    const ls = levelsState();
+    if (ls !== lastLevels) { lastLevels = ls; board.refresh(); renderDataBar(); }
   }, 60_000);
 
   $('[data-testid="lang-toggle"]').addEventListener('click', () => {
@@ -81,6 +165,7 @@ async function main() {
     textSize.refresh();
     clockTick();
     board.refresh();
+    renderDataBar();
   });
   $('[data-testid="theme-toggle"]').addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -89,19 +174,23 @@ async function main() {
   });
   // kiosks: new site code reloads the page at a quiet moment; new advisory data (meta.json, twice a day) is applied in
   // place (#48): origin levels and names fetched again, the board re-rendered with its filters, scroll and focus (#66)
-  autoReload({
+  reloader = autoReload({
     data: true,
     idleMs: 60_000,
     onData: async (gen) => {
-      const [a, c] = await Promise.all([getJSON('alerts.json', { fresh: true }).catch(() => null), getJSON('countries.json', { fresh: true }).catch(() => null)]);
-      if (!alertsShapeOk(a)) return false; // keep what is on screen; the next poll tries again
+      const [a, c, m] = await Promise.all([getJSON('alerts.json', { fresh: true }).catch(() => null), getJSON('countries.json', { fresh: true }).catch(() => null),
+        getJSON('meta.json', { fresh: true }).catch(() => null)]);
+      if (!alertsShapeOk(a)) return false; // keep what is on screen (with a notice that stays); the next poll tries again
       setAlerts(a);
-      if (c && typeof c === 'object') state.data.countries = c;
+      if (isObj(c)) state.data.countries = c;
+      if (isObj(m)) state.data.meta = m;
       board.refresh();
       document.documentElement.dataset.dataVersion = gen;
       return true;
     },
+    onStatus: onDataStatus,
   });
+  renderDataBar();
   document.body.dataset.ready = '1';
 }
 

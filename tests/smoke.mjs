@@ -1497,8 +1497,8 @@ async function run(browser) {
       'max_level below its rows': badMax,
       'no levels': strip('levels'),
       'no generated_at': strip('generated_at'),
-      'empty countries': { ...realAlerts, countries: {} },
-      'truncated (10 countries)': { ...realAlerts, countries: ten },
+      'truncated (10 of the declared countries)': { ...realAlerts, countries: ten, country_count: Object.keys(realAlerts.countries).length },
+      'country_count not an integer': { ...realAlerts, country_count: String(Object.keys(realAlerts.countries).length) },
       'not JSON': '{"generated_at": "2026-12-19T00:00:00+08:00", "countries": {',
     };
     let body = null;
@@ -1531,7 +1531,7 @@ async function run(browser) {
     await pm.tap('#view-news [data-retry-news]');
     await pm.waitForSelector('#view-news .n-item', { timeout: 10000 });
     // map page: legend, level tiles, panel and the board, each with a malformed file
-    body = variants['truncated (10 countries)'];
+    body = variants['truncated (10 of the declared countries)'];
     await pm.setViewportSize({ width: 1280, height: 800 });
     await pm.goto(new URL('./', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('[data-testid="legend-levels-failed"]', { timeout: 20000 });
@@ -1549,7 +1549,7 @@ async function run(browser) {
     const bad = out.filter((o) => !o.ok).map((o) => o.name);
     assert(!bad.length, `card shows levels for: ${bad.join(', ')}`);
     assert(newsUnknownFail === 1 && !/目前沒有/.test(newsUnknown), `news L2+ with unknown levels: ${newsUnknown.slice(0, 120)}`);
-    assert(/資料暫時無法載入/.test(newsFailed) && !/目前沒有/.test(newsFailed), `news failed: ${newsFailed.slice(0, 120)}`);
+    assert(/暫時無法載入/.test(newsFailed) && !/目前沒有/.test(newsFailed), `news failed: ${newsFailed.slice(0, 120)}`);
     assert(map.tiles.slice(0, 4).every((v) => v === '—'), `tiles ${map.tiles}`);
     assert(map.legend.length >= 4 && map.legend.every((v) => v === '—'), `legend ${map.legend}`);
     assert(/等級不明/.test(panel) && !/目前沒有針對此地|未發布針對性/.test(panel), `panel ${panel.slice(0, 160)}`);
@@ -1674,14 +1674,17 @@ async function run(browser) {
     await pm.focus('[data-testid="country-card"] [data-testid="card-clinics"]');
     await pm.evaluate(() => window.scrollTo({ top: 300 }));
     await pm.waitForTimeout(1500);
+    // the scroll position is kept; it only moves by what the data line above it grew (its "updated" notice, #48)
     const y0 = await pm.evaluate(() => Math.round(scrollY));
+    const bar0 = await pm.evaluate(() => document.querySelector('[data-testid="m-databar"]').offsetHeight);
     gen = genB;
     await pm.waitForFunction((g) => document.documentElement.dataset.dataVersion === g, genB, { timeout: 8000 });
-    const m = await pm.evaluate(() => ({
+    await pm.waitForTimeout(300); // the "updated" notice (onStatus) lands right after the data
+    const m = await pm.evaluate((bar0) => ({
       same: window.__noReload === 1, iso: document.querySelector('[data-testid="country-card"]')?.dataset.iso, hash: location.hash,
       text: document.querySelector('[data-testid="country-card"]').textContent, focus: document.activeElement?.dataset.testid || document.activeElement?.tagName,
-      y: Math.round(scrollY), pending: document.documentElement.dataset.reloadPending || '',
-    }));
+      y: Math.round(scrollY - (document.querySelector('[data-testid="m-databar"]').offsetHeight - bar0)), pending: document.documentElement.dataset.reloadPending || '',
+    }), bar0);
     // new site code: still a (deferred) reload
     code = 'c2';
     await pm.waitForFunction(() => document.documentElement.dataset.reloadPending === 'code', null, { timeout: 8000 });
@@ -1711,7 +1714,7 @@ async function run(browser) {
     await ctx.close();
     assert(m.same && m.iso === 'JP' && m.hash === '#/c/JP' && !m.pending, `m.html reloaded or left the card: ${JSON.stringify({ ...m, text: '' })}`);
     assert(/測試新疫病/.test(m.text) && /第三級/.test(m.text), 'm.html card does not show the new data');
-    assert(m.focus === 'card-clinics' && Math.abs(m.y - y0) <= 2, `focus ${m.focus}, scroll ${y0} → ${m.y}`);
+    assert(m.focus === 'card-clinics' && Math.abs(m.y - y0) <= 2, `focus ${m.focus}, scroll ${y0} → ${m.y} (less the data line's growth)`);
     assert(!/lvl-3/.test(lvlA) && b.same && /lvl-3/.test(b.cls) && b.focus === '803' && !b.pending, `board: before "${lvlA}", after ${JSON.stringify(b)}`);
     assert(!errs.length, errs[0]);
     return `m.html JP card: new L3 row in place, focus + scroll (${m.y}) kept; new code → reload pending; board row 803 → lvl-3 with focus kept`;
@@ -3213,6 +3216,518 @@ async function run(browser) {
     await ctx.close();
     assert(plain === 'trip.html#JP', `without ?lang=: ${plain}`);
     return `${out.join(' ')}; without ?lang= → ${plain}`;
+  });
+
+  // ---- round 3, group A (#41 #42 #48 #58): synthetic responses through page.route, fake clock where time matters ----
+  const t8 = (ms) => new Date(ms + 8 * 3600000).toISOString().slice(0, 19) + '+08:00';
+  const HM8 = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const l1iso = Object.entries(realAlerts.countries).find(([k, v]) => v.max_level === 1 && k !== 'JP' && k !== l2iso)?.[0];
+  const freshMeta = () => ({ generated_at: t8(Date.now()), sources: { alerts: { url: 'x', fetched_at: t8(Date.now() - 3600000), ok: true } } });
+  const r3Alerts = (mode) => {
+    if (mode === 'valid') return realAlerts;
+    if (mode === 'empty') return { ...realAlerts, countries: {}, country_count: 0 };
+    if (mode === 'array') return { ...realAlerts, countries: Object.values(realAlerts.countries) };
+    if (mode === 'bad level') { const a = structuredClone(realAlerts); for (const v of Object.values(a.countries)) for (const r of v.alerts) r.level = `L${r.level}`; return a; }
+    if (mode === 'no countries') { const a = structuredClone(realAlerts); delete a.countries; return a; }
+    throw new Error(mode);
+  };
+  const BAD_MODES = ['500', 'array', 'bad level', 'no countries'];
+
+  await check('#41 r3 quick check: HTTP 500 / countries as a list / bad level values / missing countries → "cannot be determined" + CDC link + retry (traveller + officer, zh + en); valid empty table → a real 0; old snapshot → dated; retry and the minute retry download again and recover in place', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let mode = '500';
+    let meta = freshMeta();
+    let n = 0;
+    const route = async (p) => {
+      await p.route('**/data/alerts.json*', (r) => { n++; return mode === '500' ? r.fulfill({ status: 500, body: 'down' }) : jsonRoute(r3Alerts(mode))(r); });
+      await p.route('**/data/meta.json*', (r) => jsonRoute(meta)(r));
+      await p.route('**/data/arrivals.json*', (r) => jsonRoute(mDoc({ flights: [['r1', 'BR 381', 20, l2iso]] }))(r));
+    };
+    await route(pm);
+    const cdcBlock = () => pm.evaluate(() => {
+      const b = document.querySelector('[data-testid="country-card"] .c-block');
+      const f = b?.querySelector('[data-testid="levels-failed"]');
+      return { failed: !!f, link: f?.querySelector('a')?.href || '', retry: !!f?.querySelector('[data-retry-alerts]'), stale: !!b?.querySelector('[data-testid="levels-stale"]'),
+        badge: b?.querySelector('.c-level .badge')?.className || '', text: b?.textContent.replace(/\s+/g, ' ') || '' };
+    });
+    const out = [];
+    let v = 0;
+    for (const m of BAD_MODES) {
+      for (const role of ['public', 'officer']) {
+        for (const lang of ['zh', 'en']) {
+          mode = m;
+          await pm.goto(new URL(`m.html?role=${role}&lang=${lang}&v=${v++}#/c/${l2iso}`, BASE_URL).href, { waitUntil: 'load' });
+          await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+          await pm.waitForSelector('[data-testid="country-card"] .c-block', { timeout: 10000 });
+          const c = await cdcBlock();
+          const ok = c.failed && /cdc\.gov\.tw\/InternationalEpidemicLevel/.test(c.link) && c.retry && !c.badge && !/未列出此地|does not list/.test(c.text);
+          let home = { ok: true };
+          if (role === 'officer') {
+            await pm.evaluate(() => { location.hash = '#/'; });
+            await pm.waitForSelector('#view-home [data-testid="risky-unknown"]', { timeout: 10000 });
+            const h = await pm.locator('#view-home').textContent();
+            home = { ok: !/未來 60 分鐘沒有|No flights from level 2\+ areas in the next 60/.test(h) && (h.match(/目前沒有|None at the moment/g) || []).length === 0 };
+          }
+          out.push({ m, role, lang, ok: ok && home.ok, c: ok ? '' : c.text.slice(0, 80) });
+        }
+      }
+    }
+    // retry button: a missing `countries` → valid file: downloaded again, levels back without a page reload
+    mode = 'no countries';
+    await pm.goto(new URL(`m.html?role=officer&v=retry#/c/${l2iso}`, BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="country-card"] [data-testid="levels-failed"]', { timeout: 10000 });
+    await pm.evaluate(() => { window.__keep = 1; });
+    const n0 = n;
+    mode = 'valid';
+    await pm.tap('[data-testid="country-card"] [data-retry-alerts]');
+    await pm.waitForSelector('[data-testid="country-card"] .c-level .badge.lvl-2', { timeout: 10000 });
+    const retried = { reqs: n - n0, same: await pm.evaluate(() => window.__keep === 1), failed: await pm.locator('[data-testid="levels-failed"]').count() };
+    // valid empty table (control): a real "none", zh + en, traveller card + officer home
+    mode = 'empty';
+    await pm.goto(new URL(`m.html?role=public&v=e1#/c/${l2iso}`, BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="country-card"] .c-block', { timeout: 10000 });
+    const empty = await cdcBlock();
+    await pm.goto(new URL('m.html?role=officer&lang=en&v=e2#/', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#view-home .f-stamp', { timeout: 10000 });
+    const emptyHome = await pm.locator('#view-home').textContent();
+    // old snapshot: valid file, CDC download 3 days ago → shown with its date, the zero is "in the old data of …"
+    meta = { generated_at: t8(Date.now()), sources: { alerts: { url: 'x', fetched_at: t8(Date.now() - 3 * 86400000), ok: false, error: 'http' } } };
+    await pm.goto(new URL(`m.html?role=public&v=s1#/c/${l2iso}`, BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="country-card"] [data-testid="levels-stale"]', { timeout: 10000 });
+    const staleEmpty = await cdcBlock();
+    mode = 'valid';
+    await pm.goto(new URL(`m.html?role=officer&lang=en&v=s2#/c/${l2iso}`, BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="country-card"] [data-testid="levels-stale"]', { timeout: 10000 });
+    const staleL2 = await cdcBlock();
+    meta = freshMeta();
+    // the minute retry (fake clock) and the outbreak "level 2+" filter: paused with every item listed, back by itself
+    const pc = await ctx.newPage();
+    pc.on('pageerror', (e) => errs.push(e.message));
+    await route(pc);
+    await pc.clock.install();
+    mode = 'array';
+    await pc.goto(new URL('m.html?role=public#/news', BASE_URL).href, { waitUntil: 'load' });
+    await pc.waitForSelector('#view-news .n-item', { timeout: 10000 });
+    await pc.tap('#view-news [data-nrisk="1"]');
+    await pc.waitForSelector('#view-news [data-testid="news-filter-paused"]', { timeout: 5000 });
+    const paused = await pc.evaluate(() => ({ items: document.querySelectorAll('#view-news .n-item').length, fail: !!document.querySelector('#view-news [data-testid="levels-failed"]'),
+      pressed: document.querySelector('[data-nrisk="1"]').getAttribute('aria-pressed') }));
+    await pc.waitForLoadState('networkidle');
+    const n1 = n;
+    mode = 'valid';
+    await pc.clock.fastForward(61_000);
+    await pc.waitForFunction(() => !document.querySelector('#view-news [data-testid="news-filter-paused"]'), null, { timeout: 10000 });
+    const resumed = await pc.evaluate(() => ({ items: document.querySelectorAll('#view-news .n-item').length, pressed: document.querySelector('[data-nrisk="1"]').getAttribute('aria-pressed') }));
+    const autoReqs = n - n1;
+    await ctx.close();
+    const bad = out.filter((o) => !o.ok);
+    assert(out.length === 16 && !bad.length, `not "unknown": ${JSON.stringify(bad)}`);
+    assert(retried.reqs >= 1 && retried.same && !retried.failed, `retry ${JSON.stringify(retried)}`);
+    assert(!empty.failed && !empty.stale && /疾管署未列出此地/.test(empty.text), `valid empty card ${JSON.stringify(empty)}`);
+    assert(/No flights from level 2\+ areas in the next 60/.test(emptyHome) && /None at the moment/.test(emptyHome) && !/could not be loaded/.test(emptyHome), `valid empty home ${emptyHome.slice(0, 200)}`);
+    assert(staleEmpty.stale && /舊資料中/.test(staleEmpty.text) && /停在 \d\d-\d\d \d\d:\d\d/.test(staleEmpty.text) && !/目前沒有/.test(staleEmpty.text), `stale empty ${JSON.stringify(staleEmpty)}`);
+    assert(staleL2.stale && /lvl-2/.test(staleL2.badge) && /stopped at \d\d-\d\d \d\d:\d\d/.test(staleL2.text), `stale L2 ${JSON.stringify(staleL2)}`);
+    assert(paused.fail && paused.pressed === 'true' && paused.items > resumed.items && resumed.pressed === 'true' && autoReqs >= 1, `news filter ${JSON.stringify({ paused, resumed, autoReqs })}`);
+    assert(!errs.length, errs[0]);
+    return `16 bad cases unknown (+officer home); retry ${retried.reqs} req → L2 in place; empty → real 0; stale dated; news L2+ paused (${paused.items}) → minute retry → filtered (${resumed.items})`;
+  });
+
+  await check('#41 r3 board: HTTP 500 / countries list / bad levels / missing countries keep both flights, pause a saved L2+ filter and link Taiwan CDC; a valid file a minute later restores the filter in place (fake clock); valid empty table = real 0; old snapshot dated', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 1024, height: 768 } });
+    let mode = '500';
+    let meta = freshMeta();
+    let n = 0;
+    const errs = [];
+    const open = async ({ clock = false } = {}) => {
+      const p = await ctx.newPage();
+      p.on('pageerror', (e) => errs.push(e.message));
+      await p.addInitScript(() => localStorage.setItem('safetravel.arrivals.cfg', JSON.stringify({ risk: true, win: 60 })));
+      await p.route('**/data/alerts.json*', (r) => { n++; return mode === '500' ? r.fulfill({ status: 500, body: 'down' }) : jsonRoute(r3Alerts(mode))(r); });
+      await p.route('**/data/meta.json*', (r) => jsonRoute(meta)(r));
+      await p.route('**/data/arrivals.json*', (r) => jsonRoute(mDoc({ flights: [['b2', 'BR 2', 20, l2iso], ['b1', 'CI 1', 25, l1iso]] }))(r));
+      if (clock) await p.clock.install();
+      return p;
+    };
+    const state = (p) => p.evaluate(() => {
+      const bar = document.querySelector('[data-testid="arrivals-levels-failed"]');
+      return { rows: [...document.querySelectorAll('#arrivals .arr-row')].map((r) => r.dataset.id).sort().join(), bar: bar && !bar.hidden ? bar.dataset.state : '', text: bar?.textContent || '',
+        link: bar?.querySelector('a')?.href || '', l2: document.querySelector('[data-testid="arrivals-l2"]').hidden ? '' : document.querySelector('[data-testid="arrivals-l2"]').getAttribute('aria-pressed'),
+        empty: document.querySelector('#arrivals .arr-empty')?.textContent || '' };
+    });
+    const out = [];
+    const pb = await open();
+    let i = 0;
+    for (const m of BAD_MODES) {
+      mode = m;
+      const lang = i % 2 ? 'en' : 'zh';
+      await pb.goto(new URL(`arrivals.html?lang=${lang}&v=${i++}`, BASE_URL).href, { waitUntil: 'load' });
+      await pb.waitForSelector('#arrivals .arr-row', { timeout: 15000 });
+      const s = await state(pb);
+      out.push({ m, lang, ok: s.rows === 'b1,b2' && s.bar === 'failed' && /cdc\.gov\.tw/.test(s.link) && s.l2 === '' && (lang === 'en' ? /could not be loaded/.test(s.text) : /無法載入/.test(s.text)), s });
+    }
+    // recovery a minute later, no reload: the filter applies again (the level 1 flight leaves the list)
+    mode = 'no countries';
+    const pc = await open({ clock: true });
+    await pc.goto(new URL('arrivals.html?v=clock', BASE_URL).href, { waitUntil: 'load' });
+    await pc.waitForSelector('#arrivals .arr-row', { timeout: 15000 });
+    await pc.evaluate(() => { window.__keep = 1; });
+    const before = await state(pc);
+    await pc.waitForLoadState('networkidle');
+    const n0 = n;
+    mode = 'valid';
+    await pc.clock.fastForward(61_000);
+    await pc.waitForFunction(() => document.querySelector('[data-testid="arrivals-levels-failed"]').hidden, null, { timeout: 10000 });
+    const after = { ...(await state(pc)), same: await pc.evaluate(() => window.__keep === 1), reqs: n - n0 };
+    // valid empty table: a real 0
+    mode = 'empty';
+    await pb.goto(new URL('arrivals.html?v=empty', BASE_URL).href, { waitUntil: 'load' });
+    await pb.waitForSelector('#arrivals .arr-empty', { timeout: 15000 });
+    const empty = { ...(await state(pb)), n: await pb.locator('[data-testid="arrivals-l2"] b').textContent() };
+    // old snapshot: the filter works on the old levels, the bar says since when
+    mode = 'valid';
+    meta = { generated_at: t8(Date.now()), sources: { alerts: { url: 'x', fetched_at: t8(Date.now() - 3 * 86400000), ok: true } } };
+    await pb.goto(new URL('arrivals.html?v=stale', BASE_URL).href, { waitUntil: 'load' });
+    await pb.waitForSelector('[data-testid="arrivals-levels-failed"][data-state="stale"]:not([hidden])', { timeout: 15000 });
+    const stale = await state(pb);
+    await ctx.close();
+    const bad = out.filter((o) => !o.ok);
+    assert(!bad.length, `board: ${JSON.stringify(bad)}`);
+    assert(before.rows === 'b1,b2' && before.bar === 'failed' && after.rows === 'b2' && after.l2 === 'true' && !after.bar && after.same && after.reqs >= 1, `recovery ${JSON.stringify({ before, after })}`);
+    assert(empty.rows === '' && /此時段沒有來自第二級以上/.test(empty.empty) && empty.n === '0' && !empty.bar, `empty ${JSON.stringify(empty)}`);
+    assert(stale.rows === 'b2' && /停在 \d\d-\d\d \d\d:\d\d/.test(stale.text) && /cdc\.gov\.tw/.test(stale.link), `stale ${JSON.stringify(stale)}`);
+    assert(!errs.length, errs[0]);
+    return `4 bad files: 2 rows kept, L2+ paused, CDC link; +1 min → filtered (${after.reqs} req, no reload); empty → 0; stale dated`;
+  });
+
+  await check('#41 r3 quick check, other sources: levels still loading show no level and no "none"; MOFA warnings that hang / fail / are malformed end as "cannot be determined" + official link + retry (never loading forever); news failed or malformed = one failure notice with retry on home, card and news tab, a valid empty list = "no news"', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const errs = [];
+    const pm = await ctx.newPage();
+    pm.on('pageerror', (e) => errs.push(e.message));
+    // 1) alerts.json slow: nothing level-like on screen until it arrives
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    await pm.route('**/data/alerts.json*', async (r) => { await gate; return r.continue(); });
+    await pm.goto(new URL(`m.html?role=public#/c/${l2iso}`, BASE_URL).href, { waitUntil: 'domcontentloaded' });
+    await pm.waitForTimeout(1500);
+    const during = await pm.evaluate(() => document.querySelector('#m-main').textContent);
+    release();
+    await pm.waitForSelector('[data-testid="country-card"] .c-level .badge.lvl-2', { timeout: 10000 });
+    await pm.unroute('**/data/alerts.json*');
+    // 2) MOFA warnings: hang (fake clock past the 20 s limit), 500, malformed — then a retry that works
+    const pw = await ctx.newPage();
+    pw.on('pageerror', (e) => errs.push(e.message));
+    let wmode = 'hang';
+    let wreqs = 0;
+    await pw.route('**/data/warnings.json*', (r) => { wreqs++; if (wmode === 'hang') return undefined; if (wmode === '500') return r.fulfill({ status: 500, body: '' });
+      if (wmode === 'bad') return jsonRoute({ generated_at: 'x', countries: [] })(r); return r.continue(); });
+    await pw.clock.install();
+    await pw.goto(new URL('m.html?role=public#/c/TH', BASE_URL).href, { waitUntil: 'load' });
+    await pw.waitForSelector('[data-testid="card-wl"] [data-testid="wl-loading"]', { timeout: 10000 });
+    await pw.clock.fastForward(21_000);
+    await pw.waitForSelector('[data-testid="card-wl"] [data-testid="wl-failed"]', { timeout: 10000 });
+    const hung = await pw.evaluate(() => ({ text: document.querySelector('[data-testid="card-wl"]').textContent, href: document.querySelector('[data-testid="wl-failed"] a')?.href || '' }));
+    const wst = {};
+    for (const m of ['500', 'bad']) {
+      wmode = m;
+      await pw.tap('[data-testid="card-wl"] [data-retry-warnings]');
+      await pw.waitForFunction(() => !!document.querySelector('[data-testid="card-wl"] [data-testid="wl-failed"]') && !document.querySelector('[data-testid="card-wl"] [data-testid="wl-loading"]'), null, { timeout: 10000 });
+      wst[m] = await pw.evaluate(() => document.querySelector('[data-testid="card-wl"]').textContent);
+    }
+    wmode = 'ok';
+    await pw.tap('[data-testid="card-wl"] [data-retry-warnings]');
+    await pw.waitForSelector('[data-testid="card-wl"] [data-testid="wl-higher"]', { timeout: 10000 });
+    // 3) news: 500 and malformed → the same failure notice with a retry on home, card and news tab; valid empty → "no news"
+    const pn = await ctx.newPage();
+    pn.on('pageerror', (e) => errs.push(e.message));
+    let nmode = '500';
+    await pn.route('**/data/epidemics-recent.json*', (r) => (nmode === '500' ? r.fulfill({ status: 500, body: '' }) : nmode === 'bad' ? jsonRoute({ generated_at: 'x', items: 'none' })(r)
+      : nmode === 'empty' ? jsonRoute({ generated_at: t8(Date.now()), days: 60, since: '2026-10-20', details_dir: 'epidemics/', items: [] })(r) : r.continue()));
+    const newsStates = {};
+    for (const m of ['500', 'bad', 'empty']) {
+      nmode = m;
+      const got = [];
+      for (const [hash, sel] of [['#/', '#view-home'], [`#/c/${l2iso}`, '#view-card'], ['#/news', '#view-news']]) {
+        await pn.goto(new URL(`m.html?role=public&v=${m}${hash.length}${hash}`, BASE_URL).href, { waitUntil: 'load' });
+        await pn.waitForFunction((s) => { const t = document.querySelector(s)?.textContent || ''; return t && !/載入中/.test(t.split('疫情').slice(-1)[0]); }, sel, { timeout: 10000 }).catch(() => {});
+        await pn.waitForTimeout(300);
+        got.push(await pn.evaluate((s) => { const v = document.querySelector(s); return { fail: !!v.querySelector('[data-testid="news-failed"] [data-retry-news]'), none: /沒有疫情快訊|沒有此地的疫情快訊/.test(v.textContent) }; }, sel));
+      }
+      newsStates[m] = got;
+    }
+    await ctx.close();
+    assert(!/未列出此地|目前沒有|第二級/.test(during), `while loading: ${during.slice(0, 120)}`);
+    assert(/無法載入/.test(hung.text) && /boca\.gov\.tw/.test(hung.href) && !/載入中/.test(hung.text), `warnings hung ${JSON.stringify(hung)}`);
+    assert(/無法載入/.test(wst['500']) && /無法載入/.test(wst.bad) && !/未發布/.test(wst.bad), `warnings ${JSON.stringify(wst)}`);
+    assert(wreqs >= 4, `warnings requests ${wreqs}`);
+    for (const m of ['500', 'bad']) assert(newsStates[m].every((x) => x.fail && !x.none), `news ${m}: ${JSON.stringify(newsStates[m])}`);
+    assert(newsStates.empty.every((x) => !x.fail && x.none), `news empty: ${JSON.stringify(newsStates.empty)}`);
+    assert(!errs.length, errs[0]);
+    return `loading: nothing shown; warnings hang → failed (after 20 s), 500 / malformed → failed + BOCA link, retry → TH areas; news 500 / malformed → failure on home + card + tab, empty → "no news"`;
+  });
+
+  await check('#42 r3 m.html: one flight-data state with its data time on officer home, country card and flights tab — fresh / failed (official link + retry) / retry ok / old snapshot (rows kept, never "none"); midnight rollover and a configurable night hour (fake clock); board links the airport too', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let arr = mDoc({ ageMin: 3, flights: [['k1', 'BR 1', 20, l2iso]] });
+    const route = (p) => p.route('**/data/arrivals.json*', (r) => (arr === 500 ? r.fulfill({ status: 500, body: 'down' }) : jsonRoute(arr)(r)));
+    await route(pm);
+    const stamp = (scope) => pm.evaluate((sc) => {
+      const el = document.querySelector(`${sc} [data-testid="m-flights-stamp"], ${sc} [data-testid="m-flights-stale"]`);
+      return el ? { st: el.dataset.state, text: el.textContent.replace(/\s+/g, ' '), official: el.querySelector('[data-testid="m-flights-official"]')?.href || '', retry: !!el.querySelector('[data-retry-flights]') } : null;
+    }, scope);
+    const views = async (tag) => {
+      await pm.evaluate(() => { location.hash = '#/'; });
+      await pm.waitForSelector('#view-home .f-stamp', { timeout: 10000 });
+      const home = await stamp('#view-home');
+      await pm.evaluate((x) => { location.hash = `#/c/${x}`; }, l2iso);
+      await pm.waitForSelector('[data-testid="country-card"] .f-stamp', { timeout: 10000 });
+      const card = await stamp('#view-card');
+      const cardRows = await pm.locator('#view-card .f-row').count();
+      const cardText = await pm.locator('#view-card').textContent();
+      await pm.evaluate(() => { location.hash = '#/flights'; });
+      await pm.waitForSelector('#view-flights .f-stamp', { timeout: 10000 });
+      const fl = await stamp('#view-flights');
+      return { tag, home, card, fl, cardRows, cardText };
+    };
+    const hmData = HM8.format(Date.now() - 3 * 60000);
+    await pm.goto(new URL('m.html?role=officer#/', BASE_URL).href, { waitUntil: 'load' });
+    const fresh = await views('fresh');
+    arr = 500;
+    await pm.goto(new URL('m.html?role=officer&v=err#/', BASE_URL).href, { waitUntil: 'load' });
+    const failed = await views('failed');
+    arr = mDoc({ ageMin: 3, flights: [['k1', 'BR 1', 20, l2iso]] });
+    await pm.evaluate(() => { window.__keep = 1; });
+    await pm.tap('#view-flights [data-retry-flights]');
+    await pm.waitForSelector('#view-flights [data-testid="m-flights-stamp"][data-state="fresh"]', { timeout: 10000 });
+    const recovered = await pm.evaluate(() => window.__keep === 1 && document.querySelectorAll('#view-flights .f-row').length === 1);
+    arr = mDoc({ ageMin: 90, flights: [['k1', 'BR 1', -10, l2iso]] });
+    await pm.goto(new URL('m.html?role=officer&lang=en&v=stale#/', BASE_URL).href, { waitUntil: 'load' });
+    const stale = await views('stale');
+    // board: stale bar and a failed file link the airport's own flight page
+    await pm.setViewportSize({ width: 1024, height: 768 });
+    await pm.goto(new URL('arrivals.html', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="arrivals-stale"]:not([hidden]) [data-testid="arrivals-official"]', { timeout: 15000 });
+    const boardStale = await pm.getAttribute('[data-testid="arrivals-stale"] [data-testid="arrivals-official"]', 'href');
+    arr = 500;
+    await pm.goto(new URL('arrivals.html?v=err', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#arrivals .arr-empty [data-testid="arrivals-official"]', { timeout: 15000 });
+    // midnight (fake clock, Asia/Taipei): data of 23:48, 00:20 → 32 min old, night cadence (30 × 2 + 5) → still current, shown with its date;
+    // 00:55 → 67 min → out of date; refresh_minutes.night_until 0 (no night cadence) → out of date at 00:20 already
+    const mid = (night) => ({ ...mDoc({ flights: [] }), generated_at: '2026-12-19T23:48:00+08:00', tdx_updated: '2026-12-19T23:48:00+08:00',
+      refresh_minutes: { day: 10, night: 30, ...(night == null ? {} : { night_until: night }) },
+      flights: [{ ...mDoc({ flights: [['m1', 'BR 9', 0, l2iso]] }).flights[0], scheduled: '2026-12-20T00:10+08:00', estimated: '2026-12-20T00:10+08:00' }] });
+    const tctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, timezoneId: 'Asia/Taipei' });
+    const pt = await tctx.newPage();
+    pt.on('pageerror', (e) => errs.push(e.message));
+    arr = mid(null);
+    await route(pt);
+    await pt.clock.install({ time: new Date('2026-12-19T23:50:00+08:00') });
+    await pt.goto(new URL('m.html?role=officer#/flights', BASE_URL).href, { waitUntil: 'load' });
+    await pt.waitForSelector('#view-flights .f-row', { timeout: 10000 });
+    const read = () => pt.evaluate(() => { const el = document.querySelector('#view-flights .f-stamp'); return { st: el.dataset.state, text: el.textContent, rel: document.querySelector('#view-flights .f-row .f-time small')?.textContent || '' }; });
+    const m2350 = await read();
+    await pt.waitForLoadState('networkidle');
+    await pt.clock.fastForward('30:00');
+    await pt.waitForFunction(() => /12-19 23:48/.test(document.querySelector('#view-flights .f-stamp').textContent), null, { timeout: 10000 });
+    const m0020 = await read();
+    await pt.waitForLoadState('networkidle');
+    await pt.clock.fastForward('35:00');
+    await pt.waitForFunction(() => document.querySelector('#view-flights .f-stamp').dataset.state === 'stale', null, { timeout: 10000 });
+    const m0055 = await read();
+    const pn = await tctx.newPage();
+    arr = mid(0);
+    await route(pn);
+    await pn.clock.install({ time: new Date('2026-12-20T00:20:00+08:00') });
+    await pn.goto(new URL('m.html?role=officer#/flights', BASE_URL).href, { waitUntil: 'load' });
+    await pn.waitForSelector('#view-flights .f-stamp', { timeout: 10000 });
+    const noNight = await pn.evaluate(() => document.querySelector('#view-flights .f-stamp').dataset.state);
+    await tctx.close();
+    await ctx.close();
+    for (const k of ['home', 'card', 'fl']) {
+      assert(fresh[k]?.st === 'fresh' && fresh[k].text.includes(`航班資料時間 ${hmData}`), `fresh ${k} ${JSON.stringify(fresh[k])}`);
+      assert(failed[k]?.st === 'failed' && /taoyuan-airport\.com/.test(failed[k].official) && failed[k].retry, `failed ${k} ${JSON.stringify(failed[k])}`);
+      assert(stale[k]?.st === 'stale' && /stopped at/.test(stale[k].text) && /taoyuan-airport\.com/.test(stale[k].official), `stale ${k} ${JSON.stringify(stale[k])}`);
+    }
+    assert(!/沒有來自|No flights from/.test(failed.cardText) && stale.cardRows === 1 && !/No flights from this/.test(stale.cardText), `card rows ${stale.cardRows} / ${failed.cardText.slice(0, 120)}`);
+    assert(recovered, 'retry did not bring the flights back in place');
+    assert(/taoyuan-airport\.com/.test(boardStale || ''), `board stale link ${boardStale}`);
+    assert(m2350.st === 'fresh' && /23:48/.test(m2350.text) && /20/.test(m2350.rel), `23:50 ${JSON.stringify(m2350)}`);
+    assert(m0020.st === 'fresh' && /12-19 23:48（32 分鐘前）/.test(m0020.text) && /10/.test(m0020.rel), `00:20 ${JSON.stringify(m0020)}`);
+    assert(m0055.st === 'stale' && /12-19 23:48/.test(m0055.text), `00:55 ${JSON.stringify(m0055)}`);
+    assert(noNight === 'stale', `night_until 0 at 00:20: ${noNight}`);
+    assert(!errs.length, errs[0]);
+    return `home / card / flights tab: fresh "${fresh.home.text.slice(0, 22)}", failed + link + retry → ok in place, stale (en) rows kept; board links; 23:50 → 00:20 fresh (dated) → 00:55 stale; night_until 0 → stale`;
+  });
+
+  await check('#48 r3 m.html + board: data time and last check shown; "update" checks now — up to date / new data applied in place with a notice (toast too) / a failed check leaves a notice that stays; role, destination and focus kept', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    const genA = '2026-12-19T06:00:00+08:00';
+    const genB = '2026-12-19T18:00:00+08:00';
+    const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    const alertsB = structuredClone(realAlerts);
+    alertsB.generated_at = genB;
+    alertsB.countries.JP.alerts.unshift({ disease: '測試新疫病', level: 3, effective: today, area_zh: '', area_en: '', iso_sub: '' });
+    alertsB.countries.JP.max_level = 3;
+    let gen = genA;
+    let metaFail = false;
+    let alertsBroken = false;
+    const metaOf = () => ({ generated_at: gen, sources: { alerts: { url: 'x', fetched_at: gen === genA ? '2026-12-19T05:58:00+08:00' : '2026-12-19T17:58:00+08:00', ok: true } } });
+    const routes = async (p) => {
+      await p.route('**/data/meta.json*', (r) => (metaFail ? r.fulfill({ status: 503, body: '' }) : jsonRoute(metaOf())(r)));
+      await p.route('**/version.json*', (r) => jsonRoute({ code: 'c1' })(r));
+      await p.route('**/data/alerts.json*', (r) => (alertsBroken ? jsonRoute({ ...realAlerts, countries: [] })(r) : jsonRoute(gen === genA ? realAlerts : alertsB)(r)));
+    };
+    await routes(pm);
+    await pm.goto(new URL('m.html?role=officer#/c/JP', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('[data-testid="m-databar"] [data-testid="m-data-refresh"]', { timeout: 10000 });
+    await pm.evaluate(() => { window.__keep = 1; });
+    const bar = () => pm.evaluate(() => {
+      const b = document.querySelector('[data-testid="m-databar"]');
+      const toastEl = document.querySelector('[data-testid="m-data-toast"]');
+      return { state: b.dataset.state, src: b.querySelector('[data-testid="m-data-src"]').textContent, checked: b.querySelector('[data-testid="m-data-checked"]')?.textContent || '',
+        note: b.querySelector('[data-testid="m-data-notice"]')?.textContent || '', stale: b.classList.contains('is-stale'), toast: toastEl && !toastEl.hidden ? toastEl.textContent : '',
+        focus: document.activeElement?.dataset.testid || document.activeElement?.tagName, role: document.documentElement.dataset.role, hash: location.hash, keep: window.__keep === 1,
+        card: document.querySelector('[data-testid="country-card"]')?.textContent || '' };
+    });
+    const press = async (want) => {
+      await pm.focus('[data-testid="m-data-refresh"]');
+      await pm.keyboard.press('Enter');
+      await pm.waitForFunction((w) => document.querySelector('[data-testid="m-databar"]').dataset.state === w && !document.querySelector('[data-testid="m-data-refresh"]').hasAttribute('aria-busy'), want, { timeout: 8000 });
+      return bar();
+    };
+    const first = await bar();
+    const current = await press('current');
+    gen = genB;
+    const applied = await press('applied');
+    metaFail = true;
+    const failed = await press('failed');
+    await pm.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // a timer check that also fails
+    await pm.waitForTimeout(1200);
+    const still = await bar();
+    metaFail = false;
+    const back = await press('current');
+    gen = '2026-12-20T06:00:00+08:00'; // new data whose alerts.json is malformed: kept on screen, notice stays
+    alertsBroken = true;
+    const broken = await press('failed');
+    await pm.click('[data-testid="lang-toggle"]');
+    await pm.waitForFunction(() => document.documentElement.lang === 'en', null, { timeout: 3000 });
+    const en = await bar();
+    // board
+    gen = genA;
+    alertsBroken = false;
+    const pb = await ctx.newPage();
+    pb.on('pageerror', (e) => errs.push(e.message));
+    await pb.setViewportSize({ width: 1024, height: 768 });
+    await routes(pb);
+    await pb.route('**/data/arrivals.json*', (r) => jsonRoute(mDoc({ flights: [['j1', 'JL 1', 20, 'JP']] }))(r));
+    await pb.goto(new URL('arrivals.html?lang=zh', BASE_URL).href, { waitUntil: 'load' });
+    await pb.waitForSelector('#arrivals .arr-row[data-id="j1"]', { timeout: 15000 });
+    await pb.evaluate(() => { window.__keep = 1; });
+    const bpress = async (want) => {
+      await pb.click('[data-testid="board-databar"] [data-testid="m-data-refresh"]');
+      await pb.waitForFunction((w) => document.querySelector('[data-testid="board-databar"]').dataset.state === w, want, { timeout: 8000 });
+      return pb.evaluate(() => ({ src: document.querySelector('[data-testid="board-databar"] [data-testid="m-data-src"]').textContent, note: document.querySelector('[data-testid="board-databar"] [data-testid="m-data-notice"]')?.textContent || '',
+        cls: document.querySelector('#arrivals .arr-row[data-id="j1"]').className, keep: window.__keep === 1 }));
+    };
+    const bCur = await bpress('current');
+    gen = genB;
+    const bApplied = await bpress('applied');
+    metaFail = true;
+    const bFailed = await bpress('failed');
+    await pb.waitForTimeout(1200);
+    const bStill = await pb.evaluate(() => document.querySelector('[data-testid="board-databar"]').dataset.state);
+    await ctx.close();
+    assert(/疾管署資料 05:58/.test(first.src) && /查詢 \d\d:\d\d/.test(first.checked), `first ${JSON.stringify(first)}`);
+    assert(current.note === '已是最新資料' && current.focus === 'm-data-refresh', `current ${JSON.stringify(current)}`);
+    assert(/已更新至 17:58/.test(applied.note) && /已更新至/.test(applied.toast) && /測試新疫病/.test(applied.card) && applied.keep && applied.role === 'officer' && applied.hash === '#/c/JP' && applied.focus === 'm-data-refresh', `applied ${JSON.stringify({ ...applied, card: '' })}`);
+    assert(/無法檢查新資料/.test(failed.note) && /17:58/.test(failed.note) && failed.stale && /無法檢查/.test(failed.toast), `failed ${JSON.stringify({ ...failed, card: '' })}`);
+    assert(still.state === 'failed' && /無法檢查新資料/.test(still.note), `notice did not stay ${JSON.stringify({ ...still, card: '' })}`);
+    assert(back.state === 'current' && !back.stale, `back ${JSON.stringify({ ...back, card: '' })}`);
+    assert(broken.state === 'failed' && /測試新疫病/.test(broken.card) && broken.keep, `malformed new data ${JSON.stringify({ ...broken, card: broken.card.slice(0, 80) })}`);
+    assert(/^CDC data/.test(en.src) && /Could not check/.test(en.note), `en ${JSON.stringify({ ...en, card: '' })}`);
+    assert(/疾管署資料 05:58/.test(bCur.src) && /已是最新資料/.test(bCur.note) && /已更新至 17:58/.test(bApplied.note) && /lvl-3/.test(bApplied.cls) && bApplied.keep, `board ${JSON.stringify({ bCur, bApplied })}`);
+    assert(/無法檢查新資料/.test(bFailed.note) && bStill === 'failed', `board failed ${JSON.stringify(bFailed)} → ${bStill}`);
+    assert(!errs.length, errs[0]);
+    return 'm.html: data 05:58 · checked; current → applied 17:58 in place (toast, focus, role, card kept) → failed notice stays → recovers; malformed new data kept off; board same';
+  });
+
+  await check('#58 r3 country cards: this country\'s passage of a multi-country notice first (VN, US, zh + en); note + full text when there is none (DO; TH in English); coverage = the notice\'s own list (Guam named, no GU item); a later notice right above the earlier one it updates (AU, both languages)', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    const day = (k) => new Date(Date.now() + 8 * 3600000 - k * 86400000).toISOString().slice(0, 10);
+    const src = 'https://www.cdc.gov.tw/TravelEpidemic/Detail/G3PSay_dafdAwjsYNm3CCA?epidemicId=';
+    const base = { ai: true, has_full: true, area_zh: '', area_en: '' };
+    const dengue = { ...base, id: 'r3dengue', date: day(1), disease_zh: '登革熱', disease_en: 'Dengue fever', headline_zh: '全球-登革熱', headline_en: 'Global – Dengue',
+      summary_zh: '佛州今年本土登革熱707例,為1930年以來最大規模疫情', summary_en: 'Florida reported 707 local dengue cases this year; Thailand has 41,515 cases.',
+      countries: ['DO', 'TH', 'US', 'VU', 'VN'], url: `${src}Kdp-EQB5AgsOR_f8en37UA` };
+    const au1 = { ...base, id: 'r3au1', date: day(8), disease_zh: '伊波拉病毒感染', disease_en: 'Ebola virus disease', headline_zh: '澳洲-伊波拉病毒感染', headline_en: 'Australia – Ebola virus disease',
+      summary_zh: '澳洲通報1例疑境外移入伊波拉個案,風險評估極低', summary_en: 'Australia reported one suspected imported Ebola case.', countries: ['AU', 'CD'], url: `${src}lNE89qzz_Es24CK7xTQ9nw` };
+    const au2 = { ...au1, id: 'r3au2', date: day(5), headline_zh: '澳洲/奈及利亞/剛果民主共和國-伊波拉病毒感染', headline_en: 'Australia / Nigeria / DRC – Ebola virus disease',
+      summary_zh: '剛果民主共和國伊波拉累計12,888例,致死率49.8%', summary_en: 'The DRC outbreak has 12,888 confirmed cases.', countries: ['AU', 'CD', 'NG'], url: `${src}Jt5tnqnu7LnQtadSmX4LfA` };
+    const au3 = { ...base, id: 'r3au3', date: day(6), disease_zh: '麻疹', disease_en: 'Measles', headline_zh: '澳洲-麻疹', headline_en: 'Australia – Measles',
+      summary_zh: '澳洲麻疹病例增加', summary_en: 'Measles cases rise in Australia.', countries: ['AU'], url: `${src}x3` };
+    const exVN = { zh: ['越南多樂省(Dak Lak) 今年截至12/8累計報告1萬5,043例及4例死亡。另該國今年截至第45週(11/8)累計報告逾19萬例病例及21例死亡。'],
+      en: ['Dak Lak Province, Vietnam, reported 15,043 cases and 4 deaths as of 8 December.', 'Vietnam also reported over 190,000 cases and 21 deaths this year.'] };
+    const exUS = { zh: ['美國佛羅里達州今年截至12/5累計報告707例本土病例及535例境外移入病例。另關島今年截至12/9報告今年首例確定病例。'],
+      en: ['Florida, United States, reported 707 local cases and 535 imported cases as of 5 December.', 'Guam reported its first confirmed case this year.'] };
+    const exAU = { zh: ['澳洲12/8公布新南威爾斯州於12/7通報之1 例疑境外移入個案,其伊波拉病毒檢驗結果為陰性,另瘧疾檢驗呈陽性。'],
+      en: ['On 8 December, Australia announced that the suspected imported case notified on 7 December tested negative for Ebola and positive for malaria.'] };
+    const full = (ex) => ({ zh: `全文…${ex ? ex.zh.join('') : ''}`, en: `Full…${ex ? ex.en.join(' ') : ''}`, ...(ex ? { excerpt: ex } : {}) });
+    const files = {
+      VN: { r3dengue: full(exVN) }, US: { r3dengue: full(exUS) }, DO: { r3dengue: full(null) }, TH: { r3dengue: { ...full(null), excerpt: { zh: ['泰國今年累計報告4萬1,515例。'], en: [] } } },
+      AU: { r3au1: full(null), r3au2: full(exAU), r3au3: full(null) }, GU: {},
+    };
+    await pm.route('**/data/epidemics-recent.json*', (r) => jsonRoute({ generated_at: t8(Date.now()), days: 60, since: day(60), details_dir: 'epidemics/', items: [dengue, au2, au3, au1] })(r));
+    await pm.route('**/data/epidemics/*.json*', (r) => { const k = /epidemics\/([A-Z]{2})\.json/.exec(r.request().url())?.[1]; return files[k] ? jsonRoute(files[k])(r) : r.fulfill({ status: 404, body: '' }); });
+    const card = async (iso, lang = 'zh', width = 390) => {
+      await pm.setViewportSize({ width, height: width === 320 ? 640 : 844 });
+      await pm.goto(new URL(`m.html?role=public&lang=${lang}&v=${iso}${width}#/c/${iso}`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('[data-testid="country-card"]', { timeout: 10000 });
+      await pm.waitForFunction(() => !/載入中|Loading/.test(document.querySelector('[data-testid="country-card"]').textContent), null, { timeout: 10000 });
+      await pm.waitForTimeout(400); // the country file
+      return pm.$$eval('[data-testid="country-card"] .n-item', (lis) => lis.map((li) => {
+        const ex = li.querySelector('[data-testid="news-excerpt"]');
+        const r = ex?.getBoundingClientRect();
+        const note = li.querySelector('[data-testid="news-multi-note"]');
+        const kids = [...li.children].map((c) => c.dataset.testid || c.tagName);
+        return { id: li.dataset.nid, ex: ex?.textContent || '', exFits: !ex || (r.width > 0 && r.right <= innerWidth + 1), note: note?.textContent || '', upd: li.querySelector('[data-testid="news-update"]')?.textContent || '',
+          earlier: li.querySelector('[data-testid="news-earlier"]')?.textContent || '', firstAfterTitle: kids[kids.indexOf('H3') + 1] || '', src: li.querySelector('a[href*="cdc.gov.tw"]')?.textContent || '' };
+      }));
+    };
+    const vn = await card('VN');
+    const vn320 = await card('VN', 'zh', 320);
+    const vnEn = await card('VN', 'en');
+    const us = await card('US');
+    const usEn = await card('US', 'en');
+    const dom = await card('DO');
+    const th = await card('TH');
+    const thEn = await card('TH', 'en');
+    const gu = await card('GU');
+    const au = await card('AU');
+    const auEn = await card('AU', 'en');
+    await ctx.close();
+    assert(vn[0]?.id === 'r3dengue' && vn[0].ex.startsWith('越南相關段落') && /1萬5,043/.test(vn[0].ex) && vn[0].firstAfterTitle === 'news-excerpt' && !vn[0].note && /全文/.test(vn[0].src), `VN ${JSON.stringify(vn[0])}`);
+    assert(vn320[0]?.ex && vn320[0].exFits, `VN 320 ${JSON.stringify(vn320[0])}`);
+    assert(/^About Vietnam/.test(vnEn[0]?.ex) && /190,000/.test(vnEn[0].ex) && !vnEn[0].note, `VN en ${JSON.stringify(vnEn[0])}`);
+    assert(/美國相關段落/.test(us[0]?.ex) && /佛羅里達/.test(us[0].ex) && /^About United States/.test(usEn[0]?.ex) && /Florida, United States/.test(usEn[0].ex), `US ${JSON.stringify([us[0], usEn[0]])}`);
+    assert(!dom[0]?.ex && /摘要不一定/.test(dom[0]?.note) && dom[0].src, `DO ${JSON.stringify(dom[0])}`);
+    assert(/泰國相關段落/.test(th[0]?.ex) && !thEn[0]?.ex && /another country/.test(thEn[0]?.note), `TH ${JSON.stringify([th[0], thEn[0]])}`);
+    assert(!gu.some((x) => x.id === 'r3dengue'), `GU lists the dengue notice ${JSON.stringify(gu)}`);
+    assert(au.map((x) => x.id).join() === 'r3au2,r3au1,r3au3' && au[0].upd === '後續更新' && /較早報導/.test(au[1].earlier) && /陰性/.test(au[0].ex) && !au[2].upd && !au[2].earlier, `AU ${JSON.stringify(au)}`);
+    assert(auEn.map((x) => x.id).join() === 'r3au2,r3au1,r3au3' && auEn[0].upd === 'Later update' && /Earlier report/.test(auEn[1].earlier) && /negative/.test(auEn[0].ex), `AU en ${JSON.stringify(auEn)}`);
+    assert(!errs.length, errs[0]);
+    return 'VN / US passages first (zh + en, 320 px fits); DO / TH-en: note + full text; GU not covered; AU: 12/11 update above 12/8 (both kept), measles after';
   });
 
   record('no console errors (incl. weather overlay)', consoleErrors.length === 0,

@@ -1,5 +1,5 @@
 // Shared application state and a tiny event bus.
-import { levelNum, alertsShapeOk } from './util.js';
+import { levelNum, alertsShapeOk, alertsFreshness } from './util.js';
 
 export const state = {
   lang: 'zh-Hant',
@@ -10,6 +10,7 @@ export const state = {
     worldNames: new Map(),
   },
   epidemicsStatus: 'idle', // idle | loading | ready | error
+  alertsStatus: 'loading', // loading | ready | failed (alerts.json: setAlerts), for levelsState() (#41)
   byCountry: new Map(), // iso -> epidemic items (date desc)
   selected: null,
   filter: new Set(), // CDC levels to highlight; empty = all
@@ -94,12 +95,27 @@ export function levelsKnown() {
   if (!shapeSeen.has(a)) shapeSeen.set(a, alertsShapeOk(a));
   return shapeSeen.get(a);
 }
-/** Store a downloaded alerts.json, only when it is complete (else null: levels unknown, #41). True when stored. */
+/** Store a downloaded alerts.json, only when it is valid (else null: levels unknown, #41). True when stored. */
 export function setAlerts(a) {
   const ok = alertsShapeOk(a);
   if (a && !ok) state.errors.push('alerts.json: incomplete or malformed');
   state.data.alerts = ok ? a : null;
+  state.alertsStatus = ok ? 'ready' : 'failed';
   return ok;
+}
+/**
+ * The four states of the advisory levels on screen (#41): 'loading' (not downloaded yet), 'failed' (download failed,
+ * or the file is malformed / truncated: levels unknown, never 0), 'stale' (a valid but old snapshot, util.js
+ * alertsFreshness: show it with its date, never as a confident "none") and 'ok'. Only 'ok' may show a plain zero.
+ */
+export function levelsState(now = Date.now()) {
+  if (!levelsKnown()) return state.alertsStatus === 'loading' && !state.data.alerts ? 'loading' : 'failed';
+  return alertsFreshness(state.data.meta, state.data.alerts, now).stale ? 'stale' : 'ok';
+}
+/** Data time of the levels on screen (ms, NaN when unknown) and whether it comes from the CDC download or the publish. */
+export function levelsTime(now = Date.now()) {
+  const f = alertsFreshness(state.data.meta, state.data.alerts, now);
+  return { at: f.at, basis: f.basis, failed: f.failed };
 }
 /** Taiwan CDC's own page of travel health notice levels (shown when alerts.json could not be read). */
 export const CDC_LEVELS_URL = 'https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09';

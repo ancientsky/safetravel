@@ -280,7 +280,8 @@ async function run(page, context) {
 
   await check('#41 an alerts.json that loads but is incomplete counts as missing: notice, card says "cannot be determined", not "no notice"', async () => {
     const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
-    const cut = { ...real, countries: Object.fromEntries(Object.entries(real.countries).filter(([k]) => ['JP', 'TH'].includes(k))) };
+    // cut off after 2 countries while the file declares all of them (country_count, #41): truncated, not "few notices"
+    const cut = { ...real, countries: Object.fromEntries(Object.entries(real.countries).filter(([k]) => ['JP', 'TH'].includes(k))), country_count: Object.keys(real.countries).length };
     const pa = await context.newPage();
     await pa.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(cut) }));
     await pa.goto(`${PAGE_URL.split('#')[0]}#JP`, { waitUntil: 'load' });
@@ -290,7 +291,7 @@ async function run(page, context) {
     await pa.close();
     assert(/等級無法判定/.test(r.cdc) && !/目前無針對性建議/.test(r.cdc), `CDC block: ${r.cdc.slice(0, 120)}`);
     assert(/疾管署旅遊疫情建議資料暫時無法載入/.test(r.page), 'no "CDC data unavailable" notice');
-    return 'truncated file (2 countries) → notice + "cannot be determined" on the JP card';
+    return 'truncated file (2 of the declared countries) → notice + "cannot be determined" on the JP card';
   });
 
   // #46 / #56: scope, source and effective-date columns; an unknown CDC download time stays empty (never the export
