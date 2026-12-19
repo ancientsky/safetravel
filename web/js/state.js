@@ -124,6 +124,20 @@ export function alertsOf(iso) {
   return state.data.alerts?.countries?.[iso]?.alerts || [];
 }
 /**
+ * Is this a nationwide notice Taiwan CDC lists for nearly every place? Either a confirmed worldwide advisory (row flag
+ * `global`) or a candidate in alerts.json `global` (the same disease + level listed for 150 places or more, scope not
+ * confirmed, #62). Such a notice says nothing about one origin in particular, so the board's three disease chips and
+ * the spotlight leave it out. That is a choice of what to show first, never a claim about scope: the row still counts
+ * towards the country's level and is listed on its card as the country's own notice.
+ */
+export function isBackgroundRow(r) {
+  if (!r) return false;
+  if (r.global === true) return true;
+  if (r.area_zh || r.iso_sub) return false;
+  const gl = state.data.alerts?.global;
+  return Array.isArray(gl) && gl.some((g) => g && g.disease === r.disease && Number(g.level) === Number(r.level));
+}
+/**
  * Group a country's advisories by (disease, level): sub-national rows of the same disease/level
  * (e.g. 新型A型流感 L2 in many Chinese provinces) collapse into one group.
  * Groups are sorted by level desc, then newest effective date desc.

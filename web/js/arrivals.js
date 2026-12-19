@@ -3,7 +3,7 @@
 // chosen Taiwan airport / checkpoint, with the origin country's advisory level, plus a map layer of their routes.
 // Data: data/arrivals.json (docs/ARRIVALS.md), published every 10 min (30 min at night) outside git.
 import {
-  state, emit, levelOf, groupAlerts, levelsKnown, levelsState, levelsTime, CDC_LEVELS_URL,
+  state, emit, levelOf, groupAlerts, isBackgroundRow, levelsKnown, levelsState, levelsTime, CDC_LEVELS_URL,
 } from './state.js';
 import {
   t, isEn, countryName, diseaseName, badge, levelShort,
@@ -508,8 +508,9 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
   function diseasesFor(iso) {
     if (!iso) return [];
     // level 3 → 2 → 1, vector-borne / respiratory first within level 2 and 1 (disease-routes.js); up to 3 chips,
-    // the third only when it fits on the chips' first line (fitChips)
-    return boardOrder(groupAlerts(iso).filter((g) => !g.rows.every((r) => r.global))).slice(0, 3);
+    // the third only when it fits on the chips' first line (fitChips). A notice listed for nearly every place
+    // (state.js isBackgroundRow) is the same for every flight, so it takes no chip.
+    return boardOrder(groupAlerts(iso).filter((g) => !g.rows.every(isBackgroundRow))).slice(0, 3);
   }
 
   // a third disease chip shows only when the row has room for it: hide it when it wraps onto a second line

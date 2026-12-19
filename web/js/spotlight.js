@@ -1,6 +1,6 @@
 // Spotlight carousel: periodically flies the map to a (weighted) random advisory country.
 import {
-  state, on, emit, levelOf, alertsOf, groupAlerts,
+  state, on, emit, levelOf, alertsOf, groupAlerts, isBackgroundRow,
 } from './state.js';
 import {
   t, countryName, countryAltName, diseaseName, badge, fmtDay, pick, isEn,
@@ -58,9 +58,9 @@ export function createSpotlight({ root, map, panel }) {
   let history = [];
   let timer = 0;
 
-  // only countries with a targeted advisory (not just the global background one) are worth a spotlight
+  // only countries with a targeted advisory (not just a notice listed for nearly every place) are worth a spotlight
   const candidates = () => Object.entries(state.data.alerts?.countries || {})
-    .filter(([c, v]) => map.has(c) && levelOf(c) > 0 && (v.alerts || []).some((a) => !a.global))
+    .filter(([c, v]) => map.has(c) && levelOf(c) > 0 && (v.alerts || []).some((a) => !isBackgroundRow(a)))
     .map(([c]) => c);
 
   function choose() {

@@ -3883,6 +3883,31 @@ async function run(browser) {
     return 'en: translated item tagged, held item in Chinese with lang + "Translation pending", both link the Chinese original; zh: no tags';
   });
 
+  // #62: a notice listed for nearly every place is a candidate in alerts.json global[] (scope not confirmed). Its rows
+  // are the countries' own rows, yet it takes none of the board's three disease chips: it is the same for every flight.
+  await check('#62 r3 board chips: a notice listed for 150+ places (unconfirmed candidate in alerts.json global[]) takes no disease chip; the same rows without that entry do', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const cand = (real.global || []).filter((g) => g.status === 'unconfirmed');
+    assert(cand.length > 0 && Object.values(real.countries).every((c) => c.alerts.every((r) => !r.global)), 'fixture: expected an unconfirmed candidate and no global rows in the real data');
+    const names = new Set(cand.map((g) => g.disease));
+    const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 720 } });
+    const read = async (alerts) => {
+      const pb = await ctx.newPage();
+      if (alerts) await pb.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(alerts) }));
+      await pb.goto(new URL('arrivals.html?lang=zh', BASE_URL).href, { waitUntil: 'load' });
+      await pb.waitForSelector('.arr-dz', { timeout: 20000 });
+      const chips = await pb.$$eval('.arr-dz', (ns) => ns.map((n) => n.textContent.trim()));
+      await pb.close();
+      return chips;
+    };
+    const withCand = await read(null);
+    assert(withCand.length > 0 && !withCand.some((c) => names.has(c)), `candidate shown as a chip: ${withCand.filter((c) => names.has(c)).length} of ${withCand.length}`);
+    const without = await read({ ...real, global: [] });
+    assert(without.some((c) => names.has(c)), 'without the global[] entry the same rows should get a chip');
+    await ctx.close();
+    return `${withCand.length} chips, none for ${[...names].join('、')}; ${without.filter((c) => names.has(c)).length} once the entry is removed`;
+  });
+
   record('no console errors (incl. weather overlay)', consoleErrors.length === 0,
     consoleErrors.length === 0 ? '' : `${consoleErrors.length} error(s)`);
 

@@ -84,6 +84,8 @@ Rules:
   or more places, with `countries` (how many) and `status`:
   - `"unconfirmed"`: a candidate only, with a required `basis` (the evidence it was listed on). Nothing is applied:
     the rows stay ordinary national rows of the countries CDC lists, without `global`. Currently 新冠併發重症 L1.
+    Pages may use the entry for display priority only (the board's disease chips and the spotlight skip a
+    nationwide row whose disease + level is listed here), never to label a row global or to add it to a country.
   - `"confirmed"`: only from a declaration in `data/manual/global_scope.json` (`declarations[]`: `disease`, `level`,
     `scope: "global"`, `source_url` (https on cdc.gov.tw), `source_text` (CDC's words), `verified_by`, `verified_at`
     (YYYY-MM-DD, not in the future), optional `exclude` [ISO2]). The entry then carries `source_url`, `source_text`,

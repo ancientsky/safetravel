@@ -190,7 +190,7 @@ flowchart LR
 
 1. **每列是一則公告**：目前狀態取 `(疾病, ISO 代碼, 行政區)` 的最新一列；最新一列為「解除」即不顯示。
 2. **COVID-19 舊名稱不計**：「嚴重特殊傳染性肺炎」整個捨棄，只計 2023-11-01 起的「新冠併發重症」。
-3. **全球建議要有疾管署明文**：只有 `data/manual/global_scope.json` 中經核對疾管署公告原文（來源網址、原文、核對人、核對日）的宣告才標示為「全球」；目前沒有。「新冠併發重症」第一級雖列於 244 個地方，但沒有查到全球適用的公告，因此是各國各自的建議（`alerts.json` `global[]` 記為 `status: "unconfirmed"`），只出現在疾管署實際列出的國家與地區，不推定套用到未列出的地方（例如巴勒斯坦、奧蘭群島、澤西島）；這些地方顯示「疾管署未列出此地的旅遊疫情建議（不代表沒有風險）」。疾管署把法屬聖巴瑟米、法屬聖馬丁的國碼印成瓜地洛普（GP），依地名對回各自的國碼（`data/manual/territories.json` 的 `_name_fix`）。
+3. **全球建議要有疾管署明文**：只有 `data/manual/global_scope.json` 中經核對疾管署公告原文（來源網址、原文、核對人、核對日）的宣告才標示為「全球」；目前沒有。「新冠併發重症」第一級雖列於 244 個地方，但沒有查到全球適用的公告，因此是各國各自的建議（`alerts.json` `global[]` 記為 `status: "unconfirmed"`；這類列於 150 個以上地方的建議不佔入境看板的三個疾病標籤與焦點輪播，僅是顯示取捨），只出現在疾管署實際列出的國家與地區，不推定套用到未列出的地方（例如巴勒斯坦、奧蘭群島、澤西島）；這些地方顯示「疾管署未列出此地的旅遊疫情建議（不代表沒有風險）」。疾管署把法屬聖巴瑟米、法屬聖馬丁的國碼印成瓜地洛普（GP），依地名對回各自的國碼（`data/manual/territories.json` 的 `_name_fix`）。
 4. **國家等級取最高值**：含次級行政區（例如中國大陸的北京市）。同疾病同等級的多個省分合併成一組顯示。
 5. **代碼**：納米比亞的 ISO 代碼是 `NA`，讀取時必須保留為字串；沒有代碼的地區以 `data/manual/territories.json` 對應，仍對應不到者（例如索馬利蘭 `SMLL`）列為「未對應」。
 
@@ -323,7 +323,7 @@ TCDC travel advisory levels (`CountryEpidLevel/ExportCSV`) and international epi
 
 1. The current state is the latest row per `(disease, ISO code, sub-area)`; a latest row of 解除 (lifted) drops it.
 2. Every row of the retired COVID-19 name 嚴重特殊傳染性肺炎 is ignored; only 新冠併發重症 (since 2023-11-01) counts.
-3. Only a worldwide declaration checked against the Taiwan CDC text (source URL, quoted text, checker, check date in `data/manual/global_scope.json`) is labelled **global**; there is none now. 新冠併發重症 Level 1 is listed for 244 places but no worldwide statement was found, so it is each country's own notice (`alerts.json` `global[]` records it as `status: "unconfirmed"`), shown only on the countries and territories CDC actually lists; it is never extended to places CDC does not list (e.g. Palestine, Åland, Jersey), which show "Taiwan CDC does not list a travel health notice for this destination (this does not mean there is no risk)". CDC prints St Barthélemy and Saint-Martin with Guadeloupe's code (GP); they are mapped back by name (`_name_fix` in `data/manual/territories.json`).
+3. Only a worldwide declaration checked against the Taiwan CDC text (source URL, quoted text, checker, check date in `data/manual/global_scope.json`) is labelled **global**; there is none now. 新冠併發重症 Level 1 is listed for 244 places but no worldwide statement was found, so it is each country's own notice (`alerts.json` `global[]` records it as `status: "unconfirmed"`; a notice listed for 150 places or more takes none of the arrivals board's three disease tags and no spotlight turn, which is display priority only), shown only on the countries and territories CDC actually lists; it is never extended to places CDC does not list (e.g. Palestine, Åland, Jersey), which show "Taiwan CDC does not list a travel health notice for this destination (this does not mean there is no risk)". CDC prints St Barthélemy and Saint-Martin with Guadeloupe's code (GP); they are mapped back by name (`_name_fix` in `data/manual/territories.json`).
 4. A country takes its highest level, including sub-national rows; same-disease provinces are grouped.
 5. Namibia's code `NA` must stay a string; territories without a code map via `data/manual/territories.json`, and anything still unmatched (e.g. Somaliland `SMLL`) is listed as unmapped.
 
