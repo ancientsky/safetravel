@@ -96,18 +96,17 @@ def test_validate_warns_when_review_by_passed():
 
 def test_confirmation_owner_reviewer_are_carried_and_irkutsk_is_not_current(tmp_path):
     """#51: status / owner / reviewer travel into watch.json. Irkutsk (WHO DON620: one death, pneumonia of undetermined
-    etiology, no plague found, no ongoing transmission) is "unconfirmed"; nobody is named as reviewer, so no set
-    claims to be reviewed (the name is the maintainer's to fill in)."""
+    etiology, no plague found, no ongoing transmission) was never a confirmed outbreak and is over: it is kept as a
+    "historical" record (an archive the page opens on request only), and its text still says it was unconfirmed."""
     (tmp_path / "airports.json").write_text((W.C.web_data() / "airports.json").read_text(encoding="utf-8"), encoding="utf-8")
     by = {s["id"]: s for s in W.build(tmp_path)["sets"]}
-    assert by["irkutsk"]["status"] == "unconfirmed" and by["kinshasa"]["status"] == "confirmed"
+    assert by["irkutsk"]["status"] == "historical" and by["kinshasa"]["status"] == "confirmed"
     assert "未確認" in by["irkutsk"]["reason_zh"] and "疑似鼠疫" not in by["irkutsk"]["reason_zh"]
     assert "no ongoing transmission" in by["irkutsk"]["reason_en"] and "no travel or trade restrictions" in by["irkutsk"]["reason_en"]
     for s in by.values():  # carried exactly as the maintainer wrote them in data/manual/watch/<id>.json, never invented
         src = json.loads((W.C.ROOT / "data" / "manual" / "watch" / f"{s['id']}.json").read_text(encoding="utf-8"))
         for k in ("owner_zh", "owner_en", "reviewed_by", "reviewed_on"):
             assert s[k] == src.get(k, ""), (s["id"], k)
-    assert by["irkutsk"]["reviewed_by"] == "" and by["irkutsk"]["reviewed_on"] == ""  # unconfirmed: nothing to sign off
     v = VAL.V()
     VAL.check_watch(v, {"sets": list(by.values())})  # a review dated today passes while the test clock replays an older day
     assert v.errors == []

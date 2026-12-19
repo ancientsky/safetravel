@@ -5,8 +5,10 @@
 // deep links), the menu keeps the entry with the review notice and both source links (#51).
 // Only a CURRENT set is ever drawn: status "confirmed" (the outbreak itself is confirmed by its source), reviewed by a
 // named person (reviewed_by) on a day (reviewed_on, not in the future), and review_by not passed. Unconfirmed,
-// historical or unreviewed sets stay in the menu, under their own heading, with the reason and sources: never on
-// the map, in the legend or behind a ?watch= link. The standing is re-checked every minute and at Taipei midnight, so
+// or unreviewed sets stay in the menu, under their own heading, with the reason and sources: never on the map, in
+// the legend or behind a ?watch= link. A "historical" set is the archive of an event that is over: it is never on
+// by default and never remembered, but anyone may open it (menu switch or ?watch= link) to look back; the map, the
+// legend and the menu then say that it is a past event, not the current situation. The standing is re-checked every minute and at Taipei midnight, so
 // an open screen drops a set the day its review lapses (#51).
 import { state, emit } from './state.js';
 import { t, isEn, countryName, fmtNum } from './i18n.js';
@@ -45,6 +47,9 @@ export function standing(s, now = new Date()) {
   return needsReview(s, now) ? 'expired' : 'current';
 }
 const isCurrent = (s) => standing(s) === 'current';
+/** The archive of an event that is over (status "historical"): opened on request only, labelled as a past event. */
+const isArchive = (s) => standing(s) === 'historical';
+const canDraw = (s) => isCurrent(s) || isArchive(s);
 const LABEL_TOP = 6; // always label the busiest destinations (plus every one with a direct TPE link)
 
 function readOn() {
@@ -69,6 +74,9 @@ export function createWatch({ button, menu, map }) {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = await res.json();
       sets = Array.isArray(d?.sets) ? d.sets : [];
+      // an archived event is opened on request only: an id this browser remembered from when the event was current
+      // is dropped, so no screen keeps a past event on; a ?watch= link is a request
+      if (!fromUrl) for (const s of sets) if (isArchive(s)) on.delete(s.id);
       status = 'ready';
     } catch {
       status = 'error';
@@ -77,15 +85,20 @@ export function createWatch({ button, menu, map }) {
     layer.update();
   }
   const active = () => sets.filter((s) => on.has(s.id));
-  // switched on AND current (confirmed, reviewed, within review_by): only these are drawn / fitted / in the legend (#51)
-  const drawn = () => active().filter(isCurrent);
+  // switched on AND either current (confirmed, reviewed, within review_by) or an archived past event opened by hand:
+  // only these are drawn / fitted / in the legend (#51)
+  const drawn = () => active().filter(canDraw);
+  // remembered across visits: current sets only. An archived event opened to look back is gone after a reload, so a
+  // kiosk never keeps showing a past event because someone opened it once.
+  const persist = () => storageSet(KEY, JSON.stringify([...on].filter((id) => !sets.some((s) => s.id === id && isArchive(s)))));
   const tpeLinked = () => new Set((state.data.flights?.routes || []).map((r) => r.iata));
   const city = (r) => (isEn() ? r.city_en : r.city_zh) || r.iata;
   const hubName = (s) => (isEn() ? s.hub_en : s.hub_zh) || s.hub.iata;
   const note = (r) => (isEn() ? r.note_en || r.note_zh : r.note_zh || r.note_en) || '';
   const reason = (s) => (isEn() ? s.reason_en : s.reason_zh) || '';
-  // map label / legend: the first clause of the reason (sets past review_by are not drawn at all)
-  const shortReason = (s) => reason(s).split(/[；;]/)[0].trim();
+  // map label / legend: the first clause of the reason (sets past review_by are not drawn at all); an archived
+  // event says first that it is one
+  const shortReason = (s) => `${isArchive(s) ? `${t('watch_archive_map')} · ` : ''}${reason(s).split(/[；;]/)[0].trim()}`;
   function outbreakLine(s) {
     const name = (isEn() ? s.outbreak_source_en || s.outbreak_source_zh : s.outbreak_source_zh || s.outbreak_source_en) || '';
     const url = linkUrl(s.outbreak_url, OUTBREAK_HOSTS);
@@ -113,8 +126,8 @@ export function createWatch({ button, menu, map }) {
       ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`
       : esc(name)} · ${esc(s.as_of)}</span>`;
   }
-  /** Not current (unconfirmed, historical, unreviewed, past review_by): why, then the sources; no switch-on and no
-   *  route details (#51). */
+  /** Not current and not an archive (unconfirmed, unreviewed, past review_by): why, then the sources; no switch-on
+   *  and no route details (#51). */
   function reviewNotice(s, why) {
     const note = why === 'expired' ? (s.review_by ? t('watch_review_note', { d: s.review_by }) : t('watch_review_note_none'))
       : t(`watch_note_${why}`);
@@ -168,25 +181,30 @@ export function createWatch({ button, menu, map }) {
     const why = new Map(sets.map((s) => [s.id, standing(s)]));
     const card = (s) => {
       const w = why.get(s.id);
-      const stale = w !== 'current';
+      const arch = w === 'historical';
+      const stale = w !== 'current' && !arch;
       const isOn = on.has(s.id) && !stale;
       const id = esc(s.id);
-      return `<section class="wt-set${isOn ? ' is-on' : ''}${stale ? ' is-review' : ''}" data-standing="${esc(w)}">
+      return `<section class="wt-set${isOn ? ' is-on' : ''}${stale ? ' is-review' : ''}${arch ? ' is-archive' : ''}" data-standing="${esc(w)}">
         <div class="wt-row">
           <button type="button" class="switch wt-switch" role="switch" aria-checked="${isOn}" data-set="${id}" aria-labelledby="wt-name-${id}"${stale ? ` disabled aria-describedby="wt-rv-${id}"` : ''}><i aria-hidden="true"></i></button>
           <label id="wt-name-${id}" class="wt-name"${stale ? '' : ` data-set="${id}"`}>
             <b>${esc(hubName(s))} <span class="mono">${esc(s.hub.iata)}</span></b>
-            <span class="wt-reason${stale ? ' is-stale' : ''}">${stale ? `<em class="wt-review">${esc(t(w === 'expired' ? 'watch_review_tag' : `watch_tag_${w}`))}</em> ` : ''}${esc(reason(s))}</span>
+            <span class="wt-reason${stale ? ' is-stale' : ''}">${stale || arch ? `<em class="wt-review">${esc(t(w === 'expired' ? 'watch_review_tag' : `watch_tag_${w}`))}</em> ` : ''}${esc(reason(s))}</span>
           </label>
         </div>
+        ${arch ? `<p class="wt-review-note wt-archive-note" role="note" data-testid="watch-archive-note">${esc(t('watch_archive_note', { d: s.as_of }))}</p>` : ''}
         ${stale ? reviewNotice(s, w) : isOn ? setDetails(s) : `<p class="wt-hint">${esc(t('watch_hint', { n: s.totals.destinations, m: fmtNum(s.totals.monthly) }))}</p>`}
       </section>`;
     };
-    // current outbreaks first; the rest under their own heading, never presented as the current situation (#51)
+    // current outbreaks first; then the archive of past events (opened on request); then what may not be shown at
+    // all. Nothing below the first group is presented as the current situation (#51).
     const cur = sets.filter((s) => why.get(s.id) === 'current');
-    const past = sets.filter((s) => why.get(s.id) !== 'current');
+    const archive = sets.filter((s) => why.get(s.id) === 'historical');
+    const past = sets.filter((s) => !['current', 'historical'].includes(why.get(s.id)));
     body.innerHTML = (cur.length ? cur.map(card).join('') : `<p class="wt-empty" data-testid="watch-no-current">${esc(t('watch_no_current'))}</p>`)
-      + (past.length ? `<p class="wt-label wt-past-h">${esc(t('watch_past_heading'))}</p>${past.map(card).join('')}` : '');
+      + (archive.length ? `<p class="wt-label wt-past-h wt-archive-h" data-testid="watch-archive-heading">${esc(t('watch_archive_heading'))}</p>${archive.map(card).join('')}` : '')
+      + (past.length ? `<p class="wt-label wt-past-h" data-testid="watch-past-heading">${esc(t('watch_past_heading'))}</p>${past.map(card).join('')}` : '');
   }
 
   function placeMenu() {
@@ -206,7 +224,7 @@ export function createWatch({ button, menu, map }) {
 
   // ---------------------------------------------------------------- toggling
   function apply({ fit = null } = {}) {
-    storageSet(KEY, JSON.stringify([...on]));
+    persist();
     const any = drawn().length > 0;
     button.classList.toggle('is-active', status === 'ready' ? any : on.size > 0);
     document.body.classList.toggle('watch-on', any);
@@ -219,7 +237,7 @@ export function createWatch({ button, menu, map }) {
   }
   function toggle(id) {
     const s = sets.find((x) => x.id === id);
-    if (s && !isCurrent(s)) return; // not current (unconfirmed / historical / unreviewed / past review_by): never drawn (#51)
+    if (s && !canDraw(s)) return; // unconfirmed / unreviewed / past review_by: never drawn (#51)
     if (on.has(id)) on.delete(id); else on.add(id);
     apply({ fit: on.has(id) ? id : null }); // zoom to the city just switched on
   }
@@ -268,7 +286,7 @@ export function createWatch({ button, menu, map }) {
       })));
       const width = (m) => 0.8 + Math.sqrt(m) / 4;
       gArcs.selectAll('path').data(rows, (d) => d.key).join('path')
-        .attr('class', (d) => `wt-arc${d.tpe ? ' is-tpe' : ''}${d.noted ? ' is-noted' : ''}${d.idle ? ' is-idle' : ''}`)
+        .attr('class', (d) => `wt-arc${d.tpe ? ' is-tpe' : ''}${d.noted ? ' is-noted' : ''}${d.idle ? ' is-idle' : ''}${isArchive(d.s) ? ' is-archive' : ''}`)
         .attr('d', (d) => arcPath([d.s.hub.lon, d.s.hub.lat], [d.r.lon, d.r.lat]))
         .style('stroke-width', (d) => width(d.r.monthly));
       const labelled = new Set(list.flatMap((s) => s.routes.slice(0, LABEL_TOP).map((r) => `${s.id}|${r.iata}`)));
@@ -283,6 +301,7 @@ export function createWatch({ button, menu, map }) {
         .classed('is-tpe', (d) => d.tpe)
         .classed('is-noted', (d) => d.noted)
         .classed('is-idle', (d) => d.idle)
+        .classed('is-archive', (d) => isArchive(d.s))
         .each(function (d) {
           const [x, y] = map.projection([d.r.lon, d.r.lat]);
           this.dataset.x = x;
@@ -319,6 +338,7 @@ export function createWatch({ button, menu, map }) {
         const [x, y] = map.projection([s.hub.lon, s.hub.lat]);
         this.dataset.x = x;
         this.dataset.y = y;
+        this.classList.toggle('is-archive', isArchive(s));
         this.querySelector('.wt-hub-label').textContent = `${hubName(s)} ${s.hub.iata}`;
         // map label: first clause only (the menu shows the full text)
         this.querySelector('.wt-hub-sub').textContent = shortReason(s);
@@ -359,10 +379,9 @@ export function createWatch({ button, menu, map }) {
     button.setAttribute('aria-expanded', 'false');
     if (!on.size) return;
     await load();
-    if (fromUrl) storageSet(KEY, JSON.stringify([...on]));
-    apply({ fit: true });
-    // a ?watch= link to a set that is not current: show the notice instead of the network (#51)
-    if (fromUrl && active().some((s) => !isCurrent(s))) openMenu(true);
+    apply({ fit: true }); // remembers the current sets only (persist)
+    // a ?watch= link to a set that may not be drawn: show the notice instead of the network (#51)
+    if (fromUrl && active().some((s) => !canDraw(s))) openMenu(true);
   }
 
   // ---------------------------------------------------------------- date clock (#51)
@@ -387,7 +406,7 @@ export function createWatch({ button, menu, map }) {
     init,
     refresh: () => { renderMenu(); layer.update(); },
     /** Sets on the map, for the legend: [{ name, reason }]. */
-    legendItems: () => drawn().map((s) => ({ name: hubName(s), reason: shortReason(s) })),
+    legendItems: () => drawn().map((s) => ({ name: hubName(s), reason: shortReason(s), archive: isArchive(s) })),
     debug: { sets: () => sets, on: () => [...on], toggle, drawn: () => drawn().map((s) => s.id), recheck: () => recheckDates() },
   };
 }

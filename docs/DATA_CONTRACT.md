@@ -348,7 +348,7 @@ file only changes when the inputs do.
   "outbreak_source_zh": "WHO 疾病爆發新聞 DON620（…）", "outbreak_source_en": "WHO Disease Outbreak News DON620 (…)",
   "outbreak_url": "https://www.who.int/emergencies/disease-outbreak-news/item/2026-DON620",
   "outbreak_as_of": "2026-10-10", "review_by": "2027-01-31",
-  "status": "unconfirmed", "owner_zh": "", "owner_en": "", "reviewed_by": "", "reviewed_on": "",
+  "status": "historical", "owner_zh": "OASIS", "owner_en": "OASIS", "reviewed_by": "", "reviewed_on": "",
   "hub": { "iata": "IKT", "country": "RU", "lat": 52.268, "lon": 104.389 },
   "routes": [ { "iata": "OVB", "city_en": "Novosibirsk", "city_zh": "新西伯利亞", "country": "RU",
                 "lat": 55.0126, "lon": 82.6507, "monthly": 176 } ],
@@ -369,15 +369,19 @@ before `；` / `;`).
 `owner_en` (who keeps it up to date; "" = not assigned), `reviewed_by` and `reviewed_on` (YYYY-MM-DD; "" = not
 reviewed), same names in `data/manual/watch/<id>.json`. A set is **current** (`watch.js standing()`) only when `status`
 is `confirmed`, `reviewed_by` is not empty, `reviewed_on` is on or before today (Asia/Taipei) and today is not past
-`review_by`; an owner is not required to draw it. Every other set is `unreviewed`, `unconfirmed`, `historical` or
-`expired`: it is never drawn (also not from `?watch=` or a remembered setting, which only open the menu), its switch is
-disabled and the menu lists it under 「不列為現況（未確認、歷史、待審查或待複核）」 with its tag and note. The page
+`review_by`; an owner is not required to draw it. A set that is `unreviewed`, `unconfirmed` or `expired` is never
+drawn (also not from `?watch=` or a remembered setting, which only open the menu), its switch is disabled and the
+menu lists it under 「不列為現況（未確認、待審查或待複核）」 with its tag and note. A `historical` set is the **archive**
+of an event that is over: listed under 「歷史事件（已結束，可開啟回顧）」, off by default, and drawn only on request (its
+menu switch or a `?watch=<id>` link), in grey, with 「歷史事件（非現況）」 on the hub label and in the legend. It is never
+written to localStorage, and an id remembered from when the event was current is dropped on load, so a reload always
+returns to "off". It needs no reviewer and has no expiry. To archive an event, set its `status` to `historical`. The page
 re-checks every 60 s, at Taipei midnight and when the tab becomes visible. `python -m pipeline validate` (`check_watch`)
 fails on a bad `status`, a `reviewed_on` in the future (Taipei day, or the `SAFETRAVEL_NOW` day when later), a
 `reviewed_on` after `review_by`, or one of `reviewed_by` / `reviewed_on` without the other; it warns about a missing
 status, a confirmed set that is not reviewed, a set without owner and a set past `review_by`. Now: `kinshasa` is
 confirmed, owner OASIS, reviewed by YL on 2026-12-19, review by 2027-01-31 (current, drawn); `irkutsk` is
-`unconfirmed` (WHO DON620) with no owner or reviewer (listed, not drawn).
+`historical` (WHO DON620: never a confirmed outbreak, and over), owner OASIS (archive: opened on request).
 Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are kept and drawn faint); coordinates from `airports.json`, else the set's `coords` override
 (`[lat, lon]`); a route without coordinates is dropped with a warning. To add or retire a watch, add/remove the
 `<id>.json` + CSV pair (or set `"enabled": false`) and run `python -m pipeline watch`. Deep link: `?watch=<id>` (e.g. `?watch=kinshasa`).

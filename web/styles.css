@@ -1536,6 +1536,19 @@ body.watch-on .flights-canvas { opacity: .4; }
 .wt-past-h { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--fg-mute); }
 .wt-past-h + .wt-set { margin-top: 6px; padding-top: 0; border-top: 0; }
 .wt-disc { margin: 8px 0 4px; font-size: calc(11px * var(--ts)); color: var(--fg-dim); line-height: 1.45; }
+/* archive of a past event (status "historical"): opened on request, drawn still and grey, labelled as past (#51) */
+.wt-arc.is-archive, .wt-arc.is-archive.is-tpe, .wt-arc.is-archive.is-noted { stroke: var(--fg-mute); stroke-opacity: .75; stroke-dasharray: 1 5; animation: none; }
+.wt-hub.is-archive .wt-hub-ring { stroke: var(--fg-mute); animation: none; opacity: .6; }
+.wt-hub.is-archive .wt-hub-ring2 { display: none; }
+.wt-hub.is-archive .wt-hub-dot { fill: var(--fg-mute); }
+.wt-dest.is-archive .wt-dot, .wt-dest.is-archive.is-tpe .wt-dot { fill: var(--fg-mute); }
+.wt-dest.is-archive.is-tpe .wt-tpe-ring { stroke: var(--fg-mute); }
+.wt-dest.is-archive.is-noted .wt-note-ring { stroke: var(--fg-mute); animation: none; }
+.wt-dest.is-archive .wt-label { fill: var(--fg-dim); }
+.wt-set.is-archive .wt-reason, .wt-set.is-archive.is-on .wt-reason { color: var(--fg-dim); }
+.wt-hub.is-archive .wt-hub-label, .wt-hub.is-archive .wt-hub-sub { fill: var(--fg); }
+.wt-set.is-archive .wt-review { border-color: var(--fg-mute); color: var(--fg-dim); }
+.lg-watch.is-archive .swatch-line.watch { border-top-color: var(--fg-mute); }
 
 /* ---------- MOFA / MAC travel-warning layer (grey · yellow · orange · red) ---------- */
 :root {

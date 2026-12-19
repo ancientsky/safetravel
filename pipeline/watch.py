@@ -29,7 +29,9 @@ TEXT_KEYS = ("title_zh", "title_en", "reason_zh", "reason_en", "source_zh", "sou
 DATE_KEYS = ("outbreak_as_of", "review_by", "reviewed_on")
 # how far the outbreak itself is confirmed (#51). Only a "confirmed" set with a named reviewer and a review date
 # (reviewed_by + reviewed_on, on or before today, review_by not passed) is drawn as a current outbreak; an
-# "unconfirmed" (e.g. media reports WHO could not verify) or "historical" set stays listed but is never drawn.
+# "unconfirmed" set (e.g. media reports WHO could not verify) stays listed but is never drawn. A "historical" set is
+# the archive of an event that is over: never on by default, but the page lets anyone open it to look back, labelled
+# as a past event (web/js/watch.js).
 STATUSES = ("confirmed", "unconfirmed", "historical")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 

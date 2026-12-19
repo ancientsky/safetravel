@@ -255,9 +255,12 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   meta.json about every 5 min and follows the language toggle; the map panel shows `cdcStampHtml(meta, {always:false})`
   (only when not ok). Test: `tests/sourceclock-smoke.mjs`.
 - **Outbreak route watch standing** (#51, `js/watch.js` `standing()`): a set is drawn only when `status` is confirmed,
-  `reviewed_by` is set, `reviewed_on` ≤ today (Taipei) and today ≤ `review_by`; otherwise `unreviewed`, `unconfirmed`,
-  `historical` or `expired`, listed under `watch_past_heading`, switch disabled, never drawn (also not from `?watch=`
-  or localStorage; such a link opens the menu). Re-checked every 60 s, at Taipei midnight and on `visibilitychange`.
+  `reviewed_by` is set, `reviewed_on` ≤ today (Taipei) and today ≤ `review_by`; otherwise `unreviewed`, `unconfirmed`
+  or `expired`, listed under `watch_past_heading`, switch disabled, never drawn (also not from `?watch=` or
+  localStorage; such a link opens the menu). `historical` is the archive of an event that is over (`isArchive`):
+  listed under `watch_archive_heading`, drawn only on request (switch or `?watch=`) with `.is-archive` (grey, still)
+  and `watch_archive_map` on the hub label and legend; `persist()` never stores it and `load()` drops a remembered
+  id, so it is off after every reload. Re-checked every 60 s, at Taipei midnight and on `visibilitychange`.
   `pipeline/common.py` `record_day()` (the Taipei day, or the `SAFETRAVEL_NOW` day when later) bounds `reviewed_on`
   and the slides' `verified_on` in validate.
 - **Multi-country news** (#58, m.html country card only): `excerptOf()` shows `epidemics/<ISO>.json` `excerpt` (verbatim

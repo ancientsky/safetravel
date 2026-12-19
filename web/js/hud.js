@@ -170,7 +170,7 @@ function flightLegend() {
     }
   }
   for (const w of watch) {
-    rows.push(`<li class="lg-watch"><span class="swatch-line watch" aria-hidden="true"></span><span class="lg-name">${
+    rows.push(`<li class="lg-watch${w.archive ? ' is-archive' : ''}"><span class="swatch-line watch" aria-hidden="true"></span><span class="lg-name">${
       esc(t('legend_watch', { name: w.name }))}${w.reason ? `<small>${esc(w.reason)}</small>` : ''}</span></li>`);
   }
   if (watch.length) {

@@ -360,6 +360,77 @@ async function run(browser) {
   // AND reviewed set within review_by is drawn. Unconfirmed (Irkutsk, per WHO DON620) and unreviewed sets are never on
   // the map, in the legend, behind a ?watch= link or remembered from a past visit; an open page drops a set at the Taipei
   // midnight its review lapses (fake clock), and the route network is labelled as an estimate, not spread.
+  // #51: the archive. A "historical" set is an event that is over: off by default and never remembered, but anyone may
+  // open it (menu switch or ?watch= link) to look back; map, legend and menu then say it is a past event.
+  await check('outbreak route watch archive: a past event is off by default (also when this browser remembered it), opens on request labelled "past event", is not remembered, and a ?watch= link opens it (#51)', async () => {
+    const stub = async (r) => {
+      const res = await r.fetch();
+      const d = await res.json();
+      for (const s of d.sets) {
+        if (s.id === 'irkutsk') Object.assign(s, { status: 'historical', owner_zh: 'OASIS', owner_en: 'OASIS', reviewed_by: '', reviewed_on: '' });
+        else Object.assign(s, { status: 'confirmed', reviewed_by: 'A Reviewer', reviewed_on: '2026-12-01', review_by: '2999-12-31' });
+      }
+      await r.fulfill({ response: res, json: d });
+    };
+    const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 800 } });
+    const pw = await ctx.newPage();
+    const errs = [];
+    pw.on('pageerror', (e) => errs.push(e.message));
+    await pw.route('**/data/watch.json*', stub);
+    const read = () => pw.evaluate(() => ({
+      drawn: window.__safetravel.watch.drawn(),
+      arcs: document.querySelectorAll('.watch-layer:not([hidden]) .wt-arc').length,
+      grey: document.querySelectorAll('.watch-layer:not([hidden]) .wt-arc.is-archive').length,
+      sub: document.querySelector('.watch-layer:not([hidden]) .wt-hub.is-archive .wt-hub-sub')?.textContent || '',
+      legend: [...document.querySelectorAll('#legend .lg-watch.is-archive')].map((n) => n.textContent.replace(/\s+/g, ' ').trim()).join(' | '),
+      stored: localStorage.getItem('safetravel.watch') || '',
+    }));
+    // 1. a browser that remembered Irkutsk from when it was shown, and Kinshasa: only the current one comes back
+    await pw.goto(BASE_URL, { waitUntil: 'load' });
+    await pw.evaluate(() => localStorage.setItem('safetravel.watch', '["irkutsk","kinshasa"]'));
+    await pw.reload({ waitUntil: 'load' });
+    await pw.waitForFunction(() => window.__safetravel?.watch?.drawn().length === 1, null, { timeout: 30000 });
+    const start = await read();
+    assert(start.drawn.join() === 'kinshasa' && !start.grey && !start.legend, `remembered archive drawn ${JSON.stringify(start)}`);
+    await pw.evaluate(() => window.__safetravel.watch.toggle('kinshasa'));
+    // 2. the menu: its own heading, an enabled switch, the tag and the note
+    await pw.locator('[data-testid="menu-toggle"]').click();
+    await pw.locator('#phone-menu [data-proxy="watch-toggle"]').click();
+    await pw.waitForSelector('[data-testid="watch-archive-heading"]', { timeout: 15000 });
+    const menu = await pw.evaluate(() => {
+      const sec = document.querySelector('[data-testid="watch-menu"] .wt-set.is-archive');
+      return { heading: document.querySelector('[data-testid="watch-archive-heading"]').textContent, id: sec?.querySelector('.wt-switch')?.dataset.set,
+        disabled: !!sec?.querySelector('.wt-switch')?.disabled, tag: sec?.querySelector('.wt-review')?.textContent || '',
+        note: sec?.querySelector('[data-testid="watch-archive-note"]')?.textContent || '', meta: sec?.querySelector('.wt-meta')?.textContent || '',
+        after: !!(document.querySelector('[data-testid="watch-archive-heading"]').compareDocumentPosition(sec) & Node.DOCUMENT_POSITION_FOLLOWING) };
+    });
+    assert(/歷史事件/.test(menu.heading) && menu.id === 'irkutsk' && !menu.disabled && menu.tag === '歷史事件' && /不是目前的疫情/.test(menu.note) && menu.after, `menu ${JSON.stringify(menu)}`);
+    // 3. opened by hand: drawn grey and labelled, in the legend as a past event, not remembered
+    await pw.click('[data-testid="watch-menu"] .wt-set.is-archive .wt-switch');
+    await pw.waitForFunction(() => window.__safetravel.watch.drawn().includes('irkutsk'), null, { timeout: 15000 });
+    const open = await read();
+    assert(open.arcs > 0 && open.grey === open.arcs && /^歷史事件（非現況）/.test(open.sub) && /歷史事件（非現況）/.test(open.legend), `opened ${JSON.stringify(open)}`);
+    assert(!/irkutsk/.test(open.stored), `archive remembered: ${open.stored}`);
+    const meta = await pw.$eval('[data-testid="watch-menu"] .wt-set.is-archive .wt-meta', (n) => n.textContent);
+    assert(/確認程度：歷史事件/.test(meta) && /負責人：OASIS/.test(meta), `meta ${meta}`);
+    // 4. after a reload it is off again
+    await pw.reload({ waitUntil: 'load' });
+    await pw.waitForFunction(() => !!window.__safetravel?.watch, null, { timeout: 30000 });
+    await pw.waitForTimeout(1500);
+    const again = await read();
+    assert(!again.drawn.length && !again.arcs, `still on after reload ${JSON.stringify(again)}`);
+    // 5. a link asks for it (a presentation): shown, in English labelled "Past event (not current)", still not remembered
+    const u = new URL(BASE_URL);
+    u.search = '?watch=irkutsk&lang=en';
+    await pw.goto(u.href, { waitUntil: 'load' });
+    await pw.waitForFunction(() => window.__safetravel?.watch?.drawn().includes('irkutsk'), null, { timeout: 30000 });
+    const link = await read();
+    assert(link.grey === link.arcs && link.arcs > 0 && /^Past event \(not current\)/.test(link.sub) && !/irkutsk/.test(link.stored), `link ${JSON.stringify(link)}`);
+    assert(!errs.length, errs[0]);
+    await ctx.close();
+    return `remembered id dropped; opened by hand: ${open.arcs} grey arcs, labelled, not stored; off after reload; ?watch= link opens it (en label)`;
+  });
+
   await check('outbreak route watch: unconfirmed / unreviewed never current, owner + reviewer shown, lapses at Taipei midnight while open, transit ≠ spread (#51)', async () => {
     const out = [];
     const stub = (fn) => async (r) => {
