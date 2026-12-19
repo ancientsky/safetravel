@@ -12,6 +12,7 @@ import {
 import { toast } from './toast.js';
 import { qrSvg } from './qr.js';
 import { flagParam } from './params.js';
+import { consumeBack, panelEntryId, markDeadPanel } from './backstack.js';
 
 const PAGE = 20;
 // Epidemic timeline range in months (the data covers two years). Default 6; per-screen choice in localStorage;
@@ -694,7 +695,7 @@ export function createPanel({ root, map }) {
 
   // A country opened by hand from "no country" adds one history entry, so the browser's / phone's Back button closes
   // the panel instead of leaving the site; closing it by hand goes back over that entry (no pile-up).
-  let pushed = false;
+  let pushed = ''; // id of the entry this panel added (backstack.js: in step with the menu / board entries, #73)
   function open(code, { fly = true, focus = true, push = false } = {}) {
     const up = String(code || '').toUpperCase();
     if (!up) return false;
@@ -728,8 +729,10 @@ export function createPanel({ root, map }) {
     }
     const want = `#/country/${up}`;
     if (location.hash !== want) {
-      if (push && wasClosed && !location.hash) { history.pushState(null, '', want); pushed = true; }
-      else history.replaceState(null, '', want);
+      if (push && wasClosed && !location.hash) {
+        pushed = panelEntryId();
+        history.pushState({ stDepth: Number(history.state?.stDepth) || 0, stPanel: pushed }, '', want); // the open menu / board stay open on it
+      } else history.replaceState(history.state, '', want);
     }
     if (focus) $('#panel-title', root)?.focus({ preventScroll: true });
     emit('panel:open', up);
@@ -748,10 +751,13 @@ export function createPanel({ root, map }) {
     hideTimer = setTimeout(() => { root.hidden = true; }, reducedMotion() ? 0 : 320);
     map.setSelected(null);
     if (location.hash.startsWith('#/country/')) {
-      if (pushed) history.back(); // over the entry this panel added (hashchange finds it already closed)
-      else history.replaceState(null, '', location.pathname + location.search);
+      if (pushed && history.state?.stPanel === pushed) consumeBack(); // over the entry this panel added (hashchange finds it already closed)
+      else {
+        markDeadPanel(pushed); // its entry is under the board's: Back skips it later instead of reopening (app.js)
+        history.replaceState(history.state, '', location.pathname + location.search);
+      }
     }
-    pushed = false;
+    pushed = '';
     if (lastFocus && document.contains(lastFocus) && lastFocus !== document.body) lastFocus.focus({ preventScroll: true });
     emit('panel:close');
   }

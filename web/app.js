@@ -16,6 +16,7 @@ import { createPanel } from './js/panel.js';
 import { makeFloatable } from './js/floatable.js';
 import { createSpotlight } from './js/spotlight.js';
 import { createArrivals } from './js/arrivals.js';
+import { initBackstack, pushOverlay, overlayClosed, isDeadPanel, noteUrl } from './js/backstack.js';
 import { createWatch } from './js/watch.js';
 import { createSearch, renderLayerSwitch } from './js/search.js';
 import { createAsk, askWanted } from './js/ask.js';
@@ -252,6 +253,7 @@ async function main() {
     const spot = document.querySelector('#spotlight')?.getBoundingClientRect().top || window.innerHeight;
     return { top, bottom: window.innerHeight - spot + 8 };
   };
+  initBackstack(); // Back closes the menu / board / country panel first (#73)
   const map = createMap({ svgEl: $('#map-svg'), onOpen: (iso) => openCountry(iso), getInsets });
   const panel = createPanel({ root: $('#panel'), map });
   // the country panel can be dragged off its dock (and resized), like the arrivals board; the dock button returns it
@@ -382,7 +384,8 @@ async function main() {
     const u = new URL(location.href);
     if (u.searchParams.has('layer')) { // keep a shared ?layer= link in sync with the switch
       u.searchParams.set('layer', state.layer);
-      history.replaceState(null, '', u);
+      history.replaceState(history.state, '', u); // the state keeps the open menu's / board's Back entry (#73)
+      noteUrl();
     }
     applyLayer();
   }
@@ -437,7 +440,8 @@ async function main() {
     const u = new URL(location.href);
     if (u.searchParams.has('wx')) { // keep a shared ?wx= link in sync with the toggle
       u.searchParams.set('wx', state.weather.on ? '1' : '0');
-      history.replaceState(null, '', u);
+      history.replaceState(history.state, '', u);
+      noteUrl();
     }
     renderWxToggle();
     if (!mapReady) return; // applied after the first map render
@@ -493,6 +497,8 @@ async function main() {
   on('arrivals:close', syncSpotCard);
   arrivals = createArrivals({
     root: $('#arrivals'), button: $('[data-testid="arrivals-toggle"]'), map, openCountry, onLayout: relayout,
+    // opened by a person: Back closes it; closed by hand: its entry goes (#73). Not for ?arr= / a restored board.
+    onUser: (open) => (open ? pushOverlay('board', () => arrivals.closeFromHistory()) : overlayClosed('board')),
   });
   arrivals.init();
   panel.setBoard((iso) => { emit('user:interact'); arrivals.showCountry(iso); }); // "today's direct flights" → board
@@ -602,6 +608,7 @@ async function main() {
     textSize.refresh();
     storageSet(LANG_KEY, state.lang);
     syncUrlLang(state.lang);
+    noteUrl();
     applyStatic();
     sound.refresh();
     applyTheme(state.theme);
@@ -685,10 +692,15 @@ async function main() {
     pmRefresh();
   }
   window.__safetravel.setPatterns = setPatterns;
-  function pmOpen(v) {
+  /** Open / close the menu. A person opening it adds a history entry (Back closes it, #73); closing it by hand drops it. */
+  function pmOpen(v, { fromHistory = false } = {}) {
+    if (v === !pm.hidden) return;
     pm.hidden = !v;
     pmBtn.setAttribute('aria-expanded', String(v));
     if (v) { pmRefresh(); pm.querySelector('.pm-item')?.focus(); } else pmBtn.focus();
+    if (fromHistory) return;
+    if (v) pushOverlay('menu', () => pmOpen(false, { fromHistory: true }));
+    else overlayClosed('menu');
   }
   pmBtn.addEventListener('click', () => pmOpen(true));
   // aria-modal: Tab stays inside the open menu (it used to walk on to the legend and zoom buttons behind it)
@@ -805,6 +817,8 @@ async function main() {
 
   // ---- deep links ----
   const fromHash = () => {
+    // Back onto a panel entry whose panel was closed by hand under the board's entry: skip it, do not reopen (#73)
+    if (isDeadPanel(history.state)) { history.back(); return; }
     const m = /^#\/country\/([A-Za-z]{2})$/.exec(location.hash);
     if (m) openCountry(m[1].toUpperCase());
     else if (!location.hash && panel.isOpen()) panel.close();
