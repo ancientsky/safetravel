@@ -69,7 +69,6 @@ export default {
   poster_measure_bulletin: 'Per Taiwan CDC notice of {date}',
   poster_measure_source: 'Official notice: ',
   // #63 r4: the poster says plainly whether the measure was checked; the panel names who checked it
-  poster_measure_unverified: 'Not yet checked by staff: the official notice prevails',
   poster_measure_verified: 'Checked against the notice on {date}',
   ms_unverified: 'Not checked yet: missing {missing} (maintainer: fill in slides.json)',
   ms_verified: 'Notice {bulletin} · checked by {who} on {date}',

@@ -69,7 +69,6 @@ export default {
   poster_measure_bulletin: '依疾管署 {date} 公告',
   poster_measure_source: '公告原文：',
   // #63 r4: the poster says plainly whether the measure was checked; the panel names who checked it
-  poster_measure_unverified: '尚未經人工核對，請以公告原文為準',
   poster_measure_verified: '{date} 已核對公告原文',
   ms_unverified: '尚未核對：缺{missing}（請維護者填入 slides.json）',
   ms_verified: '公告 {bulletin}・{who} 於 {date} 核對',

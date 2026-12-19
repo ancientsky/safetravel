@@ -1431,9 +1431,9 @@ def _slide_measure(v: V, where: str, ms, s: dict, until: str | None, today: str 
         v.err(f"{where}.verified_by", "must be a string (the name of who checked the bulletin)")
         who = ""
     if s.get("active") is not False:
-        # #63 r4: one plain to-do per poster for the maintainer. Until it is done the poster (and its PNG export) says
-        # 「尚未經人工核對，請以公告原文為準」 / "Not yet checked by staff: the official notice prevails" instead of
-        # leaving the fields blank; these are inputs only a person can give, never filled in by the pipeline.
+        # #63 r4: one plain to-do per poster for the maintainer. Until it is done the operator panel lists the poster
+        # as not checked yet (the poster itself adds no check line); these are inputs only a person can give, never
+        # filled in by the pipeline.
         missing = [label for k, label, empty in (
             ("bulletin_date", f"bulletin_date (date of the bulletin that sets {until})", days.get("bulletin_date") is None),
             ("verified_by", "verified_by (name of who checked it)", not who.strip()),

@@ -565,7 +565,7 @@ async function run(browser) {
       assert(before === 4 && rows === 0, `before ${before}, rows after midnight ${rows}`);
       return '4 → 0 at 00:01 Taipei';
     });
-    await check('#63 r4 unverified: a measure without bulletin date / checker / check date says so plainly on the poster; a checked one shows its dates (zh + en, portrait + landscape)', async () => {
+    await check('#63 r4 unverified: a measure without bulletin date / checker / check date is listed as unchecked in the operator panel (what is missing), with no doubt line on the poster; a checked one shows its check date (zh + en, portrait + landscape)', async () => {
       const out = [];
       const verify = (page, id) => page.evaluate((x) => document.querySelector(`.slide[data-id="${x}"] [data-testid="measure-verify"]`)?.textContent || '', id);
       for (const vp of [PORTRAIT, LANDSCAPE]) {
@@ -578,12 +578,13 @@ async function run(browser) {
           const rule = sl.querySelector('.al-rule');
           return rule.scrollHeight - rule.clientHeight;
         }));
+        const todo = await page.$eval('[data-testid="slide-list"] li[data-id="ebola-drc-zh"]', (e) => e.textContent);
         await page.screenshot({ path: path.join(SHOTS_DIR, `slide-unverified-${vp.width}x${vp.height}.png`) });
         await context.close();
-        assert(zh === '尚未經人工核對，請以公告原文為準', `zh "${zh}"`);
-        assert(en === 'Not yet checked by staff: the official notice prevails', `en "${en}"`);
+        assert(zh === '' && en === '', `poster line while unchecked: "${zh}" / "${en}"`);
+        assert(/尚未核對/.test(todo) && /公告日期/.test(todo) && /核對人/.test(todo) && /核對日期/.test(todo), `panel row "${todo}"`);
         assert(fit.every((x) => x <= 1), `${vp.width}x${vp.height} rule panel overflows ${fit}`);
-        out.push(`${vp.width}x${vp.height}: shown`);
+        out.push(`${vp.width}x${vp.height}: panel lists what is missing`);
       }
       const { context, page } = await newPage(browser, { manifest: renewed });
       await page.clock.install({ time: new Date('2027-03-01T10:00:00+08:00') });
