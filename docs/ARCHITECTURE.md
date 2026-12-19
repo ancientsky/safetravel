@@ -180,11 +180,19 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   both retry every minute. `arrivals.isCancelled()` keeps cancelled flights out of arriving / arrived, the L2+ counts
   and the home's six slots (separate "Cancelled" section, still searchable). `state.warnAreasAbove(iso)` lists MOFA
   areas above the national level (all rated areas when the national level is null). m.html and arrivals.html use
-  `autoReload({ data: true })`, keyed on `meta.json` `generated_at`, which only update-data.yml changes.
+  `autoReload({ data: true })`, keyed on `meta.json` `generated_at`, which only update-data.yml changes; with
+  `onData` (m.html `applyNewData`, the board's refetch) new data is applied in place, keeping the card, scroll and
+  focus, instead of reloading (#48). A file with no parseable time makes `arrivalsStale` return
+  `{stale: true, unknown: true}` ("data time unknown", #42). `util.alertsShapeOk()` gates `state.setAlerts()`; a
+  malformed alerts.json counts as failed, so `levelsKnown()` is false everywhere (#41). `places.placesState()` /
+  `followPlaces()` let search boxes say "loading" / "failed" instead of "no results" (#47). The trip card's
+  health picks clear on destination change, card close, 「清除勾選」 and the `safetravel:kiosk-reset` event that
+  `osk.js` dispatches on its idle reset (#59). slide.js re-checks poster dates every 60 s (`DATE_CHECK_MS`) and at
+  Asia/Taipei midnight, playing or paused, also when slides.json cannot be fetched (#63).
 - **m.html accessibility**: the bottom nav is a plain `<nav>` with `aria-current="page"`; the role chooser is a native
   `<dialog>` (`showModal()`; the first-visit one cannot be cancelled; focus returns to the opener). `rerender()` restores
   focus by the focused control's data key after the minute-by-minute rebuild; choosing a destination focuses the card
-  heading. `places.loadPlaces()` keeps the shards that loaded and re-requests a failed one at most every 4 s.
+  heading; a keyboard tab change focuses the view's `h2.m-view-h` (`focusViewHeading`, #43). `places.loadPlaces()` keeps the shards that loaded and re-requests a failed one at most every 4 s.
 - **Language across pages** (`util.langHref`): importing `util.js` installs one capture-phase link handler on `window`
   that, only when the address has `?lang=`, adds `lang` to same-origin `.html` (or folder) links under the site folder
   just before they are followed; scripted navigation calls `langHref()` itself (board.js). The trip card links the

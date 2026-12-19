@@ -70,6 +70,12 @@ Rules:
 - `name_en` is the CSV `areaDesc_EN` cleaned (e.g. `Congo,Democratic Republic of the` → `Democratic Republic of the Congo` via `data/manual/country_names.json` override when present).
 - `area_en` for sub-national rows comes from Gemini or `data/manual/areas.json`; fall back to `area_zh`.
 - `diseases` contains every disease name appearing in `alerts.json` **and** `epidemics.json`.
+- Client validity (#41): pages accept the file only when `util.alertsShapeOk()` passes — a parseable `generated_at`,
+  `levels` 1–3, and `countries` with at least `ALERTS_MIN_COUNTRIES` (50) two-letter keys, each with an `alerts` array
+  of levels 1–3 and a `max_level` equal to its top level (null or 0 when empty). Anything else is treated like a failed
+  fetch: levels render as "—" / 等級不明 with the CDC level page link, never 0 or "no advisory".
+- CDC data time on trip.html (#46/#56): the download time of the CDC source in `meta.json` `sources`; `generated_at` is
+  not used as a fallback, and a missing one reads 未知 / unknown (the CSV leaves `疾管署資料時間` empty).
 
 ## `epidemics.json`
 
@@ -256,7 +262,9 @@ only), `outbreak_as_of` and `review_by` (YYYY-MM-DD, Asia/Taipei, or ""; same na
 a bad date becomes "" and a missing `review_by` is logged). The menu shows "Outbreak source: …" with its date, or
 "Outbreak source not given"; after `review_by` (or without one) the reason is tagged "Needs review" and the map
 label and legend show "Outbreak info needs review" instead of the reason (map label and legend show only the text
-before `；` / `;`). Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are kept and drawn faint); coordinates from `airports.json`, else the set's `coords` override
+before `；` / `;`). A watch past `review_by` (or without one) is not drawn at all (#51): its switch is disabled and the
+menu shows `watch_review_note` with the sources; `python -m pipeline validate` (`check_watch`) logs a warning for it,
+without failing. Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are kept and drawn faint); coordinates from `airports.json`, else the set's `coords` override
 (`[lat, lon]`); a route without coordinates is dropped with a warning. To add or retire a watch, add/remove the
 `<id>.json` + CSV pair (or set `"enabled": false`) and run `python -m pipeline watch`. Deep link: `?watch=<id>`.
 
