@@ -356,7 +356,11 @@ Kiosk page for airport quarantine-station screens; maintenance guide in `docs/SL
 - **AI overview freshness** (#55): `export.overview_fingerprint` ("v3:" + the exact model payload of the newest 80
   notices and their `id:content_hash`); a stale overview is published as the CDC fallback with `pending: true`.
   `pending --only overviews` rewrites only the overview inputs and `overviews/hashes.json`; `import_translations
-  overviews` refuses to import without that file and skips countries changed since.
+  overviews` refuses to import without that file and skips countries changed since. Same-day corrections
+  (round 4): `load.load_epidemics` keeps the stored text when only white space changed, picks one of two versions with
+  equal `sent` independently of row order, and removes a notice CDC withdrew (`_drop_withdrawn`, guarded against
+  broken downloads); `pipeline/tests/test_same_day_corrections.py` runs load + export twice over a modified CSV and
+  scans every published file for the old overview and the old number.
 - Temporary-measure posters (#63): an active `alert` poster needs `measure {bulletin_url, bulletin_date, verified_by,
   verified_on}` and `until`; `slide-templates.js measureBox()` draws the end date, bulletin date (when filled in) and
   the bulletin link with a QR code, and slide.js never shows a measure without `until` or a valid cdc.gov.tw link.

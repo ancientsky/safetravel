@@ -72,13 +72,26 @@ def load_epidemics(conn, path: Path | None = None) -> dict:
             "area_detail": C.nfkc(r.get("areaDetail")), "iso_sub": C.nfkc(r.get("ISO3166_2")),
         }
         prev = parsed.get(iid)
-        if prev is None or rec["sent"] >= prev["sent"]:  # duplicate ids: latest 'sent' wins
+        # duplicate ids (two versions of one notice in the file): the latest 'sent' wins; on equal times the choice must
+        # not depend on the row order of the download (#55: an order flip would make the overview flap), so the later
+        # 'effective', then the larger content hash, wins
+        if prev is None or (rec["sent"], rec["effective"], rec["content_hash"]) > (prev["sent"], prev["effective"], prev["content_hash"]):
+            if prev is not None and rec["sent"] == prev["sent"] and rec["content_hash"] != prev["content_hash"]:
+                C.log.warning("epidemics: two versions of %s with the same sent time; using %s", iid, rec["content_hash"][:8])
             parsed[iid] = rec
-    new = changed = 0
+        elif prev["sent"] == rec["sent"] and prev["content_hash"] != rec["content_hash"]:
+            C.log.warning("epidemics: two versions of %s with the same sent time; using %s", iid, prev["content_hash"][:8])
+    new = changed = withdrawn = 0
     with conn:
         for rec in parsed.values():
+            old = conn.execute("SELECT row_hash, headline, description, content_hash FROM epidemics WHERE id=?",
+                               (rec["id"],)).fetchone()
+            if old is not None and old[3] != rec["content_hash"] and _same_text(old[1], rec["headline"]) \
+                    and _same_text(old[2], rec["description"]):
+                # only white space differs (NFKC is applied to both): the same notice, not a correction. Keep the stored
+                # text and hash, so its translation and the country overview stay valid (#55)
+                rec["headline"], rec["description"], rec["content_hash"] = old[1], old[2], old[3]
             rec["row_hash"] = C.sha1(*[str(rec[k]) for k in sorted(rec) if k != "id"])
-            old = conn.execute("SELECT row_hash FROM epidemics WHERE id=?", (rec["id"],)).fetchone()
             if old is None:
                 new += 1
             elif old[0] != rec["row_hash"]:
@@ -95,13 +108,43 @@ def load_epidemics(conn, path: Path | None = None) -> dict:
                 "disease=excluded.disease,area_zh=excluded.area_zh,area_en=excluded.area_en,isos=excluded.isos,"
                 "is_global=excluded.is_global,url=excluded.url,area_detail=excluded.area_detail,iso_sub=excluded.iso_sub,"
                 "updated_at=excluded.updated_at", {**rec, "today": today})
+        withdrawn = _drop_withdrawn(conn, parsed)
     total = conn.execute("SELECT COUNT(*) FROM epidemics").fetchone()[0]
     st = db.get_source_state(conn, "epidemics")
     db.set_source_state(conn, "epidemics", url=st.get("url") or C.EPID_URL, rows=len(rows))
     # fetched_at is only ever set by a successful download (__main__.record_fetch): a CSV file of unknown age must not
     # stand in for it (#56; a fresh checkout gives every file the checkout time)
-    C.log.info("epidemics: %d csv rows, %d new, %d changed, %d total in db", len(rows), new, changed, total)
-    return {"csv_rows": len(rows), "new": new, "changed": changed, "total": total}
+    C.log.info("epidemics: %d csv rows, %d new, %d changed, %d withdrawn, %d total in db", len(rows), new, changed,
+               withdrawn, total)
+    return {"csv_rows": len(rows), "new": new, "changed": changed, "withdrawn": withdrawn, "total": total}
+
+
+def _same_text(a, b) -> bool:
+    return re.sub(r"\s+", "", C.nfkc(a or "")) == re.sub(r"\s+", "", C.nfkc(b or ""))
+
+
+WITHDRAWN_MAX = 20  # more notices than this (or than 5 % of the file's date range) missing at once: a broken download
+
+
+def _drop_withdrawn(conn, parsed: dict) -> int:
+    """Notices CDC took down (#55): a stored notice whose date lies inside the downloaded file's date range but whose id
+    the file no longer has is removed, so the site, the overview input and its fingerprint stop showing it. Older
+    notices (before the file's first date) are kept. A file that misses many notices at once is treated as a broken
+    download and nothing is removed (logged)."""
+    if not parsed:
+        return 0
+    first = min(r["effective"] for r in parsed.values())
+    stored = [r[0] for r in conn.execute("SELECT id FROM epidemics WHERE effective >= ?", (first,))]
+    gone = [i for i in stored if i not in parsed]
+    if not gone:
+        return 0
+    if len(gone) > WITHDRAWN_MAX or len(gone) > 0.05 * max(len(stored), 1):
+        C.log.warning("epidemics: %d stored notices missing from the download; not removed (broken file?)", len(gone))
+        return 0
+    for i in gone:
+        C.log.warning("epidemics: %s is no longer in CDC's file; removed (withdrawn)", i)
+    conn.executemany("DELETE FROM epidemics WHERE id=?", [(i,) for i in gone])
+    return len(gone)
 
 
 def load_all(conn) -> dict:

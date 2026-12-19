@@ -147,6 +147,12 @@ Rules:
 
 Rules:
 - `items` sorted by `date` desc, limited to the last **2 years** from run date.
+- Same-id corrections (#55, `load.load_epidemics`): a notice CDC republishes under its id replaces the stored one
+  (new `content_hash`, so its old translation and the country overviews are no longer used). A change of white space
+  only keeps the stored text and hash (not a correction). Two versions of one id in a file: the later `sent` wins, on
+  equal times the later `effective`, then the larger content hash, so the choice never depends on row order. A
+  stored notice dated inside the file's date range whose id the file no longer has is removed (withdrawn), unless more
+  than 20 (or 5 % of that range) are missing at once, which is treated as a broken download.
 - The full text (`description_zh` / `description_en`) is **not** part of this file (it was 61 % of its size and is only needed when an entry is expanded). `has_full` (boolean) is true when either description is non-empty; the text is lazy-loaded from `<details_dir><KEY>.json` (see below). `details_dir` is always `"epidemics/"`, relative to `epidemics.json`.
 - `countries` = split of `ISO3166` by comma, trimmed, upper-cased; empty list for global/regional items. Items whose `areaDesc` starts with `全球` get `countries: []` and `global: true`.
 - When Gemini is unavailable: `headline_en`/`summary_en` (and `description_en` in the details files) = zh text, `summary_zh` = first sentence of description, `ai: false`.
