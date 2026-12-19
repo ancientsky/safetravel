@@ -93,31 +93,83 @@ def resolve_iso(row, territories: dict) -> str:
 
 def _row_order(r) -> tuple:
     """Version order of alerts_raw rows that share an `effective` timestamp (CDC's CSV has no version field).
-    The CSV lists newer rows first, and load_alerts inserts in CSV order, so within one load a lower id is newer;
-    a row first seen in a later load is newer than every row of earlier loads."""
+    A row first seen in a later download is newer than every row of earlier downloads; within one download the CSV
+    order decides (load_alerts inserts in CSV order and CDC lists newer rows first, so a lower id is newer)."""
     return (r["first_seen"] or "", -r["id"])
 
 
-def latest_alerts(conn) -> list[dict]:
-    """Latest row per (disease, iso-or-area, areaDetail), lifted (解除, level 0) rows included. Ties on the
-    `effective` timestamp resolve by CSV row order (_row_order), never by level. 嚴重特殊傳染性肺炎 rows are
-    discarded entirely."""
+def _basis(win, lose) -> str:
+    """Why row `win` replaced row `lose` of the same key (see latest_alerts)."""
+    if _ts(win["effective"]) != _ts(lose["effective"]):
+        return "later_effective"
+    if (win["first_seen"] or "") != (lose["first_seen"] or ""):
+        return "same_effective_later_download"
+    return "same_effective_csv_order"
+
+
+def resolve_alerts(conn, now: datetime | None = None) -> list[dict]:
+    """Every (disease, iso-or-area, areaDetail) key with its current row and the reason (#62).
+
+    Rules, in order: a row whose `effective` is still in the future (Asia/Taipei) is not current yet and takes over
+    on the first export at or after that time; among the others the latest `effective` wins; on equal `effective` a
+    row first seen in a later download wins (a correction or lift CDC publishes with the old timestamp); within one
+    download CDC's CSV order decides. The level never decides. Returns [{"key", "iso", "chosen": row, "basis",
+    "rows": [all raw rows of the key, newest first], "future": [rows not yet in effect]}]. 嚴重特殊傳染性肺炎 rows
+    are discarded entirely; rows with an unknown severity are skipped."""
+    now = now or C.now()
     territories = _manual("territories.json")
     territories["_name_fix"] = _name_fix()
-    latest: dict[tuple, dict] = {}
+    keys: dict[tuple, dict] = {}
     for r in conn.execute("SELECT * FROM alerts_raw WHERE alert_disease != ?", (C.COVID_OLD,)):
-        level = C.LEVEL_OF.get(r["severity_level"])
-        if level is None:
+        if C.LEVEL_OF.get(r["severity_level"]) is None:
             C.log.warning("unknown severity_level %r", r["severity_level"])
             continue
         iso = resolve_iso(r, territories)
         key = (r["alert_disease"], iso or r["areaDesc"], r["areaDetail"])
-        ts = _ts(r["effective"])
-        cur = latest.get(key)
-        if cur is None or (ts, _row_order(r)) > (cur["ts"], _row_order(cur["row"])):
-            latest[key] = {"ts": ts, "level": level, "iso": iso, "row": r, "disease": r["alert_disease"],
-                           "k": iso or r["areaDesc"]}
-    return list(latest.values())
+        keys.setdefault(key, {"key": key, "iso": iso, "rows": []})["rows"].append(r)
+    out = []
+    for k in keys.values():
+        rows = sorted(k["rows"], key=lambda r: (_ts(r["effective"]), _row_order(r)), reverse=True)
+        k["rows"] = rows
+        k["future"] = [r for r in rows if _ts(r["effective"]) > now]
+        cur = [r for r in rows if _ts(r["effective"]) <= now]
+        if not cur:
+            continue  # nothing in effect yet: the key appears once its first row takes effect
+        k["chosen"] = cur[0]
+        k["basis"] = _basis(cur[0], cur[1]) if len(cur) > 1 else "only_row"
+        if len(cur) > 1 and k["basis"] == "same_effective_csv_order" and cur[0]["severity_level"] != cur[1]["severity_level"]:
+            k["basis"] = "same_effective_csv_order_conflict"
+        out.append(k)
+    return out
+
+
+def latest_alerts(conn, now: datetime | None = None) -> list[dict]:
+    """Current row per (disease, iso-or-area, areaDetail) as resolved by resolve_alerts, lifted (解除, level 0) rows
+    included. Ties on the `effective` timestamp resolve by download, then CSV row order (_row_order), never by level;
+    rows not yet in effect are left out."""
+    out = []
+    for k in resolve_alerts(conn, now):
+        r = k["chosen"]
+        out.append({"ts": _ts(r["effective"]), "level": C.LEVEL_OF[r["severity_level"]], "iso": k["iso"], "row": r,
+                    "disease": r["alert_disease"], "k": k["iso"] or r["areaDesc"], "basis": k["basis"]})
+    return out
+
+
+def alerts_report(conn, now: datetime | None = None) -> list[dict]:
+    """`python -m pipeline alerts-report`: for every key, the row in effect, why, and every raw row behind it (#62)."""
+    def raw(r):
+        return {"id": r["id"], "effective": r["effective"], "level": C.LEVEL_OF.get(r["severity_level"]),
+                "severity_level": r["severity_level"], "first_seen": r["first_seen"], "areaDesc": r["areaDesc"],
+                "ISO3166": r["ISO3166"], "areaDetail": r["areaDetail"]}
+    out = []
+    for k in resolve_alerts(conn, now):
+        d, _, detail = k["key"]
+        out.append({"disease": d, "iso": k["iso"], "area": k["key"][1], "area_detail": detail,
+                    "level": C.LEVEL_OF[k["chosen"]["severity_level"]], "effective": k["chosen"]["effective"],
+                    "basis": k["basis"], "chosen_id": k["chosen"]["id"], "rows": [raw(r) for r in k["rows"]],
+                    "not_yet_effective": [r["id"] for r in k["future"]]})
+    out.sort(key=lambda x: (x["disease"], x["area"], x["area_detail"]))
+    return out
 
 
 def active_alerts(conn, latest: list[dict] | None = None) -> list[dict]:
@@ -125,19 +177,79 @@ def active_alerts(conn, latest: list[dict] | None = None) -> list[dict]:
     return [v for v in (latest if latest is not None else latest_alerts(conn)) if v["level"] > 0]
 
 
+GLOBAL_SCOPE_FILE = "global_scope.json"
+_CDC_PAGE = re.compile(r"^https://(?:www\.)?cdc\.gov\.tw/\S+$")
+
+
+def global_declarations() -> tuple[dict[tuple, dict], list[str]]:
+    """data/manual/global_scope.json -> ({(disease, level): declaration}, problems). A declaration counts only when
+    complete: scope "global", the CDC page (https on cdc.gov.tw), CDC's wording, who verified it and when (a date
+    not after today). An incomplete one is ignored (listed in problems; that disease + level stays unconfirmed)."""
+    d = C.load_json(C.manual_dir() / GLOBAL_SCOPE_FILE, {}) or {}
+    out, problems = {}, []
+    for i, x in enumerate(d.get("declarations") or []):
+        if not isinstance(x, dict):
+            problems.append(f"declarations[{i}]: not an object")
+            continue
+        miss = [f for f in ("disease", "level", "scope", "source_url", "source_text", "verified_by", "verified_at")
+                if x.get(f) in (None, "")]
+        why = []
+        if miss:
+            why.append("missing " + ", ".join(miss))
+        if x.get("scope") not in (None, "", "global"):
+            why.append("scope must be 'global'")
+        if x.get("level") not in (None, "") and x.get("level") not in (1, 2, 3):
+            why.append("level must be 1, 2 or 3")
+        if x.get("source_url") and not _CDC_PAGE.match(str(x["source_url"])):
+            why.append("source_url must be an https page on cdc.gov.tw")
+        va = str(x.get("verified_at") or "")
+        if va:
+            try:
+                if date.fromisoformat(va) > C.today():
+                    why.append("verified_at is in the future")
+            except ValueError:
+                why.append("verified_at must be YYYY-MM-DD")
+        exc = x.get("exclude") or []
+        if not isinstance(exc, list) or not all(isinstance(e, str) and re.fullmatch(r"[A-Z]{2}", e) for e in exc):
+            why.append("exclude must be a list of upper-case ISO alpha-2 codes")
+        if why:
+            problems.append(f"declarations[{i}] ({x.get('disease')!r} level {x.get('level')!r}): " + "; ".join(why))
+            continue
+        out[(C.nfkc(x["disease"]), x["level"])] = dict(x, disease=C.nfkc(x["disease"]), exclude=sorted(set(exc)))
+    return out, problems
+
+
 def build_alerts(conn, generated_at: str, names: Names) -> dict:
     latest = latest_alerts(conn)
     act = active_alerts(conn, latest)
-    # "global" advisories: same disease+level listed for >= 150 countries (e.g. 新冠併發重症 L1). This only groups
-    # them for display; each country keeps exactly the rows CDC lists — the advisory is never extended to a
-    # country or territory CDC did not list (#62: e.g. Palestine, Åland, Jersey stay without it)
+    # "global" scope (#62) is declared, never inferred: a disease + level is global only when data/manual/
+    # global_scope.json holds a verified declaration of CDC's own worldwide wording. Then its rows carry
+    # "global": true (except in countries the declaration excludes). A disease + level CDC lists for >= 150 places
+    # without such a declaration is only a candidate: its rows stay ordinary national rows and alerts.json "global"
+    # lists it with status "unconfirmed" and the count as the evidence. Either way each country keeps exactly the
+    # rows CDC lists: an advisory is never extended to a place CDC did not list (e.g. Palestine, Åland, Jersey).
     groups: dict[tuple, list] = {}
     for a in act:
         groups.setdefault((a["disease"], a["level"]), []).append(a)
-    global_keys = {k for k, g in groups.items() if len({a["k"] for a in g}) >= C.GLOBAL_MIN_COUNTRIES}
-    glob = [{"disease": d, "level": lv, "effective": max(a["ts"] for a in groups[(d, lv)]).date().isoformat(),
-             "countries": len({a["k"] for a in groups[(d, lv)]}), "applied_to_all": False} for d, lv in sorted(global_keys)]
-    # such rows stay in each listed country's own list, flagged "global": true
+    decl, problems = global_declarations()
+    for p in problems:
+        C.log.warning("global_scope.json: %s (ignored)", p)
+    count = {k: len({a["k"] for a in g}) for k, g in groups.items()}
+    confirmed = {k: decl[k] for k in decl if k in groups}
+    candidates = {k for k, n in count.items() if n >= C.GLOBAL_MIN_COUNTRIES and k not in confirmed}
+    glob = []
+    for d, lv in sorted(set(confirmed) | candidates):
+        g = {"disease": d, "level": lv, "effective": max(a["ts"] for a in groups[(d, lv)]).date().isoformat(),
+             "countries": count[(d, lv)], "applied_to_all": False}
+        if (d, lv) in confirmed:
+            x = confirmed[(d, lv)]
+            g.update({"status": "confirmed", "source_url": x["source_url"], "source_text": C.nfkc(x["source_text"]),
+                      "verified_by": C.nfkc(x["verified_by"]), "verified_at": x["verified_at"], "excluded": x["exclude"]})
+        else:
+            g.update({"status": "unconfirmed",
+                      "basis": f"listed for {count[(d, lv)]} places; no verified Taiwan CDC statement of worldwide "
+                               f"scope in data/manual/{GLOBAL_SCOPE_FILE}"})
+        glob.append(g)
 
     cnames_geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     cnames_manual = _manual("country_names.json")
@@ -159,7 +271,8 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
         it = {"disease": a["disease"], "level": a["level"], "effective": a["ts"].date().isoformat(),
               "area_zh": r["areaDetail"], "area_en": names.area_en(r["areaDetail"]) if r["areaDetail"] else "",
               "iso_sub": r["ISO3166_2"]}
-        if (a["disease"], a["level"]) in global_keys:
+        x = confirmed.get((a["disease"], a["level"]))
+        if x and a["iso"] not in x["exclude"]:
             it["global"] = True
         return it
 
@@ -195,7 +308,7 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
     unmapped_list = sorted(unmapped.values(), key=lambda c: (-c["max_level"], c["name_zh"]))
 
     return {"generated_at": generated_at, "levels": LEVELS, "diseases": {},  # diseases filled by export_all
-            "global": glob, "countries": countries, "unmapped": unmapped_list}
+            "global": glob, "country_count": len(countries), "countries": countries, "unmapped": unmapped_list}
 
 
 def _neg(datestr: str) -> str:
@@ -223,32 +336,114 @@ def _translation_hash(t: dict | None) -> str:
     return C.sha1(*(str(t.get(k) or "") for k in ("headline_en", "summary_zh", "summary_en", "description_en")))[:16]
 
 
-def overview_fingerprint(rows, trans: dict) -> str:
-    """Fingerprint of what an overview was made from (#55): every epidemics row of the country as id + content_hash
-    (a correction CDC publishes under the same id changes it) + a hash of its stored translation (a corrected
-    translation, Chinese summary or English, changes it; the model reads summary_zh, and the English page shows the
-    translation beside the overview). Stored as overviews.items_hash."""
+_check_cache: dict[tuple, list] = {}
+
+
+def translation_text_hash(t: dict | None) -> str:
+    """Hash of a stored digest translation's text (what a review in translation_reviews accepts)."""
+    return _translation_hash(t)
+
+
+def held_translations(conn, trans: dict | None = None) -> dict[str, list]:
+    """{content_hash: [(field, notes)]} for stored digest translations that fail the high-risk fact checks
+    (factcheck.digest_checks: numbers, months, units, contact details, polarity, obligation / prohibition, place /
+    number attribution) and that no person accepted (translation_reviews, kind "digest", for that exact text).
+    Such a translation is not published: the export shows CDC's Chinese (ai: false), the overview payload uses the
+    Chinese, and `pending` offers the item for translation again (#53, Chinese original first). A translation that
+    got in before a rule existed, or by hand, is caught here too."""
+    from . import factcheck
+    trans = db.get_translations(conn) if trans is None else trans
+    if not trans:
+        return {}
+    ok = db.reviewed(conn, "digest")
+    out = {}
+    for r in conn.execute("SELECT content_hash, headline, description FROM epidemics"):
+        t = trans.get(r["content_hash"])
+        if not t:
+            continue
+        th = _translation_hash(t)
+        k = (r["content_hash"], th)
+        if k not in _check_cache:
+            _check_cache[k] = factcheck.digest_checks(r["headline"], r["description"], t)
+        if _check_cache[k] and k not in ok:
+            out[r["content_hash"]] = _check_cache[k]
+    return out
+
+
+def published_translations(conn) -> dict:
+    """db.get_translations without the held ones (held_translations): what the site, the overview payload and the
+    overview fingerprint use."""
+    trans = db.get_translations(conn)
+    held = held_translations(conn, trans)
+    return {k: v for k, v in trans.items() if k not in held}
+
+
+def overview_fingerprint_v2(rows, trans: dict) -> str:
+    """Previous fingerprint (stored as "v2:..."): every row as id + content_hash + a hash of its translation."""
     return "v2:" + C.sha1(*sorted(f"{r['id']}:{r['content_hash']}:{_translation_hash(trans.get(r['content_hash']))}"
                                  for r in rows))
 
 
-def overview_current(o, rows, trans: dict) -> bool:
-    """Whether the stored overview `o` (an overviews row) was made from exactly the country's current items and
-    translations. Overviews stored before the "v2:" fingerprint count as current while the legacy id + content_hash
-    fingerprint matches and none of the items got a translation on a later day than the overview."""
+OVERVIEW_MAX_NOTICES = 80  # notices per country handed to the model (newest first)
+
+
+def overview_payload(iso: str, rows, trans: dict, geo: dict | None = None) -> dict:
+    """Exactly what the model receives for one country's overview (gemini.SYS_OVERVIEW, `pipeline pending`):
+    country names, the number of notices in the two-year window and the newest OVERVIEW_MAX_NOTICES of them in order,
+    each as date, disease and a one-line Chinese summary (the stored summary_zh, else the first sentence of CDC's
+    description)."""
+    if geo is None:
+        geo = C.load_json(C.web_data() / "countries.json", {}) or {}
+    items = []
+    for r in rows[:OVERVIEW_MAX_NOTICES]:
+        t = trans.get(r["content_hash"])
+        items.append({"date": _day(r["effective"]), "disease": r["disease"],
+                      "summary": (t and t["summary_zh"]) or first_sentence(r["description"], r["headline"], 80)})
+    return {"iso": iso, "name_zh": geo.get(iso, {}).get("zh", iso), "name_en": geo.get(iso, {}).get("en", iso),
+            "notice_count": len(rows), "notices": items}
+
+
+def overview_fingerprint(rows, trans: dict, iso: str, geo: dict | None = None) -> str:
+    """Fingerprint of what an overview is made from (#55), stored as overviews.items_hash ("v3:..."): the exact payload
+    the model receives (overview_payload: names, count, order, dates, diseases, summaries; a notice ageing out of the
+    two-year window changes it) plus the CDC version (id:content_hash) of each notice in it, so a correction CDC
+    publishes under the same id, or a revised Chinese summary, changes it. Text the model never sees (the English
+    translations of the notices, notices beyond the newest OVERVIEW_MAX_NOTICES other than through the count) does not."""
+    p = overview_payload(iso, rows, trans, geo)
+    return "v3:" + C.sha1(json.dumps(p, ensure_ascii=False, sort_keys=True),
+                          *(f"{r['id']}:{r['content_hash']}" for r in rows[:OVERVIEW_MAX_NOTICES]))
+
+
+def overview_current(o, rows, trans: dict, iso: str, geo: dict | None = None) -> bool:
+    """Whether the stored overview `o` (an overviews row) was made from exactly what the model would receive now.
+    "v3:" fingerprints compare directly. Older ones ("v2:", and the first id + content_hash form) cover the CDC text
+    of every notice but not their dates / diseases / Chinese summaries: they count as current only while they match
+    and no notice row changed (epidemics.updated_at) or got a translation on a later day than the overview."""
     if not o:
         return False
     h = o["items_hash"] or ""
+    if h.startswith("v3:"):
+        return h == overview_fingerprint(rows, trans, iso, geo)
     if h.startswith("v2:"):
-        return h == overview_fingerprint(rows, trans)
-    if h != overview_hash(rows):
+        if h != overview_fingerprint_v2(rows, trans):
+            return False
+    elif h != overview_hash(rows):
         return False
     day = o["updated"] or ""
     for r in rows:
+        if _day(_row_get(r, "updated_at") or "") > day:
+            return False
         t = trans.get(r["content_hash"])
         if t and t.get("created_at") and _day(t["created_at"]) > day:
             return False
     return True
+
+
+def _row_get(r, k):
+    try:
+        return r[k]
+    except (KeyError, IndexError):
+        return None
 
 
 def rows_by_country(rows) -> dict[str, list]:
@@ -264,7 +459,11 @@ def rows_by_country(rows) -> dict[str, list]:
 
 def build_epidemics(conn, generated_at: str, names: Names, start: date | None = None) -> dict:
     start = start or C.window_start()
-    trans = db.get_translations(conn)
+    all_trans = db.get_translations(conn)
+    held = held_translations(conn, all_trans)
+    if held:
+        C.log.warning("translations held back by the fact check (Chinese shown until fixed or reviewed): %d", len(held))
+    trans = {k: v for k, v in all_trans.items() if k not in held}
     items = []
     erows = epidemic_rows(conn, start)
     for r in erows:
@@ -291,11 +490,12 @@ def build_epidemics(conn, generated_at: str, names: Names, start: date | None = 
             by_c.setdefault(c, []).append(it)
     ov_rows = {r["iso"]: r for r in conn.execute("SELECT * FROM overviews")}
     src_rows = rows_by_country(erows)
+    geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     overviews = {}
     for iso in sorted(by_c):
         its = by_c[iso]
         o = ov_rows.get(iso)
-        if o and o["zh"] and o["en"] and overview_current(o, src_rows.get(iso, []), trans):
+        if o and o["zh"] and o["en"] and overview_current(o, src_rows.get(iso, []), trans, iso, geo):
             overviews[iso] = {"zh": o["zh"], "en": o["en"], "items": len(its), "updated": o["updated"], "ai": True}
         else:
             # no AI overview, or one made from items CDC has since corrected, added or removed, or from a translation

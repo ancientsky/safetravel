@@ -202,14 +202,20 @@ function epiSection(d, token) {
       const sum = clean(en ? it.summary_en || it.summary_zh : it.summary_zh || it.summary_en);
       // one CDC report about several countries has one short summary, which may be about another of them
       const many = new Set(it.countries.filter((c) => /^[A-Z]{2}$/.test(c))).size > 1;
+      // #53: English card says whether the item is an AI translation or CDC's Chinese original (not translated yet,
+      // or held back by the fact check), and links the original
+      const zhOnly = en && (it.ai !== true || !clean(it.headline_en) || clean(it.headline_en) === clean(it.headline_zh));
+      const tr = en ? h('span', { class: 'zh-label', 'data-testid': zhOnly ? 'tr-pending' : 'tr-ai',
+        text: t(zhOnly ? 'card_epi_tr_pending' : 'card_epi_tr_ai') }) : null;
       // the tag and the whole reminder are visible text, also on phones (no tooltip to hover, #58)
       return h('li', { class: 'epi-item' },
         h('time', { datetime: fmtDay(it.date), text: fmtDay(it.date) }),
         h('div', {},
-          h('p', { class: 'epi-title' }, head, many ? [' ', h('span', { class: 'epi-multi', 'data-testid': 'epi-multi', text: t('card_epi_multi') })] : null),
+          tr,
+          h('p', { class: 'epi-title', ...(zhOnly ? { lang: ZH } : {}) }, head, many ? [' ', h('span', { class: 'epi-multi', 'data-testid': 'epi-multi', text: t('card_epi_multi') })] : null),
           many ? h('p', { class: 'epi-multi-note', 'data-testid': 'epi-multi-note', text: t('card_epi_multi_tip') }) : null,
-          sum ? h('p', { class: 'epi-sum', text: sum }) : null,
-          safeHref(it.url) ? extLink(it.url, t('card_epi_link')) : null));
+          sum ? h('p', { class: 'epi-sum', ...(zhOnly ? { lang: ZH } : {}), text: sum }) : null,
+          safeHref(it.url) ? extLink(it.url, t(en ? 'card_epi_link_orig' : 'card_epi_link')) : null));
     })));
   }).catch(() => {
     if (token !== renderToken) return;

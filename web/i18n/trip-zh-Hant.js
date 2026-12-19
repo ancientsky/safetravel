@@ -457,4 +457,8 @@ export default {
   csv_rs_refresh_failed: '最近一次更新失敗，沿用上次成功下載的資料',
   csv_rs_fetch_time_unknown: '下載時間不明',
   csv_rs_meta_unavailable: '資料時間檔無法載入，下載時間不明',
+  // #53: translation status of Taiwan CDC outbreak items (shown only in English)
+  card_epi_tr_ai: 'AI 翻譯 · 以中文原文為準',
+  card_epi_tr_pending: '譯文待確認 · 顯示中文原文',
+  card_epi_link_orig: '疾管署原文',
 };

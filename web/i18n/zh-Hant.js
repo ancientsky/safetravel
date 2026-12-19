@@ -652,4 +652,11 @@ export default {
   watch_no_current: '目前沒有經審查確認的現行疫區航線。',
   watch_past_heading: '不列為現況（未確認、歷史、待審查或待複核）',
   watch_disclaimer: '航線是依航班資料推估旅客可能的移動路徑，不代表疫情已傳到這些地點。',
+  // #53: translation status of Taiwan CDC digests on English pages (shown only in English)
+  tr_ai_tag: 'AI 翻譯 · 以中文原文為準',
+  tr_pending_tag: '譯文待確認 · 顯示中文原文',
+  tr_source_orig: '疾管署原文',
+  // #55: AI country overview withheld until it is regenerated from the current notices
+  ov_pending_chip: 'AI 概況更新中',
+  spot_ov_pending: '更新中',
 };

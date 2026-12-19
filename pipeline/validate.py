@@ -111,7 +111,7 @@ def _alert_items(v, where, alerts, diseases):
 
 def check_alerts(v: V, a):
     w = "alerts.json"
-    if not v.keys(w, a, ["generated_at", "levels", "diseases", "global", "countries", "unmapped"]):
+    if not v.keys(w, a, ["generated_at", "levels", "diseases", "global", "country_count", "countries", "unmapped"]):
         return
     v.pat(w, a["generated_at"], TS, "generated_at")
     if v.keys(w + ".levels", a["levels"], ["1", "2", "3"]):
@@ -131,22 +131,45 @@ def check_alerts(v: V, a):
         v.err(w, "diseases must be an object")
         dis = {}
     gl = a["global"]
-    gkeys = set()
+    gkeys, gexcl, gall = set(), {}, set()
     if isinstance(gl, list):
         for i, g in enumerate(gl):
-            if v.keys(f"{w}.global[{i}]", g, ["disease", "level", "effective", "countries"], ["applied_to_all"]):
+            gw = f"{w}.global[{i}]"
+            if v.keys(gw, g, ["disease", "level", "effective", "countries", "status"],
+                      ["applied_to_all", "basis", "source_url", "source_text", "verified_by", "verified_at", "excluded"]):
                 v.typ(w, g["level"], int, "global.level")
                 v.pat(w, g["effective"], DATE, "global.effective")
                 v.typ(w, g["countries"], int, "global.countries")
                 if g["disease"] not in dis:
                     v.err(w, f"global disease {g['disease']!r} missing from diseases")
-                gkeys.add((g["disease"], g["level"]))
+                gall.add((g["disease"], g["level"]))
+                # #62: worldwide scope is declared by CDC and verified by a person, never inferred from a count
+                if g.get("status") == "confirmed":
+                    for f in ("source_url", "source_text", "verified_by", "verified_at"):
+                        if not isinstance(g.get(f), str) or not g.get(f):
+                            v.err(gw, f"confirmed global advisory needs {f}")
+                    if isinstance(g.get("source_url"), str) and not CDC_URL.match(g["source_url"]):
+                        v.err(gw, "source_url must be https on cdc.gov.tw")
+                    v.pat(gw, g.get("verified_at", ""), DATE, "verified_at")
+                    ex = g.get("excluded", [])
+                    if not isinstance(ex, list) or not all(isinstance(c, str) and ISO2.match(c) for c in ex):
+                        v.err(gw, "excluded must be a list of ISO alpha-2")
+                        ex = []
+                    gkeys.add((g["disease"], g["level"]))
+                    gexcl[(g["disease"], g["level"])] = set(ex)
+                elif g.get("status") == "unconfirmed":
+                    if not isinstance(g.get("basis"), str) or not g.get("basis"):
+                        v.err(gw, "unconfirmed global candidate needs a basis (the evidence it was listed on)")
+                else:
+                    v.err(gw, f"status must be 'confirmed' or 'unconfirmed', got {g.get('status')!r}")
     else:
         v.err(w, "global must be a list")
     cs = a["countries"]
     if not isinstance(cs, dict):
         v.err(w, "countries must be an object")
         cs = {}
+    if "country_count" in a and (not isinstance(a["country_count"], int) or isinstance(a["country_count"], bool) or a["country_count"] != len(cs)):
+        v.err(w, f"country_count {a['country_count']!r} != number of countries {len(cs)}")
     for iso, c in cs.items():
         cw = f"{w}.countries.{iso}"
         if not ISO2.match(iso):
@@ -165,8 +188,14 @@ def check_alerts(v: V, a):
         if lv and c["max_level"] != max(lv):
             v.err(cw, f"max_level {c['max_level']} != max of alerts {max(lv)}")
         for x in c["alerts"]:
-            if isinstance(x, dict) and (x.get("disease"), x.get("level")) in gkeys and not x.get("global"):
+            if not isinstance(x, dict):
+                continue
+            k = (x.get("disease"), x.get("level"))
+            if k in gkeys and iso not in gexcl.get(k, ()) and not x.get("global"):
                 v.err(cw, f"global advisory {x.get('disease')!r} must carry global: true")
+            if x.get("global") and (k not in gkeys or iso in gexcl.get(k, ())):
+                v.err(cw, f"{x.get('disease')!r} level {x.get('level')} carries global: true without a confirmed "
+                          "declaration in alerts.json global (#62)")
     um = a["unmapped"]
     if isinstance(um, list):
         for i, c in enumerate(um):

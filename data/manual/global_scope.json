@@ -1,0 +1,19 @@
+{
+  "_comment": "Travel-health advisories that Taiwan CDC itself publishes as applying worldwide (#62). Only a declaration listed here, with the CDC wording, its source page and who checked it when, makes alerts.json mark the rows of that disease + level with \"global\": true. A disease + level that CDC merely lists for many countries (>= 150) without such a declaration stays an ordinary national row in each listed country and appears in alerts.json \"global\" with status \"unconfirmed\". A declaration never adds the advisory to a place CDC does not list.",
+  "_fields": {
+    "disease": "alert_disease exactly as in TCDCTravelAlertAll.csv, e.g. 新冠併發重症",
+    "level": "1, 2 or 3",
+    "scope": "must be \"global\"",
+    "source_url": "https://www.cdc.gov.tw/... page where CDC states the worldwide scope",
+    "source_text": "CDC's own wording of the scope, copied from that page (e.g. 全球：第一級注意)",
+    "verified_by": "name or role of the person who compared the page with this entry",
+    "verified_at": "YYYY-MM-DD (Asia/Taipei) of that check",
+    "exclude": "optional list of ISO alpha-2 codes CDC names as excluded; their rows stay national rows"
+  },
+  "_example": {
+    "disease": "新冠併發重症", "level": 1, "scope": "global",
+    "source_url": "https://www.cdc.gov.tw/CountryEpidLevel/Index/...",
+    "source_text": "(CDC wording here)", "verified_by": "(name)", "verified_at": "YYYY-MM-DD", "exclude": []
+  },
+  "declarations": []
+}

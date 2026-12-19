@@ -373,13 +373,19 @@ function newsItem(it, sel, role = '', of = null) {
   const thread = role === 'update' ? `<span class="n-update" data-testid="news-update">${esc(t('m_news_update'))}</span>`
     : role === 'earlier' ? `<span class="n-earlier" data-testid="news-earlier">${esc(t('m_news_earlier', { date: fmtDay(of?.date) }))}</span>` : '';
   const exBlock = ex ? `<div class="n-excerpt" data-testid="news-excerpt"${isEn() ? '' : ' lang="zh-Hant"'}><b>${esc(t('m_news_excerpt', { c: countryName(iso) }))}</b>${esc(ex)}</div>` : '';
+  // #53: in English, an AI translation says so; an item not translated yet (or held back by the fact check) says the
+  // Chinese original is shown; both link CDC's Chinese original
+  const en = getLang() === 'en';
+  const zhOnly = en && (!it.ai || h.fallback || s.fallback);
+  const tr = !en ? (it.ai ? `<span class="n-ai">${esc(t('m_ai'))}</span>` : '')
+    : `<span class="n-ai" data-testid="${zhOnly ? 'tr-pending' : 'tr-ai'}">${esc(t(zhOnly ? 'tr_pending_tag' : 'tr_ai_tag'))}</span>`;
   return `<li class="n-item${role === 'earlier' ? ' is-earlier' : ''}" data-nid="${esc(it.id)}">
-      <div class="n-meta"><span class="mono">${esc(fmtDay(it.date))}</span>${it.ai ? `<span class="n-ai">${esc(t('m_ai'))}</span>` : ''}<span>${esc(pick(it, 'disease').text)}</span>${tag}${thread}</div>
-      <h3>${esc(h.text)}</h3>
+      <div class="n-meta"><span class="mono">${esc(fmtDay(it.date))}</span>${tr}<span>${esc(pick(it, 'disease').text)}</span>${tag}${thread}</div>
+      <h3${en && h.fallback ? ' lang="zh-Hant"' : ''}>${esc(h.text)}</h3>
       ${exBlock}
       ${tip ? `<p class="n-multi-note" data-testid="news-multi-note">${esc(tip)}</p>` : ''}
-      <p>${ex ? `<span class="n-sum-label">${esc(t('m_news_sum_label'))}</span>` : ''}${esc(truncate(s.text, 220))}</p>
-      <div class="n-foot">${isos.map((c) => chip(c)).join('')}${url ? `<a class="m-chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(t(multi ? 'm_source_full' : 'm_source'))} ↗</a>` : ''}</div>
+      <p${en && s.fallback ? ' lang="zh-Hant"' : ''}>${ex ? `<span class="n-sum-label"${en && s.fallback ? ' lang="en"' : ''}>${esc(t('m_news_sum_label'))}</span>` : ''}${esc(truncate(s.text, 220))}</p>
+      <div class="n-foot">${isos.map((c) => chip(c)).join('')}${url ? `<a class="m-chip" href="${esc(url)}" target="_blank" rel="noopener">${esc(t(multi ? 'm_source_full' : en ? 'tr_source_orig' : 'm_source'))} ↗</a>` : ''}</div>
     </li>`;
 }
 

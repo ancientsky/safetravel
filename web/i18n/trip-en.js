@@ -457,4 +457,8 @@ export default {
   csv_rs_refresh_failed: 'the last refresh failed; data from the last successful download',
   csv_rs_fetch_time_unknown: 'download time unknown',
   csv_rs_meta_unavailable: 'data-time file not loaded; download time unknown',
+  // #53: translation status of Taiwan CDC outbreak items on the English card
+  card_epi_tr_ai: 'AI translation · Chinese original prevails',
+  card_epi_tr_pending: 'Translation pending · Chinese original shown',
+  card_epi_link_orig: 'Taiwan CDC original (Chinese)',
 };

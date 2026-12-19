@@ -633,7 +633,7 @@ export default {
   // #58 round 3: this country's passage of a multi-country notice; later notice next to the earlier one
   m_news_excerpt: ({ c }) => `About ${c} (passage of the Taiwan CDC text, AI translation)`,
   m_news_sum_label: 'Summary of the whole notice (may be about other countries): ',
-  m_source_full: 'Full Taiwan CDC text',
+  m_source_full: 'Full Taiwan CDC text (Chinese)',
   m_news_update: 'Later update',
   m_news_earlier: ({ date }) => `Earlier report (newer notice on the same disease on ${date}, above)`,
   // #51: outbreak route watch: confirmation level, owner, review; only confirmed + reviewed sets are current
@@ -655,4 +655,11 @@ export default {
   watch_no_current: 'No reviewed, current outbreak routes right now.',
   watch_past_heading: 'Not current (unconfirmed, past, awaiting review or past review date)',
   watch_disclaimer: 'Routes estimate where travellers may go, from flight data. They do not mean the outbreak has spread to these places.',
+  // #53: translation status of Taiwan CDC digests on English pages (AI translation vs. Chinese original shown)
+  tr_ai_tag: 'AI translation · Chinese original prevails',
+  tr_pending_tag: 'Translation pending · Chinese original shown',
+  tr_source_orig: 'Taiwan CDC original (Chinese)',
+  // #55: AI country overview withheld until it is regenerated from the current notices
+  ov_pending_chip: 'AI overview updating',
+  spot_ov_pending: 'Updating',
 };

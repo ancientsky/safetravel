@@ -94,6 +94,14 @@ CREATE TABLE IF NOT EXISTS ai_failures (
   PRIMARY KEY (kind, key)
 );
 
+CREATE TABLE IF NOT EXISTS translation_reviews (  -- a person compared a flagged translation with the Chinese (#53)
+  kind TEXT NOT NULL,                   -- digest | warning
+  key TEXT NOT NULL,                    -- epidemics.content_hash | mofa text hash
+  text_hash TEXT NOT NULL,              -- hash of the exact translation accepted; a changed text needs a new review
+  reviewed_by TEXT, reviewed_at TEXT, notes TEXT,
+  PRIMARY KEY (kind, key, text_hash)
+);
+
 CREATE TABLE IF NOT EXISTS run_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   started TEXT, finished TEXT, command TEXT, status TEXT, details TEXT
@@ -159,6 +167,17 @@ def put_translation(conn, content_hash: str, *, headline_en, summary_zh, summary
         " model=excluded.model, created_at=excluded.created_at",
         (content_hash, headline_en, summary_zh, summary_en, description_en, model, C.iso_ts()))
     conn.commit()
+
+
+def put_review(conn, kind: str, key: str, text_hash: str, reviewed_by: str, notes: str = "") -> None:
+    conn.execute("INSERT OR REPLACE INTO translation_reviews(kind,key,text_hash,reviewed_by,reviewed_at,notes)"
+                 " VALUES(?,?,?,?,?,?)", (kind, key, text_hash, reviewed_by, C.iso_ts(), notes))
+    conn.commit()
+
+
+def reviewed(conn, kind: str) -> set[tuple[str, str]]:
+    """{(key, text_hash)} of translations of this kind a person accepted."""
+    return {(r[0], r[1]) for r in conn.execute("SELECT key, text_hash FROM translation_reviews WHERE kind=?", (kind,))}
 
 
 def put_overview(conn, iso: str, items_hash: str, zh: str, en: str, n_items: int, model: str) -> None:

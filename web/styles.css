@@ -572,6 +572,8 @@ a { color: var(--cyan); }
 .chip-ai i { font-style: normal; animation: blink 2s ease-in-out infinite; }
 .chip-auto { color: var(--fg-mute); border: 1px dashed var(--border); }
 .chip-ai-mini { margin: 0; padding: 0 6px; font-size: calc(10px * var(--ts)); color: var(--cyan); border: 1px solid rgba(var(--cyan-rgb), .55); }
+/* #55: AI overview withheld until regenerated (map panel, spotlight) */
+.chip-pending, .chip-ai-mini.chip-pending { color: var(--warn-text); border: 1px dashed var(--warn-text); background: none; box-shadow: none; }
 
 /* ---------- legend ---------- */
 .legend {
