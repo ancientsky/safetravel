@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
@@ -351,6 +352,176 @@ def recent_epidemics(index: dict, days: int = RECENT_DAYS) -> dict:
             "details_dir": index["details_dir"], "items": items}
 
 
+# ------------------------------------------------------- per-country excerpts of multi-country notices (#58)
+# One CDC notice can cover several countries (the CSV row's ISO list = its official scope) while its one-line summary is
+# about one of them. For the country cards, each listed country gets the sentences of the official Chinese text that
+# name it, by rule; English only when the stored translation has a matching passage that passes a check. Every
+# excerpt is a verbatim slice of the stored text (validate checks that), never a rewrite. No excerpt → the card shows
+# the "multi-country report" note and the link to the full text.
+EXCERPT_ALIASES = {  # names the notices use besides countries.json (zh, en)
+    "US": (["美國"], ["United States", "USA", "U.S."]), "GB": (["英國"], ["United Kingdom", "UK", "Britain"]),
+    "KR": (["韓國", "南韓"], ["South Korea", "Republic of Korea"]), "KP": (["北韓"], ["North Korea"]),
+    "CD": (["剛果民主共和國", "剛果(金)", "民主剛果", "DRC"], ["Democratic Republic of the Congo", "DR Congo", "DRC"]),
+    "CG": (["剛果共和國", "剛果(布)"], ["Republic of the Congo"]), "AU": (["澳洲", "澳大利亞"], ["Australia"]),
+    "CZ": (["捷克"], ["Czechia", "Czech Republic"]), "AE": (["阿聯", "阿拉伯聯合大公國"], ["United Arab Emirates", "UAE"]),
+    "SA": (["沙烏地阿拉伯", "沙國"], ["Saudi Arabia"]), "NL": (["荷蘭"], ["Netherlands"]), "PH": (["菲律賓"], ["Philippines"]),
+    "MM": (["緬甸"], ["Myanmar"]), "LA": (["寮國"], ["Laos"]), "CN": (["中國大陸", "中國"], ["China", "Mainland China"]),
+    "VN": (["越南"], ["Vietnam", "Viet Nam"]), "DO": (["多明尼加"], ["Dominican Republic"]), "TR": (["土耳其"], ["Türkiye", "Turkey"]),
+}
+_RADICAL = {"⺠": "民", "⻔": "門", "⻑": "長", "⻄": "西", "⻘": "青", "⻝": "食", "⻢": "馬", "⻤": "鬼"}
+
+
+def _fold1(text: str) -> str:
+    """Same-length fold for name matching: CJK radical look-alikes → the normal character (offsets stay valid)."""
+    out = []
+    for ch in text:
+        if ch in _RADICAL:
+            ch = _RADICAL[ch]
+        elif 0x2F00 <= ord(ch) <= 0x2FDF:
+            n = unicodedata.normalize("NFKC", ch)
+            ch = n if len(n) == 1 else ch
+        out.append(ch)
+    return "".join(out)
+
+
+def excerpt_names(countries: dict | None = None) -> dict[str, tuple[list[str], list[str]]]:
+    """iso → (Chinese names, English names) for matching: countries.json (zh / en) + EXCERPT_ALIASES."""
+    if countries is None:
+        countries = C.load_json(C.web_data() / "countries.json", {}) or {}
+    out: dict[str, tuple[list[str], list[str]]] = {}
+    for iso, c in countries.items():
+        if re.fullmatch(r"[A-Z]{2}", iso) and isinstance(c, dict):
+            out[iso] = ([x for x in [c.get("zh")] if x], [x for x in [c.get("en")] if x])
+    for iso, (zh, en) in EXCERPT_ALIASES.items():
+        z, e = out.setdefault(iso, ([], []))
+        z.extend(x for x in zh if x not in z)
+        e.extend(x for x in en if x not in e)
+    return out
+
+
+def _matcher(names: dict, lang: int):
+    """Regex over every country name of one language; longest first, so 印度尼西亞 is not 印度 and the DRC not CG."""
+    pairs = sorted({(n, iso) for iso, v in names.items() for n in v[lang] if len(n) >= 2}, key=lambda p: -len(p[0]))
+    owner = {}
+    for n, iso in pairs:
+        owner.setdefault(n, iso)
+    alt = "|".join(re.escape(n) for n in owner)
+    rx = re.compile(alt) if lang == 0 else re.compile(rf"(?<![A-Za-z])(?:{alt})(?![A-Za-z])")
+    return rx, owner
+
+
+def _mentions(rx, owner, text: str) -> set[str]:
+    return {owner[m.group(0)] for m in rx.finditer(_fold1(text))}
+
+
+_ANAPHORA = re.compile(r"^\s*(另|此外|而)?(該國|該州|該地|當地|其|同時該國)")
+_CONTINUES = re.compile(r"^\s*(目前|累計|截至|另|此外|該國|該州|該地|當地|當局|其中|同時)")  # a paragraph that goes on about the same place
+
+
+def _zh_units(text: str) -> list[str]:
+    """Sentences of the Chinese text (ending in 。！？), verbatim, whitespace kept at the end of each."""
+    return [u for u in re.findall(r"[^。！？]+[。！？]?\s*", text) if u.strip()]
+
+
+def _paragraphs(text: str) -> list[str]:
+    """Paragraphs: CDC separates them with a space or line break after the full stop."""
+    return [p for p in re.split(r"(?<=[。！？])\s+", text) if p.strip()]
+
+
+def _en_units(text: str) -> list[str]:
+    return [u for u in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9“\"(])", text) if u.strip()]
+
+
+def _nums(text: str, zh: bool) -> set[int]:
+    """Whole numbers of 100 or more, not dates (12/5) or decimals; 4萬1,515 → 41515."""
+    out = set()
+    pat = r"(?<![\d./,])(\d+(?:,\d{3})*)(?:萬(\d+(?:,\d{3})*)?)?(?![\d/]|[.,]\d)" if zh else r"(?<![\d./,])(\d+(?:,\d{3})*)(?![\d/]|[.,]\d)"
+    for m in re.finditer(pat, text):
+        v = int(m.group(1).replace(",", ""))
+        if zh and "萬" in m.group(0):
+            v = v * 10000 + int((m.group(2) or "0").replace(",", ""))
+        if v >= 100:
+            out.add(v)
+    return out
+
+
+def country_excerpt(desc_zh: str, desc_en: str, iso: str, listed: list[str], names: dict, rx=None) -> dict | None:
+    """{"zh": [segments], "en": [segments]} for one listed country of a multi-country notice, or None.
+
+    zh: a paragraph that names `iso` and no other listed country, whole (with the paragraphs right after it that name
+    no listed country and open as a continuation: 目前 / 累計 / 另 / 該國 …); in a paragraph that names several, the
+    sentences that name `iso` plus a directly following sentence that refers back to it (該國 / 當地 …) and names no
+    other listed country. en: the run of translated sentences from one that names `iso` up to the next that names
+    another listed country — kept only when the zh excerpt exists and both contain the same numbers of 100 or more.
+    """
+    rz, oz = rx[0] if rx else _matcher(names, 0)
+    re_, oe = rx[1] if rx else _matcher(names, 1)
+    others = set(listed) - {iso}
+    segs: list[str] = []
+    whole = False  # the previous paragraph was about `iso` alone: a following paragraph naming no country continues it
+    for para in _paragraphs(desc_zh or ""):
+        men = _mentions(rz, oz, para)
+        if (iso in men and not (men & others)) or (whole and not (men & set(listed)) and _CONTINUES.match(para)):
+            segs.append(para.strip())
+            whole = True
+            continue
+        whole = False
+        if iso not in men:
+            continue
+        take = False
+        for u in _zh_units(para):
+            um = _mentions(rz, oz, u)
+            if iso in um or (take and not (um & others) and _ANAPHORA.match(u)):
+                segs.append(u.strip())
+                take = True
+            else:
+                take = False
+    if not segs:
+        return None
+    en: list[str] = []
+    run = False
+    for u in _en_units(desc_en or ""):
+        um = _mentions(re_, oe, u)
+        if iso in um:
+            run = True
+        elif um & others:
+            run = False
+        if run:
+            en.append(u.strip())
+    if en and _nums("".join(segs), True) != _nums(" ".join(en), False):
+        en = []  # the translation does not line up with the Chinese excerpt: no English excerpt
+    return {"zh": segs, "en": en}
+
+
+def country_excerpts(items: list[dict], names: dict | None = None) -> dict[str, dict]:
+    """{item id: {iso: {"zh": [..], "en": [..]}}} for the multi-country items of build_epidemics()."""
+    names = names if names is not None else excerpt_names()
+    rx = (_matcher(names, 0), _matcher(names, 1))
+    out: dict[str, dict] = {}
+    for it in items:
+        listed = list(it.get("countries") or [])
+        if len(listed) < 2:
+            continue
+        per = {}
+        for iso in listed:
+            ex = country_excerpt(it.get("description_zh") or "", it.get("description_en") or "", iso, listed, names, rx)
+            if ex:
+                per[iso] = ex
+        if per:
+            out[it["id"]] = per
+    return out
+
+
+def add_country_excerpts(items: list[dict], details: dict[str, dict], names: dict | None = None) -> None:
+    """Put each country's excerpt into its own epidemics/<ISO>.json entry: {"zh", "en", "excerpt": {"zh": [segments],
+    "en": [segments]}} (en may be empty). The country card loads that file only when it shows a multi-country item."""
+    for iid, per in country_excerpts(items, names).items():
+        for iso, ex in per.items():
+            entry = details.get(iso, {}).get(iid)
+            if entry is not None:
+                entry["excerpt"] = ex
+
+
 def write_epidemic_details(out_dir: Path, details: dict[str, dict]) -> None:
     """Write <out_dir>/epidemics/<KEY>.json and delete *.json files from earlier runs that were not rewritten."""
     d = Path(out_dir) / DETAILS_DIR.rstrip("/")
@@ -503,6 +674,7 @@ def export_all(conn, out_dir=None) -> dict:
     C.write_json(out_dir / "alerts.json", alerts)
     C.write_json(out_dir / "epidemics.json", epid)
     C.write_json(out_dir / "epidemics-recent.json", recent_epidemics(epid))
+    add_country_excerpts(epid_full["items"], epid_details)  # #58
     write_epidemic_details(out_dir, epid_details)
     if flights is not None:
         C.write_json(out_dir / "flights.json", flights)

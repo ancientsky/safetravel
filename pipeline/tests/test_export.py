@@ -146,7 +146,8 @@ def test_full_text_split_and_validation(loaded):
         assert multi["id"] in det[c]
     for i in e["items"]:
         for k in (i["countries"] or ["_global"]):
-            assert set(det[k][i["id"]]) == {"zh", "en"}
+            assert set(det[k][i["id"]]) - {"excerpt"} == {"zh", "en"}  # excerpt: multi-country items only (#58)
+            assert "excerpt" not in det[k][i["id"]] or len(i["countries"]) > 1
             assert i["has_full"] == bool(det[k][i["id"]]["zh"] or det[k][i["id"]]["en"])
     assert validate.validate_dir(C.web_data()) == []
 

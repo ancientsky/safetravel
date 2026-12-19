@@ -259,6 +259,25 @@ def check_epidemics(v: V, e, alerts):
             v.err(w, f"country {iso} has items but no overview")
 
 
+def check_excerpt(v: V, where: str, val: dict) -> None:
+    """A country excerpt of a multi-country notice (#58): {"zh": [segments], "en": [segments]}, every segment a verbatim,
+    non-empty slice of the entry's own official Chinese text / stored translation (never rewritten), zh not empty."""
+    ex = val.get("excerpt")
+    if not v.keys(where + ".excerpt", ex, ["zh", "en"]) or any(k not in ex for k in ("zh", "en")):
+        return
+    for lang in ("zh", "en"):
+        segs = ex[lang]
+        src = val.get(lang) if isinstance(val.get(lang), str) else ""
+        if not isinstance(segs, list) or not all(isinstance(x, str) and x.strip() for x in segs):
+            v.err(where, f"excerpt.{lang} must be a list of non-empty strings")
+            continue
+        for x in segs:
+            if x not in src:
+                v.err(where, f"excerpt.{lang} segment is not in the {lang} text: {x[:24]!r}")
+    if isinstance(ex["zh"], list) and not ex["zh"]:
+        v.err(where, "excerpt.zh is empty")
+
+
 def check_epidemic_details(v: V, d: Path, e):
     """epidemics/<KEY>.json files must agree with epidemics.json (ids, has_full, per-country placement)."""
     w = "epidemics/"
@@ -284,9 +303,11 @@ def check_epidemic_details(v: V, d: Path, e):
             continue
         files[p.stem] = body
         for iid, val in body.items():
-            if v.keys(f"{w}{p.name}.{iid}", val, ["zh", "en"]):
-                v.typ(f"{w}{p.name}", val["zh"], str, f"{iid}.zh")
-                v.typ(f"{w}{p.name}", val["en"], str, f"{iid}.en")
+            if v.keys(f"{w}{p.name}.{iid}", val, ["zh", "en"], ["excerpt"]):
+                v.typ(f"{w}{p.name}", val.get("zh"), str, f"{iid}.zh")
+                v.typ(f"{w}{p.name}", val.get("en"), str, f"{iid}.en")
+                if "excerpt" in val:
+                    check_excerpt(v, f"{w}{p.name}.{iid}", val)
     ids = {it.get("id") for it in items if isinstance(it, dict)}
     for key, body in files.items():
         for iid in body:
