@@ -215,6 +215,7 @@ python -m pipeline arrivals --offline data/raw/flights/latest/tdx_fids_tpe.json 
 python -m pipeline watch                  # 重建疫區航線 web/data/watch.json
 python -m pipeline warnings               # 重建旅遊警示 web/data/warnings.json（用 data/raw/boca/ 的樣本）
 python -m pipeline pending --out /tmp/pend   # 列出待翻譯的疫情資訊與旅遊警示（翻譯流程見 TRANSLATION_GUIDE）
+python -m pipeline static                 # 重建 web/data/sources.json（各檔來源與授權）與 static.html（免 JavaScript 精簡版）
 python -m pipeline validate               # 依資料合約檢查 web/data
 python -m pytest pipeline/tests -q        # 單元測試
 python -m http.server -d web 8080         # 預覽：http://localhost:8080/
@@ -251,7 +252,7 @@ npm ci && npm run vendor && node scripts/check-d3.mjs  # 重建 web/vendor/（D3
 
 - **程式碼**：著作權屬衛生福利部疾病管制署，依 [Apache License 2.0](LICENSE) 授權；著作權與第三方元件說明見 [NOTICE](NOTICE)。
 - **資料**：疾管署、外交部領事事務局、中央氣象署與交通部 TDX 資料依[政府資料開放授權條款](https://data.gov.tw/license)使用，陸委會燈號摘錄自其公告，著作權屬原機關所有；使用時請標示來源與資料時間。
-- **第三方資料**：`web/data/airports.json` 衍生自 [OpenFlights](https://openflights.org/data.html) 機場資料、`web/data/countries.json` 衍生自 [world-countries](https://github.com/mledoze/countries)，兩者依 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供（請標示來源）；世界地圖輪廓來自 [world-atlas](https://github.com/topojson/world-atlas)（Natural Earth，公眾領域）；D3、topojson-client 為 ISC 授權。疫區航線的每月航班數為人工自 [FlightConnections](https://www.flightconnections.com/) 摘錄，僅列少量航點，轉載範圍尚待確認。以上各來源也列在使用說明「資料來源」表。
+- **第三方資料**：`web/data/airports.json` 衍生自 [OpenFlights](https://openflights.org/data.html) 機場資料、`web/data/countries.json` 衍生自 [world-countries](https://github.com/mledoze/countries)，兩者依 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供（請標示來源）；世界地圖輪廓來自 [world-atlas](https://github.com/topojson/world-atlas)（Natural Earth，公眾領域）；D3、topojson-client 為 ISC 授權。疫區航線的每月航班數為人工自 [FlightConnections](https://www.flightconnections.com/) 摘錄，僅列少量航點，轉載範圍尚待確認。以上各來源也列在使用說明「資料來源」表；每個資料檔的大小、SHA-256、資料時間、來源與授權列在 `web/data/sources.json`，不需 JavaScript 的精簡版為 `web/data/static.html`。
 
 ---
 
@@ -337,6 +338,7 @@ python -m pipeline arrivals --offline data/raw/flights/latest/tdx_fids_tpe.json 
 python -m pipeline watch                  # rebuild web/data/watch.json
 python -m pipeline warnings               # rebuild web/data/warnings.json from the data/raw/boca/ fixtures
 python -m pipeline pending --out /tmp/pend   # untranslated digests and travel warnings (see TRANSLATION_GUIDE)
+python -m pipeline static                 # rebuild web/data/sources.json (per-file sources, licences) and static.html (no-JavaScript page)
 python -m pipeline validate && python -m pytest pipeline/tests -q
 python -m http.server -d web 8080         # http://localhost:8080/
 node tests/smoke.mjs http://localhost:8080/
@@ -368,4 +370,4 @@ Unofficial visualisation of public data — **not medical advice**. Rely on the 
 
 ### Licence
 
-Code: © Taiwan Centers for Disease Control, licensed under the [Apache License 2.0](LICENSE); copyright and third-party notices in [NOTICE](NOTICE). Data: Taiwan CDC, MOFA BOCA, CWA and MOTC TDX data under the [Open Government Data License](https://data.gov.tw/license), MAC ratings quoted from its announcements, © the respective agencies — please credit the source and data date. Third-party data: `web/data/airports.json` derives from [OpenFlights](https://openflights.org/data.html) airports and `web/data/countries.json` from [world-countries](https://github.com/mledoze/countries), both provided under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) (credit the source); map outlines from [world-atlas](https://github.com/topojson/world-atlas) (Natural Earth, public domain); D3 and topojson-client are ISC. Monthly flight counts of the outbreak route watch are excerpted by hand from [FlightConnections](https://www.flightconnections.com/) for a few routes; the extent of reuse permitted is still to be confirmed. The help page's source table lists the same sources.
+Code: © Taiwan Centers for Disease Control, licensed under the [Apache License 2.0](LICENSE); copyright and third-party notices in [NOTICE](NOTICE). Data: Taiwan CDC, MOFA BOCA, CWA and MOTC TDX data under the [Open Government Data License](https://data.gov.tw/license), MAC ratings quoted from its announcements, © the respective agencies — please credit the source and data date. Third-party data: `web/data/airports.json` derives from [OpenFlights](https://openflights.org/data.html) airports and `web/data/countries.json` from [world-countries](https://github.com/mledoze/countries), both provided under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) (credit the source); map outlines from [world-atlas](https://github.com/topojson/world-atlas) (Natural Earth, public domain); D3 and topojson-client are ISC. Monthly flight counts of the outbreak route watch are excerpted by hand from [FlightConnections](https://www.flightconnections.com/) for a few routes; the extent of reuse permitted is still to be confirmed. The help page's source table lists the same sources; each data file's size, SHA-256, data time, sources and licence are listed in `web/data/sources.json`, and `web/data/static.html` is a basic page that needs no JavaScript.

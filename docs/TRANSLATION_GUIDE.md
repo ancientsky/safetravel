@@ -63,11 +63,15 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    while anything is listed). Each `check:` line names a month or number of CDC's Chinese (CDC forms such as 8萬4,369,
    1.6萬, 5成, 去(2025)年 are normalised first) that is missing from `headline_en` / `description_en` / `en`: compare by
    hand and fix the English, unless the number is written as a word or the date is only rephrased (2023-24年 → 2023–24).
-   A normal import (without `--check`) still imports every valid item and only prints the list; it blocks nothing.
+   The same files are also checked for polarity: 陰性/陽性 ↔ negative/positive, 無/未 ↔ no/not/none, 解除 ↔ lifted,
+   increase ↔ decrease (summaries for reversals only). A normal import blocks every flagged item, prints it as
+   `blocked: <key> … | reason` and imports the rest; the blocked item stays pending (or keeps its old translation).
+   Fix the English and import again, or, when a person has compared the two and the English is right, add
+   `--accept <key>` (content hash or epidemic id; for travelmed the printed `tm-…` key).
 6. **Import, export, verify**
    ```bash
    python pipeline/import_translations.py translations /tmp/pend/translations/out --model claude-haiku-routine
-   python pipeline/import_translations.py overviews /tmp/pend/overviews/out/all.json --model claude-sonnet-routine
+   python pipeline/import_translations.py overviews /tmp/pend/overviews/out/all.json --model claude-sonnet-routine   # checked against /tmp/pend/overviews/hashes.json (--hashes); "changed since pending" countries are left for the next run
    [ -f /tmp/pend/diseases/out/names.json ] && python pipeline/import_translations.py diseases /tmp/pend/diseases/out/names.json --model claude-routine
    python pipeline/import_translations.py warnings /tmp/pend/warnings/out --model claude-haiku-routine
    [ -f /tmp/pend/travelmed/out/lines.json ] && python pipeline/import_translations.py travelmed /tmp/pend/travelmed/out/lines.json

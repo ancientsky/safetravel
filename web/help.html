@@ -262,7 +262,9 @@
           <tr><td><a href="https://openflights.org/data.html" target="_blank" rel="noopener">OpenFlights</a>・<a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">world-countries</a>・<a href="https://github.com/topojson/world-atlas" target="_blank" rel="noopener">world-atlas</a>（<a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>）</td><td>機場座標（OpenFlights，<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>）、國家代碼與名稱（world-countries，ODbL）、世界地圖輪廓（Natural Earth，公眾領域）；本站的 <code>airports.json</code>、<code>countries.json</code> 由這些資料衍生，依 ODbL 提供</td><td>不定期</td></tr>
         </tbody>
       </table>
-      <p class="note">英文翻譯與疫情摘要由 AI 產生（每天 11:52 處理新資料），可能有誤；出國前請以疾管署與外交部官方公告為準。匯入譯文前會比對原文的數字與月份，對不上的項目列出人工核對；疾管署以同一編號更正公告內容時，該國的 AI 綜合摘要會重新產生。</p>
+      <p class="note">英文翻譯與疫情摘要由 AI 產生（每天 11:52 處理新資料），可能有誤；出國前請以疾管署與外交部官方公告為準。匯入譯文前會比對原文的數字、月份與正負意義（陰性／陽性、無／未、解除、增加／減少）；對不上的項目不會上架，維持待翻譯（或沿用舊譯文），經人工核對後才匯入。疾管署新增、刪除或以同一編號更正公告，或譯文被更正時，該國舊的 AI 綜合摘要立即下架，改顯示「AI 概況更新中…請以下方疾管署公告為準」，直到重新產生。</p>
+      <p class="note">每個資料檔的大小、SHA-256、資料時間、來源、授權與可轉載範圍列在 <a href="data/sources.json"><code>data/sources.json</code></a>（署內鏡像也一併同步）；第三方資料保有各自授權，授權不明者標示「見來源網站」。</p>
+      <p class="note">瀏覽器關閉 JavaScript（或很舊的電視、公務機）時，各頁會出現「精簡版」連結（<a href="data/static.html"><code>data/static.html</code></a>）：列出資料時間、疾管署第三級與第二級目的地及疾病、外交部與陸委會紅色與橙色旅遊警示，並附官方網站連結；每次資料更新時重新產生。</p>
     </section>
 
     <section id="faq">
@@ -445,7 +447,9 @@
           <tr><td><a href="https://openflights.org/data.html" target="_blank" rel="noopener">OpenFlights</a> · <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">world-countries</a> · <a href="https://github.com/topojson/world-atlas" target="_blank" rel="noopener">world-atlas</a> (<a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a>)</td><td>Airport coordinates (OpenFlights, <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>), country codes and names (world-countries, ODbL), world map outlines (Natural Earth, public domain); this site's <code>airports.json</code> and <code>countries.json</code> are derived from them and provided under the ODbL</td><td>Occasionally</td></tr>
         </tbody>
       </table>
-      <p class="note">English translations and summaries are AI-generated (new items processed daily at 11:52) and may contain errors — check the official Taiwan CDC and MOFA notices before you travel. Before translations are imported, their numbers and months are compared with the Chinese and mismatches are listed for a person to check; when Taiwan CDC corrects a notice under the same ID, that country's AI overview is regenerated.</p>
+      <p class="note">English translations and summaries are AI-generated (new items processed daily at 11:52) and may contain errors — check the official Taiwan CDC and MOFA notices before you travel. Before a translation is imported, its numbers, months and polarity (negative/positive, no/not, lifted, increase/decrease) are compared with the Chinese; a mismatch is not published and stays pending (or keeps the old translation) until a person checks it. When Taiwan CDC adds, removes or corrects a notice under the same ID, or a translation is corrected, the country's old AI overview is withdrawn at once and “AI overview being updated… rely on the CDC notices below” is shown until it is regenerated.</p>
+      <p class="note">Each data file's size, SHA-256, data time, sources, licence and reuse scope are listed in <a href="data/sources.json"><code>data/sources.json</code></a> (also copied by the intranet mirror); third-party data keeps its own licence, and unknown ones say “see source”.</p>
+      <p class="note">With JavaScript off (or on very old TV or office browsers), every page links a basic page (<a href="data/static.html"><code>data/static.html</code></a>): data time, Taiwan CDC level 3 and 2 destinations with their diseases, MOFA / MAC red and orange travel warnings and links to the official sources; rebuilt with every data update.</p>
     </section>
 
     <section id="en-faq">
@@ -461,6 +465,6 @@
 
     <p class="foot-note">Unofficial aggregation; AI text may contain errors. Check official Taiwan CDC notices before you travel.</p>
   </main>
-  <noscript><p class="noscript">本頁需要啟用 JavaScript。This page needs JavaScript.<br><a href="https://www.cdc.gov.tw/">疾管署網站 Taiwan CDC: www.cdc.gov.tw</a></p></noscript>
+  <noscript><p class="noscript">本頁需要啟用 JavaScript。This page needs JavaScript.<br><a href="data/static.html">精簡版：等級與警示清單（不需 JavaScript）Basic page: levels and warnings, no JavaScript needed</a><br><a href="https://www.cdc.gov.tw/">疾管署網站 Taiwan CDC: www.cdc.gov.tw</a></p></noscript>
 </body>
 </html>

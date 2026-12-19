@@ -305,7 +305,8 @@ async function run(page, context) {
         const a = await res.json();
         const g = { disease: '新冠併發重症', level: 1, effective: '2023-11-01', area_zh: '', area_en: '', iso_sub: '', global: true };
         a.generated_at = '2026-12-19T12:00:00+08:00'; // the export time: must never show up as the CDC time
-        a.countries = {
+        a.countries = { // keep the real countries (a file under 50 countries is rejected, #41) and override three
+          ...a.countries,
           JP: { name_zh: '日本', name_en: 'Japan', max_level: 1, alerts: [g] },
           US: { name_zh: '美國', name_en: 'United States', max_level: 2, alerts: [
             { disease: '麻疹', level: 2, effective: '2026-11-17', area_zh: '', area_en: '', iso_sub: '' },
@@ -314,6 +315,7 @@ async function run(page, context) {
             { disease: '新型A型流感', level: 2, effective: '2026-12-04', area_zh: '內蒙古自治區', area_en: 'Inner Mongolia', iso_sub: 'CN-15' },
             { disease: '新型A型流感', level: 2, effective: '2026-10-27', area_zh: '遼寧省', area_en: 'Liaoning', iso_sub: 'CN-21' }, g] },
         };
+        for (const iso of ['NZ', 'IS', 'NO']) delete a.countries[iso]; // not listed by CDC → level 0 rows (#62)
         await r.fulfill({ response: res, json: a });
       });
       await pa.route('**/data/warnings.json*', async (r) => {

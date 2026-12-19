@@ -10,6 +10,7 @@ deployed on GitHub Pages, refreshed twice a day by GitHub Actions.
  │  pipeline/enrich.py  → Gemini (gemini-3.5-flash): translate + summarize│
  │                        incremental, cached by content hash in SQLite  │
  │  pipeline/export.py  → web/data/*.json  (contract: DATA_CONTRACT.md)  │
+ │  pipeline/published.py → web/data/sources.json + static.html (last)   │
  │  git commit + push (GITHUB_TOKEN)  →  deploy job → GitHub Pages       │
  └────────────────────────────────────────────────────────────────────────┘
                                    │
@@ -276,6 +277,13 @@ Kiosk page for airport quarantine-station screens; maintenance guide in `docs/SL
 - Entrance animations only animate *from* a start state, so print, `?still=1` (export) and `prefers-reduced-motion`
   show the final state by switching animations off.
 - The `alert` map uses the vendored d3 (`geoNaturalEarth1`, `geoPath`) + topojson with `web/data/world-110m.json`.
+- `pipeline/published.py` runs last in `export_all` and alone with `python -m pipeline static` (also after `build_geo.py`
+  and the `watch`, `warnings` and `weather` commands): `web/data/sources.json` (per-file bytes, sha256, data time,
+  sources, licences) and `web/data/static.html` (the no-JavaScript page). A new data file needs an entry in
+  `published.FILES`, or validate fails (#57, #60).
+- `pipeline/factcheck.py`: number / month and polarity checks (陰性/陽性, 無/未, 解除, increase/decrease) shared by
+  `import_translations.py` and `gemini._translate_batch`. A flagged item is blocked (stays pending or keeps its old
+  translation) and the rest of the batch is imported; `--accept <key>` imports it after a person checks it (#53).
 - `pipeline/validate.py` checks `web/slides/slides.json` and `web/slides/auto/index.json` with
   `python -m pipeline.validate web` (stdlib only), run by `deploy-pages.yml` and `slides.yml` — not by the data /
   arrivals deploys, so a poster typo never blocks them.
