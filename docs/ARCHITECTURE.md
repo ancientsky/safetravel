@@ -83,6 +83,7 @@ development preview panes. The pages' own CSP allows `frame-src 'self'` only, fo
    `https://www.cdc.gov.tw/CountryEpidLevel/ExportCSV?type=0&fileName=TCDCTravelAlertAll.csv`
    Columns: `source,effective,senderName,instruction,web,alert_title,severity_level,alert_disease,areaDesc,areaDesc_EN,circle,ISO3166,areaDetail,ISO3166_2`
    - `severity_level` ∈ {`第一級:注意(Watch)`, `第二級:警示(Alert)`, `第三級:警告(Warning)`, `解除`}
+   - Download guard (`fetch.fetch_csv`, both CDC CSVs): a reply that is truncated, has the wrong header or far fewer rows, or whose newest `effective` is older than the snapshot held (`rollback_problem`, error `rolled_back`, #56) is rejected; the previous file stays and `meta.json` marks the source as reused.
    - One row = one announcement. **Current state = latest row per key (alert_disease, ISO3166, areaDetail)**; if that latest row is `解除` the advisory is lifted → drop it.
    - `嚴重特殊傳染性肺炎` (COVID-19, 248 rows of level 3 from 2020-03-21, never individually lifted) was superseded when CDC renamed it `新冠併發重症` and reset everything to level 1 on 2023-11-01 (some 2020 rows, e.g. 巴勒斯坦地區, have no 2023 counterpart). **Drop every `嚴重特殊傳染性肺炎` row entirely**; only `新冠併發重症` rows count.
    - Key for "latest row wins" = (disease, resolved ISO alpha-2 — or `areaDesc` when there is none —, `areaDetail`).

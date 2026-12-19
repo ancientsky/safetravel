@@ -37,9 +37,13 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
   last **successful** download, or `null` if there never was one — never the export time or a file's time, so a
   re-export after a failed fetch does not look fresh; `changed_at` (optional) the last successful download whose content
   differed; `period {from, to}` (optional) the dates the data itself covers. `ok` is false when the latest attempt
-  failed (or no download ever succeeded); `error` (a short code: `crash`, `shrunk`, `rejected`, `download_failed`,
-  `not_configured`, `never_fetched`, `fallback`, `old_day`, `failed`, `unknown`) and `reason` (full text) are then
-  required. `degraded` is true whenever the published snapshot is not a successful download of the latest attempt;
+  failed (or no download ever succeeded); `error` (a short code: `crash`, `shrunk`, `rejected`, `rolled_back`,
+  `download_failed`, `not_configured`, `never_fetched`, `fallback`, `old_day`, `failed`, `unknown`) and `reason` (full
+  text) are then required. `rolled_back` (#56): CDC answered 200 but the CSV's newest `effective` is older than the
+  snapshot held (an older copy of the file); it is rejected like a failed download, the newer snapshot stays on disk
+  and every output marks it as reused (`SAFETRAVEL_ACCEPT_ROLLBACK=1` accepts it once a maintainer has checked that
+  CDC withdrew those rows). A successful download of unchanged content is current CDC data: `fetched_at` moves,
+  `changed_at` stays. `degraded` is true whenever the published snapshot is not a successful download of the latest attempt;
   the top-level `degraded` lists those source ids. `alerts` / `epidemics` add `rows`, `flights` adds `date`.
 - The validator keeps `ok` optional so an older `meta.json` still validates. Pages (`util.cdcSourceState`: hud.js
   freshness pill, trip.js "CDC data" stamp, `js/source-stamp.js`, the quick-check and board data line) use the older of

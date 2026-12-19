@@ -874,6 +874,8 @@ def error_code(reason: str | None) -> str:
         return "unknown"
     if r.startswith("crash"):
         return "crash"
+    if "older than the snapshot" in r:  # a 200 answer with an older copy of the file (#56)
+        return "rolled_back"
     if "fewer rows" in r or "smaller than" in r or "shrunk" in r:
         return "shrunk"
     if r.startswith("rejected") or "header mismatch" in r or "truncated" in r or "malformed" in r or "no data rows" in r:
