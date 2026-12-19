@@ -533,6 +533,9 @@ def export_all(conn, out_dir=None) -> dict:
         watch.build(out_dir)
     except Exception as e:  # pragma: no cover
         C.log.warning("watch.json not rebuilt: %s", e)
+    # last: static.html (#60) and sources.json (#57) describe the files written above; pipeline validate checks both
+    from . import published
+    published.write(out_dir)
     C.log.info("exported: %d countries, %d unmapped, %d epidemic items, %d overviews, flights=%s",
                len(alerts["countries"]), len(alerts["unmapped"]), len(epid["items"]), len(epid["overviews"]),
                "kept" if flights is None else f"{len(flights['routes'])} routes")

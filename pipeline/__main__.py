@@ -209,19 +209,33 @@ def cmd_arrivals(args) -> int:
     return arrivals.run(args)
 
 
+def _republish(rc: int) -> int:
+    """After a command that rewrote one data file on its own: static.html and sources.json follow it (#57, #60)."""
+    from . import published
+    published.write()
+    return rc
+
+
 def cmd_watch(args) -> int:
     from . import watch
-    return watch.main()
+    return _republish(watch.main())
 
 
 def cmd_warnings(args) -> int:
     from . import mofa
-    return mofa.main()
+    return _republish(mofa.main())
 
 
 def cmd_weather(args) -> int:
     from . import weather
-    return weather.main()
+    return _republish(weather.main())
+
+
+def cmd_static(args) -> int:
+    from . import published
+    published.write()
+    print(f"wrote {C.web_data() / published.STATIC_FILE} and {C.web_data() / published.SOURCES_FILE}")
+    return 0
 
 
 def cmd_pending(args) -> int:
@@ -271,6 +285,8 @@ def main(argv=None) -> int:
     sub.add_parser("warnings", help="load + export MOFA/MAC travel warnings from data/raw/boca").set_defaults(fn=cmd_warnings)
     sub.add_parser("weather", help="fetch (with CWA_API_KEY) + export the CWA world-city forecast").set_defaults(fn=cmd_weather)
     sub.add_parser("watch", help="rebuild web/data/watch.json (outbreak route watch)").set_defaults(fn=cmd_watch)
+    sub.add_parser("static", help="rebuild web/data/static.html and sources.json from the data files (no database)"
+                   ).set_defaults(fn=cmd_static)
     p = sub.add_parser("pending", help="export untranslated digests / stale overviews for an external translator")
     p.add_argument("--out", required=True)
     p.add_argument("--chunk", type=int, default=25)

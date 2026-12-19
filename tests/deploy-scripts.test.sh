@@ -211,6 +211,31 @@ expect "valid flights again: OK" "$(mcheck)" "0 OK"
 arr 180; touch -d '3 hours ago' "$M/state/last_success"
 expect "sync itself 3 h old and arrivals stale: still CRITICAL" "$(mcheck)" "2 CRITICAL"
 
+echo "== safetravel-sync.sh check_release (what a new mirror release must hold)"
+sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only
+R=$W/release
+mkdir -p "$R/data/epidemics" "$R/slides"
+for f in index.html trip.html slide.html arrivals.html m.html help.html app.js styles.css data/static.html; do echo x > "$R/$f"; done
+for f in data/meta.json data/epidemics.json data/alerts.json data/world.json slides/slides.json; do echo '{}' > "$R/$f"; done
+echo '{"CD": 1}' > "$R/data/epidemics/CD.json"
+python3 - "$R/data" <<'PY'
+import hashlib, json, os, sys
+d = sys.argv[1]
+h = lambda p: hashlib.sha256(open(os.path.join(d, p), 'rb').read()).hexdigest()
+json.dump({"files": [{"path": "data/meta.json", "sha256": h("meta.json")},
+                     {"path": "data/epidemics/", "files": {"CD.json": {"sha256": h("epidemics/CD.json")}}},
+                     {"path": "data/arrivals.json"}]}, open(os.path.join(d, "sources.json"), "w"))
+PY
+rel() { ( SAFETRAVEL_CONF=/dev/null BASE=$W/m2; . "$W/sync-lib.sh"; trap - ERR; set +e; check_release "$R" ) >"$W/log" 2>&1 && echo ok || echo refused; }
+expect "release with sources.json matching its files: accepted" "$(rel)" "ok"
+if ! grep -q 'differs from data/sources.json' "$W/log"; then ok "…without a warning"; else no "no warning" "$(cat "$W/log")"; fi
+echo '{"CD": 2}' > "$R/data/epidemics/CD.json"
+expect "a file that differs from sources.json: still accepted (GitHub's copy is served)" "$(rel)" "ok"
+if grep -q 'differs from data/sources.json: epidemics/CD.json' "$W/log"; then ok "…and named in a warning"; else no "warning text" "$(cat "$W/log")"; fi
+rm "$R/data/sources.json"
+expect "release without data/sources.json: refused" "$(rel)" "refused"
+if grep -q 'release is missing data/sources.json' "$W/log"; then ok "…naming it"; else no "missing text" "$(cat "$W/log")"; fi
+
 echo
 echo "deploy scripts: $((pass + fail)) checks, $pass passed, $fail failed"
 [ "$fail" = 0 ]

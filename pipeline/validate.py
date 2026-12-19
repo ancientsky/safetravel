@@ -887,6 +887,102 @@ def check_malaria(v: V, doc, travelmed) -> None:
         _mal_entry(v, f"{w}.countries[{iso}]", e, False)
 
 
+STATIC_TIME = re.compile(r'<meta name="safetravel-data-time" content="([^"]*)">')
+
+
+def check_published(v: V, d: Path, meta: dict) -> None:
+    """web/data/static.html (#60) and web/data/sources.json (#57), both rebuilt by every export from the data files
+    (pipeline/published.py; on their own: python -m pipeline static)."""
+    import hashlib
+    from . import published as P
+    gen = meta.get("generated_at")
+    sp = d / P.STATIC_FILE
+    if not sp.is_file():
+        v.err(P.STATIC_FILE, "missing (python -m pipeline static)")
+    else:
+        html = sp.read_text(encoding="utf-8")
+        m = STATIC_TIME.search(html)
+        if not m or m.group(1) != gen:
+            v.err(P.STATIC_FILE, f"data time {m.group(1) if m else None!r} is not meta.json generated_at {gen!r} "
+                                 "(rebuild: python -m pipeline static)")
+        if re.search(r"<script\b|\sstyle\s*=|\son[a-z]+\s*=", html, re.I):
+            v.err(P.STATIC_FILE, "must work without JavaScript: no script, inline style or event handler")
+        if "Content-Security-Policy" not in html:
+            v.err(P.STATIC_FILE, "no Content-Security-Policy meta")
+    w = P.SOURCES_FILE
+    try:
+        src = json.loads((d / w).read_text(encoding="utf-8"))
+    except OSError:
+        v.err(w, "missing (python -m pipeline static)")
+        return
+    except ValueError as e:
+        v.err(w, f"cannot parse: {e}")
+        return
+    if not v.keys(w, src, ["generated_at", "about_zh", "about_en", "licences", "sources", "files"]):
+        return
+    if src["generated_at"] != gen:
+        v.err(w, f"generated_at {src['generated_at']!r} is not meta.json's {gen!r} (rebuild: python -m pipeline static)")
+    lic, srcs = src["licences"], src["sources"]
+    if not isinstance(lic, dict) or not isinstance(srcs, dict) or not isinstance(src["files"], list):
+        v.err(w, "licences and sources must be objects, files a list")
+        return
+    for k, l in lic.items():
+        if v.keys(f"{w}.licences.{k}", l, ["name_zh", "name_en", "url"]) and not (l["name_zh"] and l["name_en"]):
+            v.err(f"{w}.licences.{k}", "empty name")
+    for k, s in srcs.items():
+        sw = f"{w}.sources.{k}"
+        if not v.keys(sw, s, ["name_zh", "name_en", "url", "licence", "redistribution", "fetched_at"]):
+            continue
+        if s["licence"] not in lic:
+            v.err(sw, f"licence {s['licence']!r} not in licences")
+        r = s["redistribution"]
+        if not (isinstance(r, dict) and r.get("zh") and r.get("en")):
+            v.err(sw, "redistribution needs zh and en")
+    sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+    listed = set()
+    for i, f in enumerate(src["files"]):
+        fw = f"{w}.files[{i}]"
+        if not v.keys(fw, f, ["path", "sources", "licences"], ["bytes", "sha256", "data_time", "files", "note_zh", "note_en"]):
+            continue
+        path = str(f["path"])
+        if not path.startswith("data/") or ".." in path:
+            v.err(fw, f"path {path!r} must be under data/")
+            continue
+        if not f["sources"] or any(s not in srcs for s in f["sources"]):
+            v.err(fw, f"{path}: sources {f['sources']!r} must be listed in sources (a new data file needs its "
+                      "provenance in pipeline/published.py FILES)")
+        if not f["licences"] or any(x not in lic for x in f["licences"]):
+            v.err(fw, f"{path}: licences {f['licences']!r} must be listed in licences")
+        rel = path[len("data/"):]
+        if rel == "arrivals.json":
+            continue  # not committed; published straight to Pages (no size or hash)
+        if rel.endswith("/"):
+            if not isinstance(f.get("files"), dict):
+                v.err(fw, f"{path}: directory entry needs files")
+                continue
+            have = {p.name for p in (d / rel).glob("*") if p.is_file() and not p.name.startswith(".") and not p.name.endswith(".tmp")}
+            for n in sorted(have ^ set(f["files"]))[:5]:
+                v.err(fw, f"{path}{n}: {'not listed' if n in have else 'listed but missing'} (rebuild: python -m pipeline static)")
+            for n, x in f["files"].items():
+                p = d / rel / n
+                if n in have and (not isinstance(x, dict) or x.get("bytes") != p.stat().st_size or x.get("sha256") != sha(p)):
+                    v.err(fw, f"{path}{n}: size or sha256 differs from the file (rebuild: python -m pipeline static)")
+            listed.add(rel.rstrip("/"))
+            continue
+        p = d / rel
+        listed.add(rel)
+        if not p.is_file():
+            v.err(fw, f"{path}: listed but missing")
+        elif f.get("bytes") != p.stat().st_size or f.get("sha256") != sha(p):
+            v.err(fw, f"{path}: size or sha256 differs from the file (rebuild: python -m pipeline static)")
+    for p in sorted(d.iterdir()):
+        n = p.name
+        if n.startswith(".") or n.endswith(".tmp") or n in P.NOT_LISTED:
+            continue
+        if n not in listed:
+            v.err(w, f"data/{n}{'/' if p.is_dir() else ''} is published but not listed (rebuild: python -m pipeline static)")
+
+
 def validate_dir(d: Path) -> list[str]:
     d = Path(d)
     v = V()
@@ -955,6 +1051,8 @@ def validate_dir(d: Path) -> list[str]:
                 v.err("meta.json", "counts.countries_with_alerts does not match alerts.json")
             if c.get("epidemic_items") != len(data["epidemics"].get("items", [])):
                 v.err("meta.json", "counts.epidemic_items does not match epidemics.json")
+    if "meta" in data and isinstance(data["meta"], dict):
+        check_published(v, d, data["meta"])
     p = d / "arrivals.json"  # optional: published by arrivals.yml, never committed
     if p.exists():
         try:

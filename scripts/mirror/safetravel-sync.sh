@@ -258,10 +258,10 @@ check_release() { # check_release <dir>
   local d=$1 f
   only_plain_files "$d" || return 1
   for f in index.html trip.html slide.html arrivals.html m.html help.html app.js styles.css data/meta.json data/epidemics.json data/alerts.json \
-           data/world.json slides/slides.json; do
+           data/world.json data/sources.json data/static.html slides/slides.json; do
     [ -s "$d/$f" ] || { warn "release is missing $f"; return 1; }
   done
-  python3 - "$d" <<'PY'
+  python3 - "$d" <<'PY' || return 1
 import json, os, sys
 bad = []
 for root, _, files in os.walk(sys.argv[1]):
@@ -276,6 +276,27 @@ for root, _, files in os.walk(sys.argv[1]):
 if bad:
     sys.stderr.write('invalid JSON:\n  ' + '\n  '.join(bad[:10]) + '\n')
     sys.exit(1)
+PY
+  # data/sources.json lists every data file with its size and SHA-256 (#57): a file that differs is reported, not
+  # refused (the copy is what GitHub serves; the public site's deploy already checked the list)
+  python3 - "$d" <<'PY' || true
+import hashlib, json, os, sys
+d = os.path.join(sys.argv[1], 'data')
+with open(os.path.join(d, 'sources.json'), encoding='utf-8') as f:
+    files = json.load(f).get('files') or []
+def sha(p):
+    with open(p, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+odd = []
+for e in files:
+    rel = str(e.get('path', ''))[len('data/'):]
+    pairs = [(rel + n, x.get('sha256')) for n, x in (e.get('files') or {}).items()] if rel.endswith('/') else [(rel, e.get('sha256'))]
+    for r, h in pairs:
+        p = os.path.join(d, r)
+        if h and (not os.path.isfile(p) or sha(p) != h):
+            odd.append(r)
+if odd:
+    sys.stderr.write('safetravel-sync: WARNING: differs from data/sources.json: %s\n' % ' '.join(odd[:10]))
 PY
 }
 
