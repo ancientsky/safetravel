@@ -42,16 +42,31 @@ function readJSON(key) {
   try { return JSON.parse(storageGet(key) || 'null'); } catch { return null; }
 }
 
-/** ?arr=TPE-C (airport + checkpoint), ?arr=TPE-BC (several), ?arr=KHH, &big=1, &win=30|60|120|all */
+/** ?arr=TPE-C (airport + checkpoint), ?arr=TPE-BC (several), ?arr=KHH, &big=1, &win=30|60|120|all, &l2=1|0 (only L2+) */
 function fromUrl(standalone) {
   const q = new URLSearchParams(location.search);
   const m = /^([A-Za-z]{3})(?:-([A-Da-d]{1,4}))?$/.exec(q.get('arr') || '');
   const w = q.get('win');
   const win = w === 'all' ? 0 : WINDOWS.includes(Number(w)) && w ? Number(w) : undefined;
-  if (!m) return standalone && (win !== undefined || q.get('big')) ? { win, big: q.get('big') === '1' ? true : undefined } : null;
+  const big = q.get('big') === '1' ? true : undefined;
+  const l2 = q.get('l2');
+  const risk = l2 === '1' ? true : l2 === '0' ? false : undefined; // like the L2+ button, for this visit only (#72)
+  if (!m) return standalone && (win !== undefined || big || risk !== undefined) ? { win, big, risk } : null;
   return {
-    airport: m[1].toUpperCase(), cps: m[2] ? [...new Set(m[2].toUpperCase())].sort() : [], big: q.get('big') === '1' ? true : undefined, win,
+    airport: m[1].toUpperCase(), cps: m[2] ? [...new Set(m[2].toUpperCase())].sort() : [], big, win, risk,
   };
+}
+
+/**
+ * The full-screen board (arrivals.html) on the same airport, checkpoints, time window and "only L2+" choice (#72):
+ * boardPageHref({ airport: 'TPE', cps: ['A', 'C'], win: 0, risk: true }) → 'arrivals.html?arr=TPE-AC&win=all&l2=1'.
+ * A plain URL (escape it before putting it into markup). Shared by the map page's board and m.html.
+ */
+export function boardPageHref({ airport, cps = [], win, risk = false } = {}) {
+  const ap = /^[A-Za-z]{3}$/.test(airport || '') ? airport.toUpperCase() : 'TPE';
+  const cp = (Array.isArray(cps) ? cps : []).filter((c) => /^[A-D]$/.test(c)).sort().join('');
+  const w = WINDOWS.includes(Number(win)) && Number(win) ? Number(win) : 'all';
+  return `arrivals.html?arr=${ap}${cp ? `-${cp}` : ''}&win=${w}&l2=${risk ? 1 : 0}`;
 }
 
 /** Canonical flight key: upper-case letters and digits only, leading zeros of the number dropped (CI0006 = CI 6). */
@@ -88,8 +103,10 @@ export function arrivalsStale(data, now = Date.now()) {
 
 /**
  * The board. `standalone` (arrivals.html): always open, fills its page, no map layer / dock / drag / close.
+ * `onUser(open)`: the board was opened / closed by a person (button, close, menu, country panel), not on page load
+ * (the map page gives it a browser history entry, #73).
  */
-export function createArrivals({ root, button, map, openCountry, onLayout, standalone = false }) {
+export function createArrivals({ root, button, map, openCountry, onLayout, onUser, standalone = false }) {
   const head = root.querySelector('.arr-head');
   const selAirport = root.querySelector('.arr-airport');
   const cpBtn = root.querySelector('.arr-cp-btn');
@@ -359,6 +376,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
   }
 
   // ---------------------------------------------------------------- render
+  const shown = { airport: '', cpBtn: '', cpPop: '', win: '' }; // markup last written into each control
   function renderControls() {
     const list = airports();
     if (data && list.length && !list.includes(cfg.airport)) cfg.airport = list[0];
@@ -368,29 +386,41 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
       const n = Number.isFinite(a?.flights) ? ` · ${a.flights}` : '';
       return `<option value="${esc(code)}"${code === cfg.airport ? ' selected' : ''}>${esc(name)} ${esc(code)}${esc(n)}</option>`;
     }).join('');
-    if (selAirport.innerHTML !== opts) selAirport.innerHTML = opts;
+    // the controls are rebuilt only when their markup changed (the 20 s re-render and the 60 s poll must not reset a
+    // control someone is using, #66); compared with the last markup written, not innerHTML (serialised differently)
+    if (shown.airport !== opts) { shown.airport = opts; selAirport.innerHTML = opts; }
+    selAirport.value = cfg.airport;
     const cps = checkpoints();
     if (cps.length) cfg.cps = cfg.cps.filter((id) => cps.some((c) => c.id === id));
     if (cps.length && cfg.cps.length === cps.length) cfg.cps = []; // every checkpoint = all
     // one filter button ("檢疫站：B、C ⌄" / "Checkpoint B, C ⌄") with a small list of toggles: several checkpoints at once
     if (cpBtn) {
-      cpBtn.hidden = !cps.length;
       const label = cfg.cps.length ? cfg.cps.join(isEn() ? ', ' : '、') : t('arr_cp_all');
-      cpBtn.innerHTML = `<span class="arr-cp-k">${esc(t('arr_checkpoint'))}</span><b>${esc(label)}</b><span class="chev" aria-hidden="true"></span>`;
+      const btnHtml = `<span class="arr-cp-k">${esc(t('arr_checkpoint'))}</span><b>${esc(label)}</b><span class="chev" aria-hidden="true"></span>`;
+      if (shown.cpBtn !== btnHtml) { shown.cpBtn = btnHtml; cpBtn.innerHTML = btnHtml; } // the button itself stays (and keeps focus)
       cpBtn.classList.toggle('is-on', cfg.cps.length > 0);
       const item = (id, text, on) => `<button type="button" class="arr-cp-opt" data-cp="${esc(id)}" aria-pressed="${on}"><i aria-hidden="true"></i>${esc(text)}</button>`;
-      cpPop.innerHTML = item('ALL', t('arr_cp_all'), !cfg.cps.length)
+      const popHtml = item('ALL', t('arr_cp_all'), !cfg.cps.length)
         + cps.map((c) => item(c.id, t('arr_cp_aria', { id: c.id, term: c.terminal }), cfg.cps.includes(c.id))).join('');
+      const act = document.activeElement;
+      const focusedCp = act && (act === cpBtn || cpPop.contains(act)) ? act.closest('[data-cp]')?.dataset.cp || '' : null;
+      if (shown.cpPop !== popHtml) { shown.cpPop = popHtml; cpPop.innerHTML = popHtml; }
+      cpBtn.hidden = !cps.length;
+      if (!cps.length && !cpPop.hidden) openCp(false); // no checkpoints at this airport (any more)
+      // focus was on an option that was rebuilt or went away: the same option, else the filter button, else the airport
+      const here = document.activeElement;
+      if (focusedCp !== null && (cpBtn.hidden || (here !== cpBtn && !cpPop.contains(here)))) {
+        const same = !cpPop.hidden && focusedCp && cpPop.querySelector(`[data-cp="${CSS.escape(focusedCp)}"]`);
+        (same || (!cpBtn.hidden ? cpBtn : selAirport)).focus({ preventScroll: true });
+      }
     }
     if (winNode && winNode.tagName === 'SELECT') {
       const opts = WINDOWS.map((w) => `<option value="${w}"${cfg.win === w ? ' selected' : ''}>${esc(w ? t('arr_win_btn', { n: w }) : t('arr_win_all_long'))}</option>`).join('');
-      if (winNode.innerHTML !== opts) winNode.innerHTML = opts;
+      if (shown.win !== opts) { shown.win = opts; winNode.innerHTML = opts; }
       winNode.value = String(cfg.win);
     }
-    const pageLink = root.querySelector('.arr-page'); // the full-screen page opens on the same airport / checkpoint / window
-    if (pageLink) {
-      pageLink.href = `arrivals.html?arr=${encodeURIComponent(cfg.airport)}${cfg.cps.length ? `-${encodeURIComponent(cfg.cps.join(''))}` : ''}&win=${cfg.win || 'all'}`;
-    }
+    const pageLink = root.querySelector('.arr-page'); // the full-screen page opens with the same airport / checkpoints / window / L2+
+    if (pageLink) pageLink.setAttribute('href', boardPageHref(cfg));
     btnBig.setAttribute('aria-pressed', String(!!cfg.big));
     renderScrollSwitch();
     root.classList.toggle('is-big', !!cfg.big);
@@ -490,6 +520,10 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
       </section>`;
     const empty = !up.length && !past.length && !cancelled.length;
     const q = query.trim();
+    // a focused row (or the widen button) is rebuilt below: put focus back on the same flight afterwards
+    const act = document.activeElement;
+    const inBody = !!act && act !== body && body.contains(act);
+    const focusRow = inBody ? act.closest('.arr-row')?.dataset.id || null : null;
     root.classList.toggle('is-empty', empty); // a docked board with nothing to list shrinks to its content
     // nothing in this time window: one tap widens it to everything published (2 h back … 4 h ahead)
     const widen = empty && !q && cfg.win ? `<button type="button" class="btn arr-widen" data-widen data-testid="arrivals-widen">${esc(t('arr_widen'))}</button>` : '';
@@ -502,6 +536,10 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
       empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : cfg.risk && levelsKnown() ? t('arr_empty_risk') : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
       empty ? '' : section('upcoming', 'next', up) + section('arrived', 'past', past) + cancelledSec}`;
     fitChips();
+    if (inBody && !body.contains(document.activeElement)) {
+      const back = (focusRow && body.querySelector(`.arr-row[data-id="${CSS.escape(focusRow)}"] .arr-hit:not([disabled])`)) || body.querySelector('[data-widen]') || body;
+      back.focus({ preventScroll: true });
+    }
     renderL2(levelsKnown() ? risky : null);
     layer.update([...up, ...past, ...cancelled]);
   }
@@ -620,8 +658,8 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
   }
   const saveCfg = () => storageSet(CFG_KEY, JSON.stringify(cfg));
 
-  button?.addEventListener('click', () => setOn(!on));
-  btnClose?.addEventListener('click', () => { setOn(false); button?.focus(); });
+  button?.addEventListener('click', () => { setOn(!on); onUser?.(on); });
+  btnClose?.addEventListener('click', () => { setOn(false); button?.focus(); onUser?.(false); });
   btnBig.addEventListener('click', () => { cfg.big = !cfg.big; saveCfg(); render(); });
   // other names of the origin airports (js/places.js): loaded the first time the search is used, never at page load
   let placesAsked = false;
@@ -784,7 +822,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
       saveCfg();
       if (qInput) qInput.value = '';
       query = '';
-      if (!on) setOn(true); else render();
+      if (!on) { setOn(true); onUser?.(true); } else render();
       toTop();
       emit('arrivals:airport', code);
     },
@@ -796,11 +834,19 @@ export function createArrivals({ root, button, map, openCountry, onLayout, stand
       if (minimized) btnMin?.click();
       if (qInput) qInput.value = name;
       query = name;
-      if (!on) setOn(true); else render();
+      if (!on) { setOn(true); onUser?.(true); } else render();
       holdGlide();
       body.scrollTop = 0;
     },
     isOn: () => on,
+    /** Browser Back closed the board (#73): focus goes back to its button when it was on the board (or nowhere). */
+    closeFromHistory() {
+      if (!on) return;
+      const act = document.activeElement;
+      const lost = !act || act === document.body || root.contains(act);
+      setOn(false);
+      if (lost) button?.focus({ preventScroll: true });
+    },
     debug: { data: () => data, cfg: () => ({ ...cfg }), visible: () => visible(), setOn },
   };
 }

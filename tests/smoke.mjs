@@ -2502,6 +2502,245 @@ async function run(browser) {
     return `${r0.rows} level rows, inbound-only default, collapse remembered`;
   });
 
+  await check('arrivals board (#66): the 20 s re-render and the 60 s poll keep keyboard focus in the checkpoint list; Enter / Escape still work', async () => {
+    const T0 = Date.parse('2026-11-04T10:00:00+08:00');
+    const iso = (min) => new Date(T0 + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';
+    const fl = (id, flight, cp, min) => ({
+      id, airport: 'TPE', flight, airline: flight.slice(0, 2), codeshares: [], from: 'NRT', from_zh: '東京成田', from_en: 'Tokyo Narita', country: 'JP', lat: 35.76, lon: 140.39,
+      terminal: cp === 'A' || cp === 'B' ? '1' : '2', gate: `${cp}5`, checkpoint: cp, apron: '', carousel: '03',
+      scheduled: iso(min), estimated: iso(min), actual: null, status: 'on_time', status_zh: '準時', status_en: 'ON TIME', aircraft: 'A321',
+    });
+    const CPS = [{ id: 'A', terminal: '1' }, { id: 'B', terminal: '1' }, { id: 'C', terminal: '2' }, { id: 'D', terminal: '2' }];
+    const docWith = (cps) => ({
+      generated_at: iso(0), source: 'tdx', endpoint: 'test', tdx_updated: iso(0), window: { from: iso(-120), to: iso(240) },
+      refresh_minutes: { day: 10, night: 30 }, quota: {},
+      airports: { TPE: { name_zh: '桃園', name_en: 'Taoyuan', lat: 25.08, lon: 121.23, flights: 2, checkpoints: cps } },
+      flights: [fl('a', 'CI 101', 'A', 10), fl('c', 'JK 202', 'C', 30)],
+    });
+    let doc = docWith(CPS);
+    let calls = 0;
+    const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 800 }, timezoneId: 'Asia/Taipei' });
+    const pr = await ctx.newPage();
+    const errs = [];
+    pr.on('pageerror', (e) => errs.push(e.message));
+    await pr.clock.install({ time: T0 });
+    await pr.route('**/data/arrivals.json*', (r) => { calls += 1; return r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }); });
+    await pr.goto(new URL('arrivals.html?arr=TPE-A&lang=zh', BASE_URL).href, { waitUntil: 'load' });
+    await pr.waitForFunction(() => document.querySelectorAll('#arrivals .arr-row').length > 0, null, { timeout: 15000 });
+    const st = () => pr.evaluate(() => {
+      const a = document.activeElement;
+      return {
+        cp: a?.dataset?.cp || '', testid: a?.dataset?.testid || a?.tagName || '', open: !document.querySelector('.arr-cp-pop').hidden,
+        label: document.querySelector('[data-testid="arrivals-cp"] b')?.textContent.trim(),
+        rows: [...document.querySelectorAll('#arrivals .arr-row .arr-flight')].map((n) => n.textContent.trim()).sort().join(),
+      };
+    });
+    // keyboard: focus the filter button, Enter opens the list on "all", Tab → A
+    await pr.focus('[data-testid="arrivals-cp"]');
+    await pr.keyboard.press('Enter');
+    await pr.keyboard.press('Tab');
+    const before = await st();
+    const calls0 = calls;
+    await pr.clock.fastForward('00:21'); // the 20 s re-render, no new data yet
+    const tick = await st();
+    const calls1 = calls;
+    await pr.clock.fastForward('00:45'); // past the 60 s poll (same data)
+    await pr.waitForTimeout(300);
+    const poll = await st();
+    const calls2 = calls;
+    // Enter on the still-focused option toggles it (A off → all), focus stays; then C on, A on
+    await pr.keyboard.press('Enter');
+    const toggled = await st();
+    await pr.keyboard.press('Tab'); await pr.keyboard.press('Tab'); // A → B → C
+    await pr.keyboard.press('Enter');
+    await pr.keyboard.press('Shift+Tab'); await pr.keyboard.press('Shift+Tab'); // C → B → A
+    await pr.keyboard.press('Enter');
+    const ac = await st();
+    await pr.clock.fastForward('01:05'); // another poll and re-renders with A + C chosen
+    await pr.waitForTimeout(300);
+    const ac2 = await st();
+    await pr.keyboard.press('Escape');
+    const esc = await st();
+    // the data drops checkpoint D while D has focus: focus goes to the filter button; no checkpoints at all: the airport
+    await pr.keyboard.press('Enter'); // reopen (focus on "all")
+    await pr.focus('.arr-cp-opt[data-cp="D"]');
+    doc = docWith(CPS.slice(0, 3));
+    await pr.clock.fastForward('01:05');
+    await pr.waitForTimeout(300);
+    const dropped = await st();
+    doc = docWith([]);
+    await pr.clock.fastForward('01:05');
+    await pr.waitForTimeout(300);
+    const none = await st();
+    // focus elsewhere (the search box) is never taken by a refresh
+    await pr.focus('[data-testid="arrivals-search"]');
+    doc = docWith(CPS);
+    await pr.clock.fastForward('01:05');
+    await pr.waitForTimeout(300);
+    const elsewhere = await st();
+    await ctx.close();
+    assert(before.cp === 'A' && before.open, `keyboard open + Tab: ${JSON.stringify(before)}`);
+    assert(calls1 === calls0 && tick.cp === 'A' && tick.open, `after the 20 s re-render: ${JSON.stringify(tick)}`);
+    assert(calls2 > calls1 && poll.cp === 'A' && poll.open && poll.rows === 'CI 101', `after the 60 s poll (${calls2 - calls1} request): ${JSON.stringify(poll)}`);
+    assert(toggled.cp === 'A' && toggled.label === '全部' && toggled.rows === 'CI 101,JK 202', `Enter toggles A off: ${JSON.stringify(toggled)}`);
+    assert(ac.cp === 'A' && ac.label === 'A、C' && ac.rows === 'CI 101,JK 202', `A + C: ${JSON.stringify(ac)}`);
+    assert(ac2.cp === 'A' && ac2.open && ac2.label === 'A、C', `A + C after a poll: ${JSON.stringify(ac2)}`);
+    assert(!esc.open && esc.testid === 'arrivals-cp', `Escape: ${JSON.stringify(esc)}`);
+    assert(dropped.testid === 'arrivals-cp', `D removed: ${JSON.stringify(dropped)}`);
+    assert(none.testid === 'arrivals-airport' && !none.open, `no checkpoints: ${JSON.stringify(none)}`);
+    assert(elsewhere.testid === 'arrivals-search', `focus elsewhere moved: ${JSON.stringify(elsewhere)}`);
+    assert(!errs.length, errs[0]);
+    return 'focus kept on A over a re-render and two polls; D gone → filter button; no checkpoints → airport';
+  });
+
+  await check('board "only L2+" (#72): arrivals.html?…&l2=1 starts filtered (not stored); the map board\'s full-screen link carries l2', async () => {
+    const now = Date.now();
+    const iso = (min) => new Date(now + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';
+    const l2 = await page.evaluate(() => Object.entries(window.__safetravel.state.data.alerts.countries).find(([, v]) => v.max_level === 2)?.[0]);
+    const fl = (id, flight, cp, country) => ({
+      id, airport: 'TPE', flight, airline: flight.slice(0, 2), codeshares: [], from: 'XXA', from_zh: 'XXA', from_en: 'XXA', country, lat: 20, lon: 110,
+      terminal: cp === 'A' || cp === 'B' ? '1' : '2', gate: `${cp}5`, checkpoint: cp, apron: '', scheduled: iso(20), estimated: iso(20), actual: null,
+      status: 'on_time', status_zh: '準時', status_en: 'ON TIME', aircraft: '',
+    });
+    const doc = {
+      generated_at: iso(0), source: 'tdx', endpoint: 'test', tdx_updated: iso(0), window: { from: iso(-120), to: iso(240) },
+      refresh_minutes: { day: 10, night: 30 }, quota: {},
+      airports: { TPE: { name_zh: '桃園', name_en: 'Taoyuan', lat: 25.08, lon: 121.23, flights: 3, checkpoints: [{ id: 'A', terminal: '1' }, { id: 'B', terminal: '1' }, { id: 'C', terminal: '2' }, { id: 'D', terminal: '2' }] } },
+      flights: [fl('a', 'CI 101', 'A', 'JP'), fl('b', 'BR 384', 'C', l2), fl('d', 'CI 900', 'D', l2)],
+    };
+    const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 900 } });
+    const pr = await ctx.newPage();
+    const errs = [];
+    pr.on('pageerror', (e) => errs.push(e.message));
+    await pr.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }));
+    const rows = () => pr.$$eval('#arrivals .arr-row .arr-flight', (ls) => ls.map((l) => l.textContent.trim()).sort().join());
+    await pr.goto(new URL('arrivals.html?arr=TPE-AC&win=all&l2=1', BASE_URL).href, { waitUntil: 'load' });
+    await pr.waitForSelector('#arrivals [data-risk]:not([hidden])', { timeout: 15000 });
+    const on = { pressed: await pr.getAttribute('#arrivals [data-risk]', 'aria-pressed'), rows: await rows(), stored: await pr.evaluate(() => JSON.parse(localStorage.getItem('safetravel.arrivals.cfg') || '{}').risk) };
+    await pr.goto(new URL('arrivals.html?arr=TPE-AC&win=all', BASE_URL).href, { waitUntil: 'load' });
+    await pr.waitForSelector('#arrivals [data-risk]:not([hidden])', { timeout: 15000 });
+    const plain = { pressed: await pr.getAttribute('#arrivals [data-risk]', 'aria-pressed'), rows: await rows() };
+    // the map page's board: the ↗ link follows the L2+ button
+    await pr.goto(new URL('?arr=TPE-AC&win=all&lang=zh', BASE_URL).href, { waitUntil: 'load' });
+    await pr.waitForSelector('#arrivals [data-risk]:not([hidden])', { timeout: 30000 });
+    const linkOff = await pr.getAttribute('[data-testid="arrivals-page-link"]', 'href');
+    await pr.click('#arrivals [data-risk]');
+    const linkOn = await pr.getAttribute('[data-testid="arrivals-page-link"]', 'href');
+    const mapRows = await rows();
+    await ctx.close();
+    assert(on.pressed === 'true' && on.rows === 'BR 384' && on.stored !== true, `l2=1: ${JSON.stringify(on)}`);
+    assert(plain.pressed === 'false' && plain.rows === 'BR 384,CI 101', `without l2: ${JSON.stringify(plain)}`);
+    assert(linkOff === 'arrivals.html?arr=TPE-AC&win=all&l2=0', `link with L2+ off: ${linkOff}`);
+    assert(linkOn === 'arrivals.html?arr=TPE-AC&win=all&l2=1' && mapRows === 'BR 384', `link with L2+ on: ${linkOn} (${mapRows})`);
+    assert(!errs.length, errs[0]);
+    return `${linkOn}; l2=1 starts filtered without storing it`;
+  });
+
+  await check('phone Back (#73): closes the menu, then the board, topmost first (country panel too); closing by hand leaves no entry', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const ph = await ctx.newPage();
+    const errs = [];
+    ph.on('pageerror', (e) => errs.push(e.message));
+    await ph.addInitScript(() => { try { localStorage.setItem('safetravel.mpromo', 'off'); localStorage.removeItem('safetravel.arrivals'); } catch (e) { /* ignore */ } });
+    await ph.goto(new URL('help.html?lang=en', BASE_URL).href, { waitUntil: 'load' });
+    await ph.goto(new URL('index.html?lang=en', BASE_URL).href, { waitUntil: 'load' });
+    await ph.waitForFunction((sel) => document.querySelectorAll(sel).length > 150, MAP_SELECTOR, { timeout: 30000 });
+    const st = () => ph.evaluate(() => ({
+      page: location.pathname.split('/').pop() || 'index.html', hash: location.hash,
+      menu: !!document.querySelector('#phone-menu:not([hidden])'), board: !!document.querySelector('#arrivals:not([hidden])'),
+      panel: document.body.classList.contains('panel-open'), focus: document.activeElement?.dataset?.testid || document.activeElement?.tagName,
+    }));
+    const back = async () => { await ph.goBack(); await ph.waitForTimeout(400); return st(); };
+    const out = {};
+    await ph.tap('[data-testid="menu-toggle"]');
+    out.menuOpen = await st();
+    out.menuBack = await back();
+    // closed by hand: its entry goes too
+    await ph.tap('[data-testid="menu-toggle"]');
+    await ph.tap('#phone-menu .pm-close');
+    await ph.waitForTimeout(300);
+    out.menuClosed = await st();
+    // a language switch in the menu rewrites ?lang=: closing the menu (by hand, or with Back) keeps the new address
+    await ph.tap('[data-testid="menu-toggle"]');
+    await ph.tap('#phone-menu [data-proxy="lang-toggle"]');
+    await ph.tap('#phone-menu .pm-close');
+    await ph.waitForTimeout(400);
+    out.langHand = await ph.evaluate(() => `${location.search} ${document.documentElement.lang}`);
+    await ph.tap('[data-testid="menu-toggle"]');
+    await ph.tap('#phone-menu [data-proxy="lang-toggle"]');
+    await back();
+    out.langBack = await ph.evaluate(() => `${location.search} ${document.documentElement.lang} ${!document.querySelector('#phone-menu').hidden}`);
+    // the board from the header button
+    await ph.tap('[data-testid="arrivals-toggle"]');
+    out.boardOpen = await st();
+    out.boardBack = await back();
+    // board, then the menu over it: Back closes the menu first, then the board
+    await ph.tap('[data-testid="arrivals-toggle"]');
+    await ph.tap('[data-testid="menu-toggle"]');
+    out.both = await st();
+    out.both1 = await back();
+    out.both2 = await back();
+    // the board opened from the menu (the menu's entry becomes the board's)
+    await ph.tap('[data-testid="menu-toggle"]');
+    await ph.tap('#phone-menu [data-proxy="arrivals-toggle"]');
+    await ph.waitForTimeout(300);
+    out.fromMenu = await st();
+    out.fromMenuBack = await back();
+    // a country panel opened over the open menu: Back closes the panel, then the menu
+    await ph.tap('[data-testid="menu-toggle"]');
+    await ph.evaluate(() => window.__safetravel.openCountry('JP'));
+    await ph.waitForTimeout(300);
+    out.panelOverMenu = await st();
+    out.pm1 = await back();
+    out.pm2 = await back();
+    // the board closed by its own button leaves no entry either
+    await ph.tap('[data-testid="arrivals-toggle"]');
+    await ph.tap('#arrivals .arr-close');
+    await ph.waitForTimeout(300);
+    out.last = await back();
+    await ctx.close();
+    // wide screen: the board opened from a country panel's "direct flights", then the panel closed by hand: Back
+    // closes the board without reopening the panel, the next Back leaves
+    const wctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 800 } });
+    const wp = await wctx.newPage();
+    wp.on('pageerror', (e) => errs.push(e.message));
+    await wp.addInitScript(() => { try { localStorage.setItem('safetravel.mpromo', 'off'); localStorage.removeItem('safetravel.arrivals'); } catch (e) { /* ignore */ } });
+    await wp.goto(new URL('help.html?lang=en', BASE_URL).href, { waitUntil: 'load' });
+    await wp.goto(new URL('index.html?lang=en', BASE_URL).href, { waitUntil: 'load' });
+    await wp.waitForFunction(() => window.__safetravel?.arrivals, null, { timeout: 30000 });
+    await wp.evaluate(() => window.__safetravel.openCountry('JP'));
+    await wp.click('[data-testid="panel-flights-board"]');
+    await wp.click('#panel .panel-close');
+    await wp.waitForTimeout(400);
+    await wp.goBack();
+    await wp.waitForTimeout(600);
+    out.wide = await wp.evaluate(() => ({ page: location.pathname.split('/').pop(), hash: location.hash, board: !document.querySelector('#arrivals').hidden, panel: document.body.classList.contains('panel-open') }));
+    await wp.goBack();
+    await wp.waitForTimeout(600);
+    out.wideLeft = wp.url().split('/').pop();
+    await wctx.close();
+    const s = (o) => JSON.stringify(o);
+    assert(out.menuOpen.menu, `menu ${s(out.menuOpen)}`);
+    assert(out.menuBack.page === 'index.html' && !out.menuBack.menu && out.menuBack.focus === 'menu-toggle', `Back with the menu open ${s(out.menuBack)}`);
+    assert(!out.menuClosed.menu, `menu close ${s(out.menuClosed)}`);
+    assert(out.langHand === '?lang=zh zh-Hant' && out.langBack === '?lang=en en false', `?lang= after the menu: ${out.langHand} / ${out.langBack}`);
+    assert(out.boardOpen.board, `board ${s(out.boardOpen)}`);
+    assert(out.boardBack.page === 'index.html' && !out.boardBack.board && out.boardBack.focus === 'arrivals-toggle', `Back with the board open ${s(out.boardBack)}`);
+    assert(out.both.menu && out.both.board, `menu + board ${s(out.both)}`);
+    assert(!out.both1.menu && out.both1.board && out.both1.page === 'index.html', `first Back ${s(out.both1)}`);
+    assert(!out.both2.menu && !out.both2.board && out.both2.page === 'index.html', `second Back ${s(out.both2)}`);
+    assert(out.fromMenu.board && !out.fromMenu.menu, `board from the menu ${s(out.fromMenu)}`);
+    assert(!out.fromMenuBack.board && out.fromMenuBack.page === 'index.html', `Back after the board from the menu ${s(out.fromMenuBack)}`);
+    assert(out.panelOverMenu.menu && out.panelOverMenu.panel && out.panelOverMenu.hash === '#/country/JP', `panel over the menu ${s(out.panelOverMenu)}`);
+    assert(!out.pm1.panel && out.pm1.menu && out.pm1.hash === '', `Back closes the panel first ${s(out.pm1)}`);
+    assert(!out.pm2.panel && !out.pm2.menu && out.pm2.page === 'index.html', `then the menu ${s(out.pm2)}`);
+    assert(out.last.page === 'help.html', `no entries left behind: Back went to ${s(out.last)}`);
+    assert(out.wide.page === 'index.html' && !out.wide.board && !out.wide.panel && out.wide.hash === '', `wide: panel → board, panel closed, Back ${s(out.wide)}`);
+    assert(out.wideLeft.startsWith('help.html'), `wide: second Back went to ${out.wideLeft}`);
+    assert(!errs.length, errs[0]);
+    return 'menu, board, menu over board, board from the menu, panel over the menu; hand-closed overlays leave no entry';
+  });
+
   await check('Taiwan CDC download failed: the freshness pill warns with the time of the kept data (#56)', async () => {
     const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
     const old = '2026-01-02T03:04:00+08:00';
