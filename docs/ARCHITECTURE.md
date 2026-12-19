@@ -185,6 +185,27 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   `<dialog>` (`showModal()`; the first-visit one cannot be cancelled; focus returns to the opener). `rerender()` restores
   focus by the focused control's data key after the minute-by-minute rebuild; choosing a destination focuses the card
   heading. `places.loadPlaces()` keeps the shards that loaded and re-requests a failed one at most every 4 s.
+- **Language across pages** (`util.langHref`): importing `util.js` installs one capture-phase link handler on `window`
+  that, only when the address has `?lang=`, adds `lang` to same-origin `.html` (or folder) links under the site folder
+  just before they are followed; scripted navigation calls `langHref()` itself (board.js). The trip card links the
+  malaria calculator as `malaria.html?c=XX&from=trip[&lang=]`: `from=trip` points its back links (`a[data-back]`) to
+  `trip.html#XX`, `c=` shows the "Fill in your trip" jump button (`.ml-jump`).
+- **Refresh without losing focus**: the arrivals board rewrites the checkpoint button / list and the airport / window
+  selects only when their generated markup changed, and restores focus by `data-cp` (else the checkpoint button, else
+  the airport select) or to the same flight row, only when focus was inside. trip-clinics' 5-minute timer is `tick()`:
+  status text and week grid in place; with "in session now" on, clinics keyed by `data-id` are added/removed without
+  moving the rest, focus goes to the next clinic or `#cl-h`, and `.cl-count` announces `cl_count_changed`.
+- **Map-page Back stack** (`js/backstack.js`, used by app.js and panel.js): a person opening the phone menu or the board
+  pushes one entry with the same URL (`{stOverlay, stId, stDepth}`; the country panel's hash entries carry `stDepth`,
+  `stPanel`); Back closes overlays above the entry's depth, newest first; closing by hand goes back over its own entry.
+  A board opened from `?arr=` or restored from storage pushes nothing. Board URL parameters: `arr`, `win`, `big`, `l2`
+  (`l2=1|0`, this visit only); `arrivals.boardPageHref({airport, cps, win, risk})` builds the full-screen link (map board
+  and m.html).
+- **m.html routing**: each in-page step is a `history.pushState` entry `{ d: depth, y: scrollY, mq: { q, i, kb } }`
+  (`history.scrollRestoration = 'manual'`); Back restores the query, results and scroll. Role precedence: a fresh
+  `?role=` link > stored role > traveller (not stored on a first visit); on reload / back-forward the stored role wins
+  and a manual change removes `?role=` with `replaceState`. The officer home follows `safetravel.m.flights.airport` /
+  `.cps`.
 - **Boot guard** (`js/boot-guard.js`): re-downloading a broken page's code has an 8 s overall deadline; on timeout, after
   two recovery reloads or with session storage blocked it shows a bilingual notice linking the Taiwan CDC site and
   m.html (no automatic reload). `<noscript>` on every page links the CDC site.

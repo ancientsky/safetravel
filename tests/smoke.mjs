@@ -1957,11 +1957,11 @@ async function run(browser) {
     await ctx.close();
     assert(/桃園機場 TPE · 未來 60 分鐘/.test(h0.sub) && h0.rows === 't1,t2,t3', `TPE home ${JSON.stringify(h0)}`);
     assert(/高雄機場 KHH/.test(h1.sub) && h1.rows === 'k1', `KHH home ${JSON.stringify(h1)}`);
-    assert(khhLink === 'arrivals.html?arr=KHH&win=60', `KHH board ${khhLink}`);
-    assert(wins['30'] === 'arrivals.html?arr=TPE-AC&win=30' && wins['60'].endsWith('win=60') && wins['120'].endsWith('win=120') && wins['0'] === 'arrivals.html?arr=TPE-AC&win=all', `windows ${JSON.stringify(wins)}`);
+    assert(khhLink === 'arrivals.html?arr=KHH&win=60&l2=0', `KHH board ${khhLink}`);
+    assert(wins['30'] === 'arrivals.html?arr=TPE-AC&win=30&l2=0' && wins['60'].endsWith('win=60&l2=0') && wins['120'].endsWith('win=120&l2=0') && wins['0'] === 'arrivals.html?arr=TPE-AC&win=all&l2=0', `windows ${JSON.stringify(wins)}`);
     assert(riskLink === 'arrivals.html?arr=TPE-AC&win=all&l2=1', `L2+ board ${riskLink}`);
     assert(/桃園機場 TPE 檢疫站 A·C/.test(h2.sub) && h2.rows === 't1,t2', `A+C home ${JSON.stringify(h2)}`);
-    assert(resetLink === 'arrivals.html?arr=TPE&win=all' && h3.rows === 't1,t2,t3' && !/檢疫站/.test(h3.sub), `reset ${resetLink} ${JSON.stringify(h3)}`);
+    assert(resetLink === 'arrivals.html?arr=TPE&win=all&l2=0' && h3.rows === 't1,t2,t3' && !/檢疫站/.test(h3.sub), `reset ${resetLink} ${JSON.stringify(h3)}`);
     assert(/KHH 目前沒有航班資料/.test(nodata) && !/沒有來自第二級/.test(nodata), `no data: ${nodata.slice(0, 160)}`);
     assert(/無法|失敗/.test(failed) && !/沒有來自第二級/.test(failed), `failed: ${failed.slice(0, 160)}`);
     assert(!errs.length, errs[0]);

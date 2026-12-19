@@ -17,7 +17,7 @@ import {
 } from './places.js';
 import { bindTextSize, TEXT_SIZES } from './textsize.js';
 import {
-  bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm,
+  bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm, boardPageHref,
 } from './arrivals.js';
 import { autoReload } from './autoreload.js';
 
@@ -343,8 +343,8 @@ function renderCard() {
 
 /** The full-screen board with the filters in effect here: airport, checkpoints, window, "L2+ only" (#72). */
 function boardHref(known = levelsKnown()) {
-  const cps = chosenCps();
-  return `arrivals.html?arr=${app.fcfg.airport}${cps.length ? `-${cps.join('')}` : ''}&win=${app.fcfg.win || 'all'}${app.fcfg.risk && known ? '&l2=1' : ''}`;
+  // l2=0 too: arrivals.html keeps its own stored filter, which must not override what is in effect here
+  return boardPageHref({ airport: app.fcfg.airport, cps: chosenCps(), win: app.fcfg.win, risk: !!app.fcfg.risk && known });
 }
 
 function renderFlights() {
