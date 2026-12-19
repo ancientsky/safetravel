@@ -803,6 +803,71 @@ async function run(page, context) {
     return `${names.length} vaccines; tel ${tel.length}`;
   });
 
+  await check('#59: traveller-group picks last one destination view: cleared on another destination, close + reopen, the clear button and the kiosk reset', async () => {
+    const ctx = await context.browser().newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const pr = await ctx.newPage();
+    pr.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+    const pressed = () => pr.$$eval('[data-testid="med"] [data-testid^="med-group-"]', (bs) => bs.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.g));
+    const shown = () => pr.evaluate(() => [...(document.querySelector('[data-testid="med"]')?.classList || [])].filter((c) => c.startsWith('show-')));
+    const openHash = async (iso) => {
+      await pr.evaluate((x) => { location.hash = `#${x}`; }, iso);
+      await pr.waitForFunction((x) => document.querySelector('#card:not([hidden])') && location.hash === `#${x}`
+        && document.querySelector('[data-testid="med"] [data-testid="med-group-pregnancy"]'), iso, { timeout: 15000 });
+    };
+    const pick = async (g) => { await pr.click(`[data-testid="med"] [data-testid="med-group-${g}"]:not([disabled])`); };
+    await pr.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?osk=1#TH`, { waitUntil: 'load' });
+    await pr.waitForSelector('[data-testid="med"] [data-testid="med-group-pregnancy"]', { timeout: 15000 });
+    const out = {};
+    // visitor 1 on TH: two picks; the clear button is enabled; the note says they are not kept
+    await pick('pregnancy');
+    await pick('chronic');
+    out.th = await pressed();
+    out.note = await pr.$eval('[data-testid="med"] .med-groups-note', (e) => e.textContent);
+    out.clearOn = await pr.$eval('[data-testid="med-groups-clear"]', (b) => !b.disabled);
+    // same tab, another destination: nothing carried over
+    await openHash('KE');
+    out.ke = await pressed();
+    out.keShow = await shown();
+    // back to TH: a new view of TH, also clean
+    await openHash('TH');
+    out.thAgain = await pressed();
+    // close the card and reopen the same destination: clean
+    await pick('pregnancy');
+    await pr.locator('#card button', { hasText: '×' }).first().click();
+    await pr.waitForFunction(() => document.querySelector('#card')?.hidden === true, null, { timeout: 8000 });
+    await openHash('TH');
+    out.reopen = await pressed();
+    // the clear button
+    await pick('pregnancy');
+    await pr.click('[data-testid="med-groups-clear"]');
+    out.cleared = await pressed();
+    out.clearedShow = await shown();
+    out.clearOff = await pr.$eval('[data-testid="med-groups-clear"]', (b) => b.disabled);
+    // kiosk reset back to the start page (same address: only the hash, no reload)
+    await pick('immuno').catch(() => pick('pregnancy'));
+    out.beforeReset = await pressed();
+    await pr.evaluate(() => { location.hash = '#TH'; });
+    await pr.click('[data-testid="kiosk-reset"]');
+    await pr.click('[data-testid="kiosk-reset"]');
+    await pr.waitForTimeout(800);
+    await pr.waitForSelector('[data-testid="med"] [data-testid="med-group-pregnancy"]', { timeout: 15000 });
+    out.reset = await pressed();
+    const stored = await pr.evaluate(() => Object.keys(localStorage).concat(Object.keys(sessionStorage)).filter((k) => {
+      const v = localStorage.getItem(k) ?? sessionStorage.getItem(k) ?? '';
+      return /group/i.test(k) || /pregnan|chronic|immuno/.test(v);
+    }));
+    await ctx.close();
+    const j = JSON.stringify(out);
+    assert(out.th.join() === 'pregnancy,chronic' && out.clearOn && /不會儲存/.test(out.note), `TH picks ${j}`);
+    assert(!out.ke.length && !out.keShow.length, `carried to KE ${j}`);
+    assert(!out.thAgain.length, `back on TH ${j}`);
+    assert(!out.reopen.length, `close + reopen ${j}`);
+    assert(!out.cleared.length && !out.clearedShow.length && out.clearOff, `clear button ${j}`);
+    assert(out.beforeReset.length && !out.reset.length, `kiosk reset ${j}`);
+    assert(!stored.length, `stored: ${stored}`);
+    return 'KE, TH again, reopen, clear, kiosk reset: no picks left';
+  });
+
   await check('travel prescription in English: unofficial translation, labelled, no Chinese left; Chinese UI unchanged', async () => {
     const pr = await context.newPage();
     await pr.goto(`${PAGE_URL.split('#')[0]}?lang=en#TH`, { waitUntil: 'load' });

@@ -423,4 +423,7 @@ export default {
   csv_cdc_time: '疾管署資料時間',
   // #71: the 5-minute refresh changed the "in session now" list (announced in the count line)
   cl_count_changed: ({ n }) => `The session changed: ${n} ${n === 1 ? 'clinic lists' : 'clinics list'} a session for this time (per published hours)`,
+  // travel prescription: traveller-group picks belong to one destination view (#59)
+  med_groups_clear: 'Clear picks',
+  med_groups_note: 'Picks apply to this view only: they are cleared when you change destination, close the card or reset, and are never stored.',
 };

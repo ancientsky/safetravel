@@ -112,6 +112,8 @@ export function resetKiosk() {
   try { // same origin only (a prefix test would accept "https://this.site@evil.example/")
     if (home && typeof home.url === 'string' && new URL(home.url).origin === location.origin) url = home.url;
   } catch (e) { /* not a URL: stay here */ }
+  // pages drop what the visitor picked in memory (a hash-only replace does not reload the page)
+  try { window.dispatchEvent(new Event('safetravel:kiosk-reset')); } catch (e) { /* ignore */ }
   location.replace(url);
 }
 

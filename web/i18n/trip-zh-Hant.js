@@ -423,4 +423,7 @@ export default {
   csv_cdc_time: '疾管署資料時間',
   // #71: the 5-minute refresh changed the "in session now" list (announced in the count line)
   cl_count_changed: '時段已變動，依公告本時段有門診的院所更新為 {n} 家',
+  // travel prescription: traveller-group picks belong to one destination view (#59)
+  med_groups_clear: '清除勾選',
+  med_groups_note: '勾選只用於這次查看：換目的地、關閉卡片或重設即清除，不會儲存。',
 };
