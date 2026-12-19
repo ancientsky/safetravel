@@ -1107,7 +1107,10 @@ def validate_dir(d: Path) -> list[str]:
 SLIDE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$", re.I)
 SLIDE_ASSET = re.compile(r"^slides/assets/[A-Za-z0-9._-]+\.(png|webp|jpe?g|svg|gif|avif)$")
 SLIDE_HTML = re.compile(r"<\s*/?\s*[a-zA-Z]")
-SLIDE_BASE = {"id", "template", "active", "lang", "from", "until", "duration", "alt"}
+SLIDE_BASE = {"id", "template", "active", "lang", "from", "until", "duration", "alt", "measure"}
+# temporary border measure on a poster (#63): the official bulletin (link + date), who checked it and when; the
+# Taiwan-time end date is the slide's own `until`. Every active alert poster is a temporary measure.
+MEASURE_KEYS = ("bulletin_url", "bulletin_date", "verified_by", "verified_on")
 # template -> (required fields, optional fields)
 SLIDE_FIELDS = {
     "alert": ({"kicker", "disease", "country", "rule"},
@@ -1191,6 +1194,56 @@ def _slide_date(v: V, where: str, s) -> str | None:
     return s
 
 
+def _slide_measure(v: V, where: str, ms, s: dict, until: str | None, today: str | None = None) -> None:
+    """#63: a temporary-measure poster names its official bulletin (Taiwan CDC https link + bulletin date), who checked
+    it and when, and ends on the slide's `until` (Asia/Taipei). Missing link / until / keys, bad or impossible dates
+    are violations; a field left empty for the maintainer (bulletin date, checker name, check date) is a warning."""
+    if today is None:
+        from .common import today as _today
+        today = _today().isoformat()
+    if not isinstance(ms, dict):
+        v.err(where, "must be an object {bulletin_url, bulletin_date, verified_by, verified_on}")
+        return
+    for k in MEASURE_KEYS:
+        if k not in ms:
+            v.err(where, f"missing key {k!r}")
+    for k in ms:
+        if k not in MEASURE_KEYS and not str(k).startswith("_"):
+            v.err(where, f"unexpected key {k!r}")
+    if not until:
+        v.err(where, "a temporary measure needs the slide's 'until' date (end of the measure, Asia/Taipei)")
+    url = ms.get("bulletin_url")
+    if not (isinstance(url, str) and CDC_URL.match(url)):
+        v.err(f"{where}.bulletin_url", "the official bulletin: an https link on cdc.gov.tw")
+    days = {}
+    for k in ("bulletin_date", "verified_on"):
+        x = ms.get(k, "")
+        if x in ("", None):
+            days[k] = None
+            continue
+        days[k] = _slide_date(v, f"{where}.{k}", x)
+    who = ms.get("verified_by", "")
+    if not isinstance(who, str):
+        v.err(f"{where}.verified_by", "must be a string (the name of who checked the bulletin)")
+        who = ""
+    if s.get("active") is not False:
+        if days.get("bulletin_date") is None and "bulletin_date" in ms:
+            v.warn(where, f"{s.get('id')}: bulletin_date is empty: enter the date of the bulletin that sets {until}")
+        if not who.strip() and "verified_by" in ms:
+            v.warn(where, f"{s.get('id')}: verified_by is empty: name who checked the bulletin")
+        if days.get("verified_on") is None and "verified_on" in ms:
+            v.warn(where, f"{s.get('id')}: verified_on is empty: enter the day the bulletin was checked")
+    vo, bd = days.get("verified_on"), days.get("bulletin_date")
+    if vo and vo > today:
+        v.err(f"{where}.verified_on", f"{vo} is in the future")
+    if vo and bd and vo < bd:
+        v.err(f"{where}.verified_on", f"{vo} is before the bulletin date {bd}")
+    if vo and not who.strip():
+        v.err(f"{where}.verified_by", "verified_on is set but nobody is named")
+    if bd and until and bd > until:
+        v.err(f"{where}.bulletin_date", f"{bd} is after the end date {until}")
+
+
 def check_slides(v: V, m, web: Path) -> None:
     w = "slides.json"
     if not v.keys(w, m, ["version", "slides"], ["interval", "brand"]):
@@ -1243,9 +1296,12 @@ def check_slides(v: V, m, web: Path) -> None:
             v.err(where, "lang must be 'zh', 'en' or 'bi'")
         d1 = _slide_date(v, f"{where}.from", s["from"]) if "from" in s else None
         d2 = _slide_date(v, f"{where}.until", s["until"]) if "until" in s else None
-        if tpl == "alert" and "until" not in s and s.get("active") is not False:
-            # alert posters show temporary border measures: they must leave the screens when the measure ends
-            v.warn(where, "alert slide has no 'until' date: set it to the end date of the announced measure (Asia/Taipei)")
+        if tpl == "alert" and "measure" not in s and s.get("active") is not False:
+            # alert posters show temporary border measures: bulletin, checker and end date are required (#63)
+            v.err(where, "alert slide (temporary border measure) needs 'measure': {bulletin_url, bulletin_date, "
+                         "verified_by, verified_on} and an 'until' date (Asia/Taipei)")
+        if "measure" in s:
+            _slide_measure(v, f"{where}.measure", s["measure"], s, d2)
         if d1 and d2 and d1 > d2:
             v.err(where, "from is after until")
         if "duration" in s and not (isinstance(s["duration"], int) and not isinstance(s["duration"], bool) and 2 <= s["duration"] <= 600):
