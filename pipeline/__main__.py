@@ -192,7 +192,7 @@ def cmd_validate(args) -> int:
     errs = validate.validate_dir(C.web_data())
     for e in errs:
         print("VIOLATION:", e)
-    for w in validate.alert_order_warnings():
+    for w in validate.alert_order_warnings() + validate.resolution_warnings():
         print("WARNING:", w)
     for w in validate.rollback_warnings(C.load_json(C.web_data() / "meta.json", {})):
         print("WARNING:", w)
@@ -265,6 +265,9 @@ def cmd_alerts_report(args) -> int:
     """Which CDC advisory row is in effect for each disease / place and why, with every raw row behind it (#62)."""
     import json
     from . import export
+    stale: list = []
+    export.resolve_alerts(db.connect(), stale=stale)
+    res, res_problems = export.alert_resolutions()
     rep = export.alerts_report(db.connect())
     if args.iso:
         rep = [r for r in rep if r["iso"] == args.iso.upper() or r["area"] == args.iso]
@@ -280,7 +283,8 @@ def cmd_alerts_report(args) -> int:
         if at and at == db.get_source_state(conn, n).get("fetched_at"):
             print(f"WARNING: {n}: the published file is an older copy accepted at {at} as CDC's withdrawal", file=sys.stderr)
     body = json.dumps({"generated_at": C.iso_ts(), "global_declarations": len(decl), "global_problems": problems,
-                       "accepted_rollback_at": accepted,
+                       "accepted_rollback_at": accepted, "resolutions": len(res), "resolution_problems": res_problems,
+                       "stale_resolutions": stale,
                        "keys": rep}, ensure_ascii=False, indent=1)
     if args.out:
         Path(args.out).write_text(body + "\n", encoding="utf-8")

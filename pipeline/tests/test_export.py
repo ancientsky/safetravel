@@ -53,8 +53,9 @@ def test_business_rules(loaded):
     assert al["JP"]["max_level"] >= 1
     # sub-national English names come from the built-in dictionary
     assert next(a for a in cn["alerts"] if a["iso_sub"] == "CN-11")["area_en"] == "Beijing"
-    # ties on the same timestamp resolve by CSV row order (DE mpox 2025-03-05: the L2 row is listed above the L1 row)
-    assert al["DE"]["max_level"] == 2
+    # DE mpox 2025-03-05: the L2 row is listed above the L1 row at the same time; the CSV order alone would give 2,
+    # the maintainer's check of the CDC site (data/manual/alert_resolutions.json) settles it at 1 (#62)
+    assert al["DE"]["max_level"] == 1 and al["ES"]["max_level"] == 1
 
 
 def test_sorting_and_diseases(loaded):

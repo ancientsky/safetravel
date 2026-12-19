@@ -142,7 +142,85 @@ def _basis(win, lose, ew, el, latest) -> str:
     return "same_effective_csv_order"
 
 
-def resolve_alerts(conn, now: datetime | None = None) -> list[dict]:
+RESOLUTIONS_FILE = "alert_resolutions.json"
+_CDC_HOST = re.compile(r"^https://(?:[a-z0-9-]+\.)*cdc\.gov\.tw/\S*$")
+
+
+def alert_resolutions() -> tuple[dict[tuple, dict], list[str]]:
+    """data/manual/alert_resolutions.json -> ({(disease, iso, area_detail): entry}, problems) (#62). A maintainer's
+    record of the level the CDC site shows where CDC's CSV lists two levels for one place at one time. An incomplete or
+    malformed entry is ignored (listed in problems; `pipeline validate` fails on it)."""
+    d = C.load_json(C.manual_dir() / RESOLUTIONS_FILE, {}) or {}
+    out, problems = {}, []
+    items = d.get("resolutions") if isinstance(d, dict) else None
+    if items is None:
+        items = []
+    if not isinstance(items, list):
+        return {}, ["resolutions must be a list"]
+    allowed = {"disease", "iso", "area_detail", "effective", "level", "source_url", "source_text", "verified_by",
+               "verified_at"}
+    for i, x in enumerate(items):
+        if not isinstance(x, dict):
+            problems.append(f"resolutions[{i}]: not an object")
+            continue
+        why = []
+        miss = [f for f in ("disease", "iso", "effective", "level", "source_url", "source_text", "verified_by",
+                            "verified_at") if x.get(f) in (None, "")]
+        if miss:
+            why.append("missing " + ", ".join(miss))
+        extra = sorted(set(x) - allowed)
+        if extra:
+            why.append("unknown keys " + ", ".join(extra))
+        if x.get("iso") and not re.fullmatch(r"[A-Z]{2}", str(x["iso"])):
+            why.append("iso must be an upper-case ISO alpha-2 code")
+        if "area_detail" in x and not isinstance(x["area_detail"], str):
+            why.append("area_detail must be a string")
+        if x.get("level") not in (None, "") and (isinstance(x["level"], bool) or x["level"] not in (0, 1, 2, 3)):
+            why.append("level must be 0, 1, 2 or 3")
+        if x.get("source_url") and not _CDC_HOST.match(str(x["source_url"])):
+            why.append("source_url must be an https page on cdc.gov.tw")
+        for f in ("effective", "verified_at"):
+            if x.get(f):
+                try:
+                    date.fromisoformat(str(x[f]))
+                    if len(str(x[f])) != 10:
+                        raise ValueError
+                except ValueError:
+                    why.append(f"{f} must be YYYY-MM-DD")
+        if not why and date.fromisoformat(x["verified_at"]) > C.record_day():
+            why.append("verified_at is in the future")
+        if not why:
+            key = (C.nfkc(x["disease"]), x["iso"], C.nfkc(x.get("area_detail") or ""))
+            if key in out:
+                why.append("a second entry for the same disease / place")
+        if why:
+            problems.append(f"resolutions[{i}] ({x.get('disease')!r} {x.get('iso')!r}): " + "; ".join(why))
+            continue
+        out[key] = dict(x, disease=key[0], area_detail=key[2], source_text=C.nfkc(x["source_text"]),
+                        verified_by=C.nfkc(x["verified_by"]))
+    return out, problems
+
+
+def _apply_resolution(x: dict | None, cur: list, eff: dict) -> tuple[object, str | None]:
+    """(row to choose, None) when resolution `x` still describes the key's tie: the newest effective time of the rows in
+    effect falls on x["effective"] (Taipei day), two or more rows at that time differ in level, and one has x["level"].
+    Otherwise (None, why it is stale). The record never outranks later CDC data."""
+    if not x:
+        return None, None
+    top = eff[cur[0]["id"]]
+    if top.date().isoformat() != x["effective"]:
+        return None, f"the newest row in effect is from {top.date().isoformat()}, not {x['effective']}"
+    tied = [r for r in cur if eff[r["id"]] == top]
+    levels = {C.LEVEL_OF[r["severity_level"]] for r in tied}
+    if len(levels) < 2:
+        return None, "CDC no longer lists two levels at that time"
+    hit = [r for r in tied if C.LEVEL_OF[r["severity_level"]] == x["level"]]
+    if not hit:
+        return None, f"no row at that time has level {x['level']} (levels {sorted(levels)})"
+    return hit[0], None
+
+
+def resolve_alerts(conn, now: datetime | None = None, stale: list | None = None) -> list[dict]:
     """Every (disease, iso-or-area, areaDetail) key with its current row and the reason (#62).
 
     A row whose `effective` is still in the future (Asia/Taipei) is not current yet and takes over on the first export
@@ -155,6 +233,8 @@ def resolve_alerts(conn, now: datetime | None = None) -> list[dict]:
     unknown severity are skipped."""
     now = now or C.now()
     latest = latest_load(conn)
+    resolutions, _ = alert_resolutions()
+    used: set = set()
     territories = _manual("territories.json")
     territories["_name_fix"] = _name_fix()
     keys: dict[tuple, dict] = {}
@@ -188,8 +268,32 @@ def resolve_alerts(conn, now: datetime | None = None) -> list[dict]:
             if k["basis"] == "same_effective_csv_order" and differ:
                 k["basis"] = "same_effective_csv_order_conflict"
             k["ambiguous"] = differ and (k["basis"] == "same_effective_csv_order_conflict" or k["date_only_tie"])
+        # a maintainer's record of the CDC site settles a tie of two levels at one time, only while it still describes
+        # that tie (alert_resolutions.json, #62)
+        x = resolutions.get((k["key"][0], k["iso"], k["key"][2])) if k["iso"] else None
+        k["resolution"] = None
+        if x:
+            used.add((k["key"][0], k["iso"], k["key"][2]))
+            row, why = _apply_resolution(x, cur, eff)
+            if row is not None:
+                k["chosen"], k["basis"], k["ambiguous"], k["resolution"] = row, "maintainer_resolution", False, x
+            elif stale is not None:
+                stale.append({**x, "why": why})
         out.append(k)
+    if stale is not None:
+        stale.extend({**x, "why": "no advisory row in effect for this disease and place"}
+                     for kk, x in resolutions.items() if kk not in used)
     return out
+
+
+def resolution_warnings(conn) -> list[str]:
+    """Records in alert_resolutions.json that no longer apply (CDC's data changed after the check): reported, never a
+    violation, so a CDC update never breaks the pipeline. Remove or update them after checking the CDC site."""
+    stale: list = []
+    resolve_alerts(conn, stale=stale)
+    return [f"{RESOLUTIONS_FILE}: {x['disease']} {x['iso']}{' ' + x['area_detail'] if x['area_detail'] else ''} "
+            f"{x['effective']} level {x['level']} (checked by {x['verified_by']} on {x['verified_at']}) no longer "
+            f"applies: {x['why']}; CDC's data decides" for x in stale]
 
 
 def latest_alerts(conn, now: datetime | None = None) -> list[dict]:
@@ -219,6 +323,8 @@ def alerts_report(conn, now: datetime | None = None) -> list[dict]:
         out.append({"disease": d, "iso": k["iso"], "area": k["key"][1], "area_detail": detail,
                     "level": C.LEVEL_OF[k["chosen"]["severity_level"]], "effective": k["chosen"]["effective"],
                     "basis": k["basis"], "ambiguous": k["ambiguous"], "date_only_tie": k["date_only_tie"],
+                    "resolution": {f: k["resolution"][f] for f in ("effective", "level", "source_url", "source_text",
+                                                                   "verified_by", "verified_at")} if k["resolution"] else None,
                     "chosen_id": k["chosen"]["id"], "rows": [raw(r) for r in k["rows"]],
                     "not_yet_effective": [r["id"] for r in k["future"]],
                     "withdrawn": [r["id"] for r in k["withdrawn"]]})

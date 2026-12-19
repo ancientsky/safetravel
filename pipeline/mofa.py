@@ -378,12 +378,21 @@ def cdc_changes(conn, since: date) -> list[dict]:
             continue
         iso = X.resolve_iso(r, territories)
         hist[(r["alert_disease"], iso or r["areaDesc"], r["areaDetail"])].append((X._ts(r["effective"]), lvl, iso, r))
+    resolved = {k["key"]: k["chosen"]["id"] for k in X.resolve_alerts(conn) if k["basis"] == "maintainer_resolution"}
     out = []
     for (disease, _k, area), rows in hist.items():
         # the same version order as alerts.json (export.version_key, #62): on a shared timestamp the row CDC's latest
         # file states comes last, never the higher level, so the newest change ends at the level in force
         eff = X._eff_keys([x[3] for x in rows])
         rows.sort(key=lambda x: X.version_key(x[3], eff[x[3]["id"]], latest))
+        # a maintainer resolution of a same-time tie (alert_resolutions.json) puts its row last among the rows of
+        # that time, as alerts.json chooses it
+        rid = resolved.get((disease, _k, area))
+        i = next((j for j, x in enumerate(rows) if x[3]["id"] == rid), None)
+        if i is not None:
+            x = rows.pop(i)
+            j = max((n + 1 for n, y in enumerate(rows) if eff[y[3]["id"]] <= eff[x[3]["id"]]), default=0)
+            rows.insert(j, x)
         # one change per key and day: from the level before that day to the level the day ends with (a lift and
         # its withdrawal on one day are no change)
         day_end: dict = {}
