@@ -1,11 +1,11 @@
 // trip.html "all destinations" table: filters, sortable columns, CSV export (built in the browser).
 import { h, mofaChip, cdcChip } from './trip-dom.js';
 import {
-  t, isEn, getLang, nameOf, altNameOf, regionName, mofaFull, diseaseName, fmtDay, fmtStamp,
+  t, isEn, getLang, nameOf, altNameOf, regionName, diseaseName, fmtDay,
 } from './trip-i18n.js';
-import { REGIONS, safeHref, normKey, dayAgo, cdcLv } from './trip-data.js';
-import { clean } from './util.js';
+import { REGIONS, normKey, dayAgo } from './trip-data.js';
 import { createMore } from './trip-more.js';
+import { csvRows, csvText } from './trip-csv.js';
 
 const MOFA_BUCKETS = ['4', '3', '2', '1', '0', 'n'];
 const CDC_BUCKETS = ['3', '2', '1', '0'];
@@ -174,59 +174,10 @@ export function createTable({ root, onOpen, onPrint }) {
     updateHead();
   }
 
-  // ---- CSV ----
-  function csvCell(v) {
-    let s = String(v ?? '');
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // spreadsheet formula injection guard
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  /** Scope of the travel warning: nationwide, or only areas are rated; '' when not listed (#46). */
-  function mofaScope(d) {
-    if (!d.w) return '';
-    if (d.mofa != null) return t('csv_scope_national');
-    return d.mofaMax != null ? t('csv_scope_areas') : '';
-  }
-  /** The CDC rows that make the highest level: their scopes (global background / nationwide / some areas) and the
-   *  earliest valid effective date among them (the level has applied since then); '' when none or unknown (#46). */
-  function cdcTop(d) {
-    if (!d.cdc) return { scope: '', since: '' };
-    const top = d.alerts.filter((x) => cdcLv(x.level) === d.cdc);
-    const kinds = new Set(top.map((x) => (x.global ? 'global' : clean(x.area_zh) || clean(x.iso_sub) ? 'areas' : 'national')));
-    const scope = ['national', 'areas', 'global'].filter((k) => kinds.has(k)).map((k) => t(`csv_scope_${k}`)).join(isEn() ? '; ' : '、');
-    const days = top.map((x) => fmtDay(x.effective)).filter(Boolean).sort();
-    return { scope, since: days[0] || '' };
-  }
+  // ---- CSV (research layout, trip-csv.js): fixed ASCII column names + schema version, language-independent (#46)
   function exportCsv() {
-    const header = ['csv_iso', 'csv_name_zh', 'csv_name_en', 'csv_region', 'csv_mofa', 'csv_mofa_desc', 'csv_mofa_max',
-      'csv_mofa_scope', 'csv_mofa_source', 'csv_mofa_date', 'csv_cdc', 'csv_cdc_national', 'csv_cdc_scope', 'csv_cdc_source',
-      'csv_cdc_effective', 'csv_cdc_diseases', 'csv_mofa_url', 'csv_cdc_time'].map((k) => t(k));
-    const sep = isEn() ? '; ' : '、';
-    const lines = [header.map(csvCell).join(',')];
-    // without alerts.json the CDC columns stay empty (unknown), never 0 (#46)
-    const haveCdc = !!model.alerts;
-    // the CDC download time from meta.json only: unknown stays empty, never the export time (#56)
-    const cdcTime = fmtStamp(model.cdcTime);
-    for (const d of shown) {
-      const top = haveCdc ? cdcTop(d) : { scope: '', since: '' };
-      lines.push([
-        d.iso, d.nameZh, d.nameEn, regionName(d.region, model.warnings),
-        d.w && d.mofa != null ? d.mofa : '',
-        d.w ? (d.mofa == null ? t('mofa_regional_only') : mofaFull(d.mofa, d.source)) : t('mofa_nolist'),
-        d.partial ? d.mofaMax : '',
-        mofaScope(d),
-        d.w ? t(d.source === 'mac' ? 'csv_src_mac' : 'csv_src_mofa') : '',
-        fmtDay(d.w?.date),
-        haveCdc ? d.cdc : '',
-        haveCdc ? d.cdcNational : '',
-        top.scope,
-        haveCdc ? t('csv_src_cdc') : '',
-        top.since,
-        d.diseases.map(diseaseName).join(sep),
-        safeHref(d.w?.url),
-        cdcTime,
-      ].map(csvCell).join(','));
-    }
-    const blob = new Blob([`﻿${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8' });
+    const text = csvText(csvRows(shown, { warnings: model.warnings, alerts: model.alerts, meta: model.meta, state: model.state }));
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const stamp = dayAgo();
     const a = h('a', { href: url, download: `${t('csv_file')}-${stamp}.csv`, hidden: true });
