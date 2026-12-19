@@ -84,7 +84,14 @@ for (const lang of ['zh', 'en']) {
   await ctx.close();
   ({ pg, ctx } = await open(`m.html${q}&role=public`, META.ok, { width: 390, height: 844 }));
   s = await stampText(pg);
-  ok(s.state === 'ok' && s.role === null && s.text.includes(genHm), `${lang} current: ${s.text}`);
+  ok(s.state === 'ok' && s.role === null && s.text.includes(genHm) && !s.vis, `${lang} current: no warning line on m.html (${s.text})`);
+  const bar = await pg.locator('[data-testid="m-databar"]').innerText({ timeout: 15000 }).catch(() => '');
+  ok(bar.includes(genHm), `${lang} current: the data bar carries the CDC time once (${bar.replace(/\s+/g, ' ')})`);
+  await ctx.close();
+  ({ pg, ctx } = await open(`arrivals.html${q}`, META.ok, { width: 1280, height: 720 }));
+  s = await stampText(pg);
+  const bbar = await pg.locator('[data-testid="board-databar"]').innerText({ timeout: 15000 }).catch(() => '');
+  ok(s.state === 'ok' && !s.vis && bbar.includes(genHm), `${lang} current: board shows the CDC time once, in the data bar (${bbar.replace(/\s+/g, ' ')})`);
   await ctx.close();
   ({ pg, ctx } = await open(`${q}#/country/JP`, META.ok, { width: 390, height: 844 }));
   await pg.waitForSelector('#panel h2', { timeout: 20000 }).catch(() => {});

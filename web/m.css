@@ -231,6 +231,7 @@ button { font: inherit; color: inherit; }
 :root[data-theme="dark"] .f-stamp.is-stale { color: var(--lvl2); }
 .f-head { margin: 14px 0 6px; font-size: .9em; color: var(--fg-dim); }
 .f-stamp + .f-list { margin-top: 6px; }
+.m-cdc-stamp { margin: 0 0 6px; } /* under the data bar: only while CDC data is reused, old or of unknown time (#56) */
 
 /* news */
 .n-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }

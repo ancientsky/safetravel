@@ -3849,6 +3849,40 @@ async function run(browser) {
     return 'VN / US passages first (zh + en, 320 px fits); DO / TH-en: note + full text; GU not covered; AU: 12/11 update above 12/8 (both kept), measles after';
   });
 
+  // #53: an English reader is told which text is a machine translation and which is the Chinese original shown because
+  // the translation is missing or was held back by the fact check; the Chinese page carries neither tag.
+  await check('#53 r3 news in English: AI translation tagged "Chinese original prevails"; a held-back item shows the Chinese text (lang=zh-Hant) tagged "Translation pending"; both link the Chinese original; no such tags in Chinese', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    const day = (k) => new Date(Date.now() + 8 * 3600000 - k * 86400000).toISOString().slice(0, 10);
+    const url = 'https://www.cdc.gov.tw/TravelEpidemic/Detail/G3PSay_dafdAwjsYNm3CCA?epidemicId=r3tr';
+    const base = { has_full: false, area_zh: '', area_en: '', disease_zh: '麻疹', disease_en: 'Measles', url };
+    const ok = { ...base, id: 'r3tr-ok', date: day(1), ai: true, countries: ['JP'], headline_zh: '日本-麻疹', headline_en: 'Japan – Measles', summary_zh: '日本今年累計報告90例。', summary_en: 'Japan has reported 90 cases this year.' };
+    // held back at export (pipeline/factcheck.py): ai false and the English fields carry the Chinese text
+    const held = { ...base, id: 'r3tr-held', date: day(2), ai: false, countries: ['KR'], headline_zh: '韓國-麻疹', headline_en: '韓國-麻疹', summary_zh: '韓國今年累計報告8例。', summary_en: '韓國今年累計報告8例。' };
+    await pm.route('**/data/epidemics-recent.json*', (r) => jsonRoute({ generated_at: new Date().toISOString(), days: 60, since: day(60), details_dir: 'epidemics/', items: [ok, held] })(r));
+    const read = async (lang) => {
+      await pm.goto(new URL(`m.html?role=public&lang=${lang}#/news`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('[data-nid="r3tr-held"]', { timeout: 15000 });
+      return pm.$$eval('[data-nid^="r3tr-"]', (ns) => ns.map((n) => ({
+        id: n.dataset.nid, ai: n.querySelector('[data-testid="tr-ai"]')?.textContent || '', pending: n.querySelector('[data-testid="tr-pending"]')?.textContent || '',
+        h: n.querySelector('h3').textContent, hLang: n.querySelector('h3').getAttribute('lang'), pLang: n.querySelector('h3 ~ p:last-of-type')?.getAttribute('lang') || null,
+        link: n.querySelector('.n-foot a[href^="https://www.cdc.gov.tw/"]')?.textContent.trim() || '', wide: n.scrollWidth > n.clientWidth + 1,
+      })));
+    };
+    const en = Object.fromEntries((await read('en')).map((x) => [x.id, x]));
+    assert(en['r3tr-ok'].ai === 'AI translation · Chinese original prevails' && !en['r3tr-ok'].pending && en['r3tr-ok'].h === 'Japan – Measles' && en['r3tr-ok'].hLang === null, `en translated ${JSON.stringify(en['r3tr-ok'])}`);
+    assert(en['r3tr-held'].pending === 'Translation pending · Chinese original shown' && !en['r3tr-held'].ai && en['r3tr-held'].h === '韓國-麻疹' && en['r3tr-held'].hLang === 'zh-Hant' && en['r3tr-held'].pLang === 'zh-Hant', `en held ${JSON.stringify(en['r3tr-held'])}`);
+    assert(Object.values(en).every((x) => /Taiwan CDC original \(Chinese\)/.test(x.link) && !x.wide), `en links / width ${JSON.stringify(en)}`);
+    const zh = await read('zh');
+    assert(zh.length === 2 && zh.every((x) => !x.ai && !x.pending && x.hLang === null), `zh ${JSON.stringify(zh)}`);
+    assert(!errs.length, errs[0]);
+    await ctx.close();
+    return 'en: translated item tagged, held item in Chinese with lang + "Translation pending", both link the Chinese original; zh: no tags';
+  });
+
   record('no console errors (incl. weather overlay)', consoleErrors.length === 0,
     consoleErrors.length === 0 ? '' : `${consoleErrors.length} error(s)`);
 

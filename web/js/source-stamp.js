@@ -3,9 +3,11 @@
 // It reads meta.json sources.alerts / sources.epidemics (fetched_at = last successful download, ok, degraded), never
 // meta.json generated_at (the publish time): an unknown time stays unknown.
 //
-// Pages put <p data-cdc-stamp> where the stamp belongs (m.html footer, the arrivals board header) and load this module;
-// it fills every such element, follows the language toggle, and re-reads meta.json about every 5 minutes (jittered,
-// backing off on errors: js/poll.js). Other code can use cdcStamp() / cdcStampHtml() with a meta object it has.
+// Pages put <p data-cdc-stamp> where the stamp belongs and load this module; it fills every such element, follows the
+// language toggle, and re-reads meta.json about every 5 minutes (jittered, backing off on errors: js/poll.js).
+// data-cdc-stamp="warn" (m.html, the arrivals board): those pages already show the normal data time in their data
+// bar (#48), so the stamp stays hidden while the data is current and appears only as the warning.
+// Other code can use cdcStamp() / cdcStampHtml() with a meta object it has.
 import { t } from './i18n.js';
 import { esc, cdcSourceState } from './util.js';
 import { poller } from './poll.js';
@@ -49,6 +51,7 @@ function paint() {
     el.textContent = st.text;
     el.dataset.state = st.state;
     el.dataset.testid = el.dataset.testid || 'cdc-stamp';
+    el.hidden = el.dataset.cdcStamp === 'warn' && st.state === 'ok';
     el.classList.toggle('is-degraded', st.state !== 'ok');
     el.classList.toggle('is-stale', st.state !== 'ok'); // m.css .f-stamp.is-stale: the page's warning colour
     if (st.state !== 'ok') el.setAttribute('role', 'status'); else el.removeAttribute('role');
