@@ -337,6 +337,10 @@ function measureBox(d, ctx) {
   const day = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
   const until = day(d.until);
   const issued = day(m.bulletin_date);
+  // #63 r4: a measure is "checked" only with its bulletin date, the checker's name and the check date; otherwise the
+  // poster says so (never an empty field). The name stays in slides.json and the operator panel, not on the wall.
+  const checked = day(m.verified_on);
+  const verified = !!(issued && checked && typeof m.verified_by === 'string' && m.verified_by.trim());
   const qr = h('span', { class: 'al-qr', 'aria-hidden': 'true' });
   if (url) {
     ctx.wait.push(qrSvg(url, { quiet: 2 }).then((svg) => qr.append(svg)).catch(() => qr.remove()));
@@ -345,6 +349,8 @@ function measureBox(d, ctx) {
     h('div', { class: 'al-measure-text' },
       until ? h('p', { class: 'al-until', dataset: { until } }, fill('poster_measure_until', { date: until })) : null,
       issued ? h('p', { class: 'al-issued' }, fill('poster_measure_bulletin', { date: issued })) : null,
+      verified ? h('p', { class: 'al-verify', dataset: { testid: 'measure-verify' } }, fill('poster_measure_verified', { date: checked }))
+        : h('p', { class: 'al-verify is-unverified', dataset: { testid: 'measure-verify' } }, fill('poster_measure_unverified', {})),
       url ? h('p', { class: 'al-src' }, h('span', { class: 'al-src-k', text: fill('poster_measure_source', {}) }),
         h('span', { class: 'al-src-u', lang: 'en', text: url.replace(/^https:\/\//, '') })) : null),
     url ? qr : null);

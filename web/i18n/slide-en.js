@@ -68,4 +68,18 @@ export default {
   poster_measure_until: 'This measure applies until {date} (Taiwan time)',
   poster_measure_bulletin: 'Per Taiwan CDC notice of {date}',
   poster_measure_source: 'Official notice: ',
+  // #63 r4: the poster says plainly whether the measure was checked; the panel names who checked it
+  poster_measure_unverified: 'Not yet checked by staff: the official notice prevails',
+  poster_measure_verified: 'Checked against the notice on {date}',
+  ms_unverified: 'Not checked yet: missing {missing} (maintainer: fill in slides.json)',
+  ms_verified: 'Notice {bulletin} · checked by {who} on {date}',
+  ms_bulletin_date: 'notice date',
+  ms_verified_by: 'checker',
+  ms_verified_on: 'check date',
+  ms_sep: ', ',
+  dl_reissue: 'Poster updated: a new image is being made, download paused (use Print meanwhile)',
+  dl_until: 'valid until {date}',
+  // #57 r4: every download points to the one sources and licences list
+  dl_sources: 'Sources and licences',
+  dl_sources_hint: '(poster content from Taiwan CDC)',
 };

@@ -4,6 +4,7 @@
 // Env:     SHOTS_DIR      screenshot directory (slide-*.png)   (default ./tests/shots)
 //          CHROMIUM_PATH  optional chromium binary instead of the Playwright-managed browser
 //          HEADED=1       run with a visible browser window
+//          ONLY=<regex>   run only the checks whose name matches
 //
 // This script starts nothing. Serve the site first:  python -m http.server -d web 8080
 // Exit code: 0 when every check passes, 1 otherwise (a summary is printed).
@@ -36,7 +37,9 @@ function record(name, ok, detail = '') {
   results.push({ name, ok, detail });
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${detail ? ` — ${detail}` : ''}`);
 }
+const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null; // run only the checks whose name matches
 async function check(name, fn) {
+  if (ONLY && !ONLY.test(name)) return;
   try {
     const detail = await fn();
     record(name, true, typeof detail === 'string' ? detail : '');
@@ -53,7 +56,23 @@ async function newPage(browser, opts = {}) {
   page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`));
   const manifest = opts.manifest || MANIFEST;
   await page.route('**/slides/slides.json*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(manifest) }));
+  if (opts.exportIndex) {
+    await page.route('**/slides/export/index.json*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(opts.exportIndex) }));
+  }
   return { context, page };
+}
+/** slides/export/index.json as scripts/export-slides.mjs writes it for this manifest (#63 r4): each row names the
+ *  version of the poster it was rendered from. The PNG files themselves are the committed ones. */
+async function exportIndexFor(manifest) {
+  const { renderHash } = await import('../web/js/slide-hash.js');
+  const committed = JSON.parse(readFileSync(new URL('../web/slides/export/index.json', import.meta.url), 'utf8'));
+  const slides = [];
+  for (const s of manifest.slides) {
+    if (s.active === false) continue;
+    const row = committed.slides.find((r) => r.id === s.id) || { id: s.id, portrait: `${s.id}-portrait.png`, landscape: `${s.id}-landscape.png` };
+    slides.push({ ...row, sha256: await renderHash(s, manifest.brand), ...(s.until ? { until: s.until } : {}) });
+  }
+  return { ...committed, slides };
 }
 async function load(page, q) {
   const r = await page.goto(url(q), { waitUntil: 'load' });
@@ -103,7 +122,7 @@ async function main() {
 async function run(browser) {
   // ------------------------------------------------------------ basics + auto-advance
   {
-    const { context, page } = await newPage(browser);
+    const { context, page } = await newPage(browser, { exportIndex: await exportIndexFor(MANIFEST) });
     await check('page loads: playlist = active manifest slides; the layout follows the screen by default (landscape here)', async () => {
       await load(page, { interval: 3 });
       const title = await page.title();
@@ -223,15 +242,15 @@ async function run(browser) {
       return 'hidden, persisted, ?only= overrides';
     });
 
-    await check('downloads: PNG links from the export index + Print/PDF hint (or "not exported yet")', async () => {
+    await check('downloads: PNG links from the export index (rendered from the current posters) + Print/PDF hint', async () => {
       await load(page, {});
       await page.waitForFunction(() => document.querySelector('[data-testid="downloads"]').children.length > 0);
       const pngs = await page.locator('[data-testid="downloads"] a[href$=".png"]').count();
       const hint = await page.locator('[data-testid="dl-pdf-hint"]').count();
       const none = await page.locator('[data-testid="dl-none"]').count();
-      assert((pngs === MANIFEST.slides.filter((x) => x.active !== false).length * 2 && hint === 1) || none === 1,
+      assert(pngs === MANIFEST.slides.filter((x) => x.active !== false).length * 2 && hint === 1 && none === 0,
         `png links ${pngs}, pdf hint ${hint}, none ${none}`);
-      return none ? 'not exported yet' : `${pngs} PNG links + Print/PDF hint`;
+      return `${pngs} PNG links + Print/PDF hint`;
     });
     await context.close();
   }
@@ -419,11 +438,12 @@ async function run(browser) {
       }
       // a screen left open over midnight on the poster also drops its PNG links and does not print it
       {
-        const { context, page } = await newPage(browser, { manifest: REAL });
+        const { context, page } = await newPage(browser, { manifest: REAL, exportIndex: await exportIndexFor(REAL) });
         await page.clock.install({ time: new Date(`${UNTIL}T23:59:00+08:00`) });
         await load(page, { slide: 'ebola-drc-zh', play: 0 });
         await page.waitForFunction(() => document.querySelector('[data-testid="downloads"]').children.length > 0);
         const before = await page.$$eval('[data-testid="downloads"] a[href*="ebola"]', (as) => as.length);
+        assert(before === 4, `before midnight ${before} Ebola PNG links`);
         await page.clock.fastForward('02:00');
         await page.waitForFunction(() => !document.getElementById('stage').dataset.playlist.includes('ebola'), null, { timeout: 4000 });
         await page.waitForFunction(() => !document.querySelector('[data-testid="downloads"] a[href*="ebola"]'), null, { timeout: 4000 });
@@ -463,6 +483,133 @@ async function run(browser) {
       assert(still.marker && still.paused, `reloaded or resumed ${JSON.stringify(still)}`);
       assert(m.until === '本措施至 2027-05-27 止（臺灣時間）' && m.issued === '依疾管署 2027-02-25 公告', `poster ${JSON.stringify(m)}`);
       return `back with ${m.until} · ${m.issued}`;
+    });
+  }
+
+  // ------------------------------------------------------------ #63 r4: PNG exports of a renewed or expired measure,
+  // and a measure nobody has checked yet. The export index is served as the exporter writes it: one row per poster
+  // with the version (sha256 of the entry + brand, js/slide-hash.js) it was rendered from.
+  {
+    const REAL = JSON.parse(readFileSync(new URL('../web/slides/slides.json', import.meta.url), 'utf8'));
+    const ids = REAL.slides.filter((s) => s.measure).map((s) => s.id);
+    const UNTIL = REAL.slides.find((s) => s.id === 'ebola-drc-zh')?.until;
+    const renewed = structuredClone(REAL);
+    for (const s of renewed.slides) if (s.measure) { s.until = '2027-05-27'; Object.assign(s.measure, { bulletin_date: '2027-02-20', verified_by: 'Test Checker', verified_on: '2027-02-21' }); }
+    const dlLinks = (page) => page.$$eval('[data-testid="downloads"] a[href$=".png"]', (as) => as.map((a) => a.getAttribute('href')));
+    const dlReady = (page) => page.waitForFunction(() => document.querySelector('[data-testid="downloads"]')?.dataset.ready === '1', null, { timeout: 5000 })
+      .catch(() => page.waitForTimeout(800)); // older code has no ready mark
+    await check('#63 r4 renewal: after a simulated renewal the four PNGs of the old measure are no longer offered; the row says a new image is being made (zh + en)', async () => {
+      const idx = await exportIndexFor(REAL);
+      const out = [];
+      for (const lang of ['zh', 'en']) {
+        const { context, page } = await newPage(browser, { manifest: REAL, exportIndex: idx });
+        await page.clock.install({ time: new Date('2027-01-10T10:00:00+08:00') });
+        await load(page, { play: 0, lang });
+        await dlReady(page);
+        const before = (await dlLinks(page)).filter((x) => /ebola/.test(x));
+        assert(before.length === 4, `${lang}: before the renewal ${before.length} Ebola PNG links (want 4)`);
+        // the renewal: new bulletin and end date in slides.json; the export still holds the images of the old measure
+        await page.unroute('**/slides/slides.json*');
+        await page.route('**/slides/slides.json*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(renewed) }));
+        await page.evaluate(() => document.dispatchEvent(new Event('slides:refresh')));
+        await page.waitForFunction(() => document.querySelector('.slide[data-id^="ebola"] .al-until')?.textContent.includes('2027-05-27'), null, { timeout: 5000 });
+        await page.waitForFunction(() => !document.querySelector('[data-testid="downloads"] a[href*="ebola"]'), null, { timeout: 5000 })
+          .catch(() => {});
+        const after = (await dlLinks(page)).filter((x) => /ebola/.test(x));
+        const rows = await page.$$eval('[data-testid="downloads"] li[data-state="reissue"]', (els) => els.map((e) => `${e.dataset.id}: ${e.textContent}`));
+        const others = (await dlLinks(page)).filter((x) => !/ebola/.test(x)).length;
+        await context.close();
+        assert(after.length === 0, `${lang}: after the renewal still offered ${after.join(', ')}`);
+        assert(rows.length === 2 && rows.every((r) => (lang === 'zh' ? /新版圖檔製作中/ : /new image is being made/).test(r)), `${lang}: rows ${rows.join(' | ')}`);
+        assert(others > 0, `${lang}: unchanged posters lost their links`);
+        out.push(`${lang}: 4 → 0 Ebola links, ${others} other links kept`);
+      }
+      // an export of the renewed measure is offered again, with its end date
+      {
+        const { context, page } = await newPage(browser, { manifest: renewed, exportIndex: await exportIndexFor(renewed) });
+        await page.clock.install({ time: new Date('2027-03-01T10:00:00+08:00') });
+        await load(page, { play: 0, lang: 'zh' });
+        await dlReady(page);
+        const links = (await dlLinks(page)).filter((x) => /ebola/.test(x));
+        const until = await page.$$eval('[data-testid="downloads"] li[data-id^="ebola"] .dl-until', (els) => els.map((e) => e.textContent));
+        await context.close();
+        assert(links.length === 4 && until.length === 2 && until.every((x) => x.includes('2027-05-27')), `re-rendered: ${links.length} links, ${until}`);
+        out.push('re-rendered export: 4 links, valid to 2027-05-27');
+      }
+      // an export index without versions (made before this rule) cannot show which version an image is: not offered
+      {
+        const old = structuredClone(idx);
+        for (const r of old.slides) delete r.sha256;
+        const { context, page } = await newPage(browser, { manifest: REAL, exportIndex: old });
+        await page.clock.install({ time: new Date('2027-01-10T10:00:00+08:00') });
+        await load(page, { play: 0 });
+        await dlReady(page);
+        const n = (await dlLinks(page)).length;
+        await context.close();
+        assert(n === 0, `unversioned export: ${n} links`);
+        out.push('unversioned export: 0 links');
+      }
+      return out.join(' · ');
+    });
+    await check('#63 r4 expiry: on 2/27 (and on a screen open over midnight) the PNGs are gone and the row is not listed; 2/26 23:59 still offered', async () => {
+      const idx = await exportIndexFor(REAL);
+      const { context, page } = await newPage(browser, { manifest: REAL, exportIndex: idx });
+      await page.clock.install({ time: new Date(`${UNTIL}T23:59:00+08:00`) });
+      await load(page, { play: 0 });
+      await dlReady(page);
+      const before = (await dlLinks(page)).filter((x) => /ebola/.test(x)).length;
+      await page.clock.fastForward('02:00');
+      await page.waitForFunction(() => !document.querySelector('[data-testid="downloads"] a[href*="ebola"]'), null, { timeout: 4000 });
+      const rows = await page.$$eval('[data-testid="downloads"] li[data-id^="ebola"]', (els) => els.length);
+      await context.close();
+      assert(before === 4 && rows === 0, `before ${before}, rows after midnight ${rows}`);
+      return '4 → 0 at 00:01 Taipei';
+    });
+    await check('#63 r4 unverified: a measure without bulletin date / checker / check date says so plainly on the poster; a checked one shows its dates (zh + en, portrait + landscape)', async () => {
+      const out = [];
+      const verify = (page, id) => page.evaluate((x) => document.querySelector(`.slide[data-id="${x}"] [data-testid="measure-verify"]`)?.textContent || '', id);
+      for (const vp of [PORTRAIT, LANDSCAPE]) {
+        const { context, page } = await newPage(browser, { viewport: vp, manifest: REAL });
+        await page.clock.install({ time: new Date('2027-01-10T10:00:00+08:00') });
+        await load(page, { play: 0, still: 1 });
+        const zh = await verify(page, 'ebola-drc-zh');
+        const en = await verify(page, 'ebola-drc-en');
+        const fit = await page.evaluate(() => [...document.querySelectorAll('.slide.t-alert')].map((sl) => {
+          const rule = sl.querySelector('.al-rule');
+          return rule.scrollHeight - rule.clientHeight;
+        }));
+        await page.screenshot({ path: path.join(SHOTS_DIR, `slide-unverified-${vp.width}x${vp.height}.png`) });
+        await context.close();
+        assert(zh === '尚未經人工核對，請以公告原文為準', `zh "${zh}"`);
+        assert(en === 'Not yet checked by staff: the official notice prevails', `en "${en}"`);
+        assert(fit.every((x) => x <= 1), `${vp.width}x${vp.height} rule panel overflows ${fit}`);
+        out.push(`${vp.width}x${vp.height}: shown`);
+      }
+      const { context, page } = await newPage(browser, { manifest: renewed });
+      await page.clock.install({ time: new Date('2027-03-01T10:00:00+08:00') });
+      await load(page, { play: 0, still: 1 });
+      const zh = await verify(page, 'ebola-drc-zh');
+      const en = await verify(page, 'ebola-drc-en');
+      const panel = await page.$eval('[data-testid="slide-list"] li[data-id="ebola-drc-zh"]', (e) => e.textContent);
+      await context.close();
+      assert(zh === '2027-02-21 已核對公告原文' && en === 'Checked against the notice on 2027-02-21', `checked: "${zh}" / "${en}"`);
+      assert(/Test Checker/.test(panel) && /2027-02-21/.test(panel), `panel row "${panel}"`);
+      out.push('checked: dates on the poster, name in the panel');
+      return out.join(' · ');
+    });
+    await check('#57 r4: the download panel links to the sources and licences list (zh + en)', async () => {
+      const out = [];
+      for (const lang of ['zh', 'en']) {
+        const { context, page } = await newPage(browser, { manifest: REAL, exportIndex: await exportIndexFor(REAL) });
+        await page.addInitScript((l) => { try { localStorage.setItem('safetravel.lang', l === 'en' ? 'en' : 'zh-Hant'); } catch { /* */ } }, lang);
+        await load(page, { play: 0 });
+        await dlReady(page);
+        const a = await page.$$eval('[data-testid="downloads"] a[data-sources-link]', (as) => as.map((x) => `${x.getAttribute('href')}|${x.textContent}`));
+        await context.close();
+        assert(a.length === 1 && a[0].startsWith('data/sources.html|') && (lang === 'zh' ? /資料來源與授權清單/ : /Sources and licences/).test(a[0]), `${lang}: ${a}`);
+        out.push(`${lang}: ${a[0]}`);
+      }
+      return out.join(' · ');
     });
   }
 

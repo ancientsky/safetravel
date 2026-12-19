@@ -68,4 +68,18 @@ export default {
   poster_measure_until: '本措施至 {date} 止（臺灣時間）',
   poster_measure_bulletin: '依疾管署 {date} 公告',
   poster_measure_source: '公告原文：',
+  // #63 r4: the poster says plainly whether the measure was checked; the panel names who checked it
+  poster_measure_unverified: '尚未經人工核對，請以公告原文為準',
+  poster_measure_verified: '{date} 已核對公告原文',
+  ms_unverified: '尚未核對：缺{missing}（請維護者填入 slides.json）',
+  ms_verified: '公告 {bulletin}・{who} 於 {date} 核對',
+  ms_bulletin_date: '公告日期',
+  ms_verified_by: '核對人',
+  ms_verified_on: '核對日期',
+  ms_sep: '、',
+  dl_reissue: '海報已更新，新版圖檔製作中，暫停下載（可改用列印）',
+  dl_until: '有效至 {date}',
+  // #57 r4: every download points to the one sources and licences list
+  dl_sources: '資料來源與授權清單',
+  dl_sources_hint: '（海報內容來自疾管署）',
 };
