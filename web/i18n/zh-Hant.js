@@ -447,8 +447,8 @@ export default {
   m_ai: 'AI 摘要',
   m_source: '疾管署原文',
   m_sec_risky: '即將入境：來自第二級以上地區',
-  m_sec_risky_sub: '桃園機場 · 未來 60 分鐘',
-  m_sec_risky_sub_cp: ({ cp }) => `桃園機場 檢疫站 ${cp} · 未來 60 分鐘`,
+  m_sec_risky_sub: ({ ap }) => `${ap} · 未來 60 分鐘`,
+  m_sec_risky_sub_cp: ({ ap, cp }) => `${ap} 檢疫站 ${cp} · 未來 60 分鐘`,
   m_cp_label: '檢疫站（可複選）',
   m_cp_note: '登機門未定或停靠遠端機坪的班機，會列在該航廈的每個檢疫站。',
   m_no_risky: '未來 60 分鐘沒有來自第二級以上地區的班機。',
@@ -568,4 +568,21 @@ export default {
   watch_review_due: '疫情資訊待複核',
   // arrivals.html: short source line in the header, always visible on the board (#61)
   board_disclaimer: '資料來源：疾管署、外交部、交通部 TDX・以各機關最新公告為準',
+  // m.html quick check: traveller first screen, staff entry, settings on narrow phones, card next steps (#68);
+  // the officer home follows the airport chosen on the flights tab (#72)
+  m_staff_entry: '檢疫同仁入口',
+  m_staff_entry_d: '入境航班、出發地疫情等級',
+  m_pop_more: ({ n }) => `更多目的地（${n}）`,
+  m_pop_less: '收合',
+  m_sec_warn: '疫情警示地區',
+  m_levels_toggle: ({ l3, l2 }) => `看第三級（${l3}）、第二級（${l2}）地區`,
+  m_next_title: '出發前要做什麼',
+  m_clinics: '找旅遊醫學門診（疫苗、預防用藥）',
+  m_settings: '文字大小與深淺色',
+  m_set_ts: '文字大小',
+  m_set_theme: '外觀',
+  m_set_light: '淺色',
+  m_set_dark: '深色',
+  m_airport_label: ({ name, code }) => (name ? `${name.endsWith('機場') ? name : `${name}機場`} ${code}` : code),
+  m_airport_nodata: ({ ap }) => `${ap} 目前沒有航班資料，無法判定接下來的班機（不代表沒有風險班機）；請看全部航班或改選機場。`,
 };

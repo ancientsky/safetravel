@@ -1,5 +1,5 @@
 // m.html — 旅遊疫情快查: the personal / phone version. Search first, one country card at a time, no map.
-// Two roles (localStorage 'safetravel.role', ?role=officer|public):
+// Two roles (localStorage 'safetravel.role', ?role=officer|public; a first visit without either is a traveller, #68):
 //   officer  airport quarantine staff: inbound flights tab, flights from the country on its card, flight-number search
 //   public   travellers: popular destinations, MOFA / MAC travel warning summary, link to the full trip check
 // Data: alerts.json + countries.json at start; warnings.json, epidemics-recent.json, arrivals.json and the place
@@ -15,7 +15,7 @@ import { $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, s
 import {
   loadPlaces, findPlaces, placeName, COUNTRY_ALIASES, popRank, placeRank,
 } from './places.js';
-import { bindTextSize } from './textsize.js';
+import { bindTextSize, TEXT_SIZES } from './textsize.js';
 import {
   bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm,
 } from './arrivals.js';
@@ -28,7 +28,9 @@ const ROLE_KEY = 'safetravel.role';
 const THEME_KEY = 'safetravel.m.theme';
 const LANG_KEY = 'safetravel.lang';
 const FCFG_KEY = 'safetravel.m.flights';
+const TS_KEY = 'safetravel.textSize'; // textsize.js
 const POPULAR = ['JP', 'KR', 'TH', 'VN', 'CN', 'HK', 'MO', 'PH', 'ID', 'MY', 'SG', 'KH', 'US', 'AU', 'GB'];
+const POPULAR_FIRST = 8; // shown on the traveller home before 「更多目的地」 (#68)
 const WINDOWS = [30, 60, 120, 0];
 const MOFA_HOSTS = ['www.boca.gov.tw', 'boca.gov.tw', 'www.mac.gov.tw', 'mac.gov.tw'];
 const STATUSES = new Set(['arrived', 'on_time', 'early', 'delayed', 'changed', 'cancelled', 'other']);
@@ -40,6 +42,7 @@ const ISO2 = /^[A-Z]{2}$/;
 
 const app = {
   role: null, view: 'home', iso: '', hotFlight: '', results: [], active: -1,
+  morePop: false, levelsOpen: false, // traveller home: all popular destinations, the level 3 / 2 lists (#68)
   fcfg: { airport: 'TPE', win: 60, risk: false, cps: [] }, // cps: chosen quarantine checkpoints (none = all)
 };
 
@@ -177,6 +180,12 @@ function windowed(list, now, win = app.fcfg.win, risk = app.fcfg.risk) {
 }
 
 // ---------------------------------------------------------------- views
+/** "桃園機場 TPE" — the airport's name from arrivals.json, or its code alone when the data has no such airport. */
+function airportLabel(code) {
+  const a = arrivals?.airports?.[code];
+  return t('m_airport_label', { name: (a && (isEn() ? a.name_en : a.name_zh)) || '', code });
+}
+
 function renderHome() {
   const node = $('#view-home');
   const now = Date.now();
@@ -185,26 +194,49 @@ function renderHome() {
   const l3 = byLevel(3);
   const l2 = byLevel(2);
   const parts = [];
+  const levelList = (list) => (list.length ? `<div class="m-chips">${list.map((iso) => chip(iso)).join('')}</div>` : `<p class="m-empty">${esc(t('m_none'))}</p>`);
   if (app.role === 'officer') {
+    // the airport (and checkpoints) chosen on the flights tab, not always Taoyuan (#72)
     needArrivals();
+    const code = app.fcfg.airport;
+    const known = Object.keys(arrivals?.airports || {});
     let body;
     if (!arrivals) body = `<p class="m-empty">${esc(t('arr_loading'))}</p>`;
-    else if (!levelsKnown()) body = `<p class="m-empty m-fail" role="status" data-testid="risky-unknown">${esc(t('m_risky_unknown'))}</p>`;
+    else if (arrivals.failed) body = `<p class="m-empty m-fail" role="status" data-testid="risky-failed">${esc(t('arr_error'))}</p>`;
+    else if (known.length && !known.includes(code)) {
+      body = `${flightStamp(now)}<p class="m-empty m-fail" role="status" data-testid="risky-nodata">${esc(t('m_airport_nodata', { ap: airportLabel(code) }))}</p>`;
+    } else if (!levelsKnown()) body = `<p class="m-empty m-fail" role="status" data-testid="risky-unknown">${esc(t('m_risky_unknown'))}</p>`;
     else {
-      const { up } = windowed(airportFlights('TPE'), now, 60, true);
+      const { up } = windowed(airportFlights(code), now, 60, true);
       const stale = arrivalsStale(arrivals, now).stale; // an old snapshot is no evidence that nothing risky is coming
       body = `${flightStamp(now)}${up.length ? `<ol class="f-list">${up.slice(0, 6).map((f) => flightRow(f, now)).join('')}</ol>`
-        : `<p class="m-empty">${esc(arrivals.failed ? t('arr_error') : stale ? t('m_flights_stale_none') : t('m_no_risky'))}</p>`}`;
+        : `<p class="m-empty">${esc(stale ? t('m_flights_stale_none') : t('m_no_risky'))}</p>`}`;
     }
-    const cp = cpText('TPE');
-    parts.push(sec(t('m_sec_risky'), body, { sub: cp ? t('m_sec_risky_sub_cp', { cp }) : t('m_sec_risky_sub'), more: `<button type="button" class="m-link-btn more" data-go="flights">${esc(t('m_all_flights'))} →</button>` }));
+    const cp = cpText(code);
+    const ap = airportLabel(code);
+    parts.push(sec(t('m_sec_risky'), body, { sub: cp ? t('m_sec_risky_sub_cp', { ap, cp }) : t('m_sec_risky_sub', { ap }), more: `<button type="button" class="m-link-btn more" data-go="flights">${esc(t('m_all_flights'))} →</button>` }));
+    if (!levelsKnown()) parts.push(sec(t('m_sec_levels'), levelsFailed()));
+    else {
+      parts.push(sec(t('m_sec_l3'), levelList(l3), { sub: t('m_count', { n: l3.length }) }));
+      parts.push(sec(t('m_sec_l2'), levelList(l2), { sub: t('m_count', { n: l2.length }) }));
+    }
   } else {
-    parts.push(sec(t('m_sec_popular'), `<div class="m-chips">${POPULAR.filter((iso) => c[iso] || state.data.countries?.[iso]).map((iso) => chip(iso)).join('')}</div>`));
-  }
-  if (!levelsKnown()) parts.push(sec(t('m_sec_levels'), levelsFailed()));
-  else {
-    parts.push(sec(t('m_sec_l3'), l3.length ? `<div class="m-chips">${l3.map((iso) => chip(iso)).join('')}</div>` : `<p class="m-empty">${esc(t('m_none'))}</p>`, { sub: t('m_count', { n: l3.length }) }));
-    parts.push(sec(t('m_sec_l2'), l2.length ? `<div class="m-chips">${l2.map((iso) => chip(iso)).join('')}</div>` : `<p class="m-empty">${esc(t('m_none'))}</p>`, { sub: t('m_count', { n: l2.length }) }));
+    // travellers (#68): the staff entry, a short row of popular destinations, the level lists behind one button
+    parts.push(`<div class="m-staff"><button type="button" class="m-staff-btn" data-staff data-testid="staff-entry"><b>${esc(t('m_staff_entry'))}</b><span>${
+      esc(t('m_staff_entry_d'))}</span><i class="arr" aria-hidden="true">→</i></button></div>`);
+    const pop = POPULAR.filter((iso) => c[iso] || state.data.countries?.[iso]);
+    const shown = app.morePop ? pop : pop.slice(0, POPULAR_FIRST);
+    const more = pop.length > POPULAR_FIRST ? `<button type="button" class="m-chip m-more" data-more-pop aria-expanded="${app.morePop}" aria-controls="m-pop" data-testid="popular-more">${
+      esc(app.morePop ? t('m_pop_less') : t('m_pop_more', { n: pop.length - POPULAR_FIRST }))}</button>` : '';
+    parts.push(sec(t('m_sec_popular'), `<div class="m-chips" id="m-pop" data-testid="popular">${shown.map((iso) => chip(iso)).join('')}${more}</div>`));
+    if (!levelsKnown()) parts.push(sec(t('m_sec_levels'), levelsFailed()));
+    else {
+      const open = app.levelsOpen;
+      parts.push(sec(t('m_sec_warn'), `<button type="button" class="m-disclose" data-levels aria-expanded="${open}" aria-controls="m-levels" data-testid="levels-toggle">${
+        esc(t('m_levels_toggle', { l3: l3.length, l2: l2.length }))}<span class="caret" aria-hidden="true"></span></button>
+        <div id="m-levels" class="m-levels"${open ? '' : ' hidden'}><h3>${esc(t('m_sec_l3'))} <small>${esc(t('m_count', { n: l3.length }))}</small></h3>${levelList(l3)}
+        <h3>${esc(t('m_sec_l2'))} <small>${esc(t('m_count', { n: l2.length }))}</small></h3>${levelList(l2)}</div>`));
+    }
   }
   needRecent();
   const items = (recent?.items || []).slice(0, 3);
@@ -292,17 +324,27 @@ function renderCard() {
   const items = (recent?.items || []).filter((it) => Array.isArray(it.countries) && it.countries.includes(iso)).slice(0, 5);
   const news = `<div class="c-block"><h3>${esc(t('m_news_country'))}</h3>${!recent ? `<p class="c-text">${esc(t('m_loading'))}</p>`
     : items.length ? `<ul class="n-list">${items.map((it) => newsItem(it, iso)).join('')}</ul>` : `<p class="c-text">${esc(recent.failed ? t('m_load_failed') : t('m_news_none'))}</p>`}</div>`;
-  const actions = `<div class="c-actions">
-      <a class="m-btn" href="./#/country/${esc(iso)}">${esc(t('m_on_map'))}</a>
-      <a class="m-btn" href="trip.html#${esc(iso)}">${esc(t('m_trip_full'))}</a>
-    </div>`;
-  const blocks = app.role === 'officer' ? [cdc, flights, news, mofaBlock] : [cdc, mofaBlock, news];
+  const mapLink = `<a class="m-btn" href="./#/country/${esc(iso)}">${esc(t('m_on_map'))}</a>`;
+  const tripLink = (cls = 'm-btn') => `<a class="${cls}" href="trip.html#${esc(iso)}" data-testid="card-trip">${esc(t('m_trip_full'))}</a>`;
+  // travellers: what to do before the trip comes right after the two official ratings, before news and the map (#68)
+  const next = `<div class="c-block c-next" data-testid="card-next"><h3>${esc(t('m_next_title'))}</h3><div class="c-actions">
+      ${tripLink('m-btn m-btn-primary')}
+      <a class="m-btn" href="trip.html#clinics" data-testid="card-clinics">${esc(t('m_clinics'))}</a>
+    </div></div>`;
+  const blocks = app.role === 'officer'
+    ? [cdc, flights, news, mofaBlock, `<div class="c-actions">${mapLink}${tripLink()}</div>`]
+    : [cdc, mofaBlock, next, news, `<div class="c-actions">${mapLink}</div>`];
   node.innerHTML = `<div class="c-back"><button type="button" class="m-link-btn" data-back>← ${esc(t('m_back'))}</button></div>
     <article class="m-card" data-testid="country-card" data-iso="${esc(iso)}">
       <div class="c-head"><div><h2>${esc(countryName(iso))}</h2><div class="alt">${esc(countryAltName(iso))}</div></div><span class="iso mono">${esc(iso)}</span></div>
       ${blocks.join('')}
-      ${actions}
     </article>`;
+}
+
+/** The full-screen board with the filters in effect here: airport, checkpoints, window, "L2+ only" (#72). */
+function boardHref(known = levelsKnown()) {
+  const cps = chosenCps();
+  return `arrivals.html?arr=${app.fcfg.airport}${cps.length ? `-${cps.join('')}` : ''}&win=${app.fcfg.win || 'all'}${app.fcfg.risk && known ? '&l2=1' : ''}`;
 }
 
 function renderFlights() {
@@ -340,7 +382,7 @@ function renderFlights() {
     ${cps.length ? `<p class="f-cpnote">${esc(t('m_cp_note'))}</p>` : ''}
     ${known ? '' : levelsFailed()}
     <p class="f-stamp${fresh.stale ? ' is-stale' : ''}"${fresh.stale ? ' role="status" data-testid="m-flights-stale"' : ''}>${ago == null ? '' : esc(fresh.stale
-    ? t('arr_stale_bar', { time: dayHm(fresh.gen, now), ago: t('arr_ago', { n: ago }) }) : t('m_updated', { n: ago }))} · <a href="arrivals.html?arr=${esc(app.fcfg.airport)}${cps.length ? `-${esc(cps.join(''))}` : ''}&amp;win=${app.fcfg.win || 'all'}">${esc(t('m_full_board'))} ↗</a></p>
+    ? t('arr_stale_bar', { time: dayHm(fresh.gen, now), ago: t('arr_ago', { n: ago }) }) : t('m_updated', { n: ago }))} · <a href="${esc(boardHref(known))}" data-testid="m-board-link">${esc(t('m_full_board'))} ↗</a></p>
     <h3 class="f-head">${esc(t('arr_upcoming'))} · ${esc(winText('next'))} · ${up.length}</h3>${list(up)}
     <h3 class="f-head">${esc(t('arr_arrived'))} · ${esc(winText('past'))} · ${past.length}</h3>${list(past)}${
     cancelled.length ? `<h3 class="f-head f-head-cx">${esc(t('arr_cancelled'))} · ${cancelled.length}</h3><ol class="f-list">${cancelled.map((f) => flightRow(f, now)).join('')}</ol>` : ''}`;
@@ -371,7 +413,8 @@ function rerender(key = focusKey()) {
 // ---------------------------------------------------------------- keyboard focus across re-renders
 // Views are rebuilt with innerHTML (officers: every minute when the flights refresh), which would drop the keyboard
 // focus to <body>. Remember which control had it, by its data attribute, and put it back on the new copy.
-const FOCUS_ATTRS = ['data-fid', 'data-fwin', 'data-fcp', 'data-frisk', 'data-fairport', 'data-nrisk', 'data-go', 'data-back', 'data-iso', 'href'];
+const FOCUS_ATTRS = ['data-fid', 'data-fwin', 'data-fcp', 'data-frisk', 'data-fairport', 'data-nrisk', 'data-go', 'data-back', 'data-iso',
+  'data-more-pop', 'data-levels', 'data-staff', 'href'];
 function focusKey() {
   const el = document.activeElement;
   const view = el?.closest?.('#m-main [data-view]');
@@ -420,49 +463,123 @@ function route() {
   if (app.view === 'card') document.title = `${countryName(app.iso)} · ${t('m_title')}`;
   else document.title = `${t('m_title')} · SafeTravel TW`;
 }
-let steps = 0; // in-page navigations: "back" returns through them, otherwise to the start view
-const go = (hash) => {
-  if (location.hash !== hash) { steps++; location.hash = hash; } else route();
+// History (#69): every in-page step is a history entry (pushState) whose state holds its depth `d`; the entry being
+// left keeps its scroll position `y` and, when a search result was chosen, the query `mq` ({ q, i, kb }). Back — the
+// browser's or the card's — returns to that entry with the query and its results shown again and the list where it was.
+// Nothing about the search goes into the URL.
+try { history.scrollRestoration = 'manual'; } catch { /* ignore */ }
+const depth = () => (Number.isInteger(history.state?.d) && history.state.d > 0 ? history.state.d : 0);
+function saveHere(extra) {
+  try { history.replaceState({ ...(history.state || {}), y: Math.round(window.scrollY), ...extra }, ''); } catch { /* ignore */ }
+}
+const go = (hash, { mq = null } = {}) => {
+  const to = hash || '#/';
+  if (location.hash !== to) {
+    const d = depth();
+    saveHere({ mq });
+    history.pushState({ d: d + 1 }, '', to);
+  }
+  if (to.startsWith('#/c/')) clearSearch(); // a query typed but not chosen does not follow onto the card
+  route();
   window.scrollTo({ top: 0 });
 };
+/** Card "back": the previous in-page step when there is one, else (a shared link opened fresh) the start view. */
+function goBack() {
+  if (depth() > 0) history.back();
+  else go('#/');
+}
+/** Arrived at an entry by Back / Forward (or a typed hash): its view, query and scroll position. */
+function onHistory() {
+  route();
+  const s = history.state || {};
+  if (app.view === 'home' && s.mq && typeof s.mq.q === 'string' && s.mq.q.trim()) restoreSearch(s.mq);
+  window.scrollTo({ top: Number.isFinite(s.y) ? s.y : 0 });
+}
 
 // ---------------------------------------------------------------- role
-function setRole(role, { save = true } = {}) {
+function setRole(role, { save = true, manual = false } = {}) {
   app.role = role === 'officer' ? 'officer' : 'public';
   if (save) storageSet(ROLE_KEY, app.role);
+  if (manual) dropRoleParam(); // a reload keeps the role just chosen, not the one in the link (#69)
   document.documentElement.dataset.role = app.role;
   $('.m-role .role-name').textContent = t(`m_role_${app.role}`);
   $('[data-testid="role-toggle"]').setAttribute('aria-label', t('m_role_switch', { role: t(`m_role_${app.role}`) }));
   $('[data-tab="flights"]').hidden = app.role !== 'officer';
   $('#m-q').placeholder = t(app.role === 'officer' ? 'm_search_ph_officer' : 'm_search_ph_public');
   document.querySelectorAll('.role-opt').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === app.role)));
-  if (app.role !== 'officer' && location.hash === '#/flights') go('');
-  else route();
+  if (app.role !== 'officer' && location.hash === '#/flights') { try { history.replaceState(history.state, '', '#/'); } catch { /* ignore */ } }
+  route();
 }
-// a native modal <dialog>: the page behind it is inert. On the first visit (no role yet) it cannot be dismissed;
-// later it returns the focus to the role button that opened it.
+/** Removes ?role= from the address (history.replaceState): the stored role decides from now on. */
+function dropRoleParam() {
+  try {
+    const u = new URL(location.href);
+    if (!u.searchParams.has('role')) return;
+    u.searchParams.delete('role');
+    history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+  } catch { /* ignore */ }
+}
+// a native modal <dialog>, opened from the role button in the header (no longer on the first visit, #68): the page
+// behind it is inert, and closing it returns the focus to the button.
 let roleOpener = null;
 function openRoleDialog() {
   const d = $('#role-dialog');
   if (d.open) return;
-  roleOpener = app.role ? $('[data-testid="role-toggle"]') : null;
+  roleOpener = $('[data-testid="role-toggle"]');
   d.showModal();
   (d.querySelector('[aria-pressed="true"]') || d.querySelector('.role-opt')).focus();
 }
 function bindRoleDialog() {
   const d = $('#role-dialog');
-  d.addEventListener('cancel', (e) => { if (!app.role) e.preventDefault(); }); // Esc on the first visit
   d.addEventListener('close', () => {
-    if (!app.role) { openRoleDialog(); return; } // closed anyway (a repeated Esc is not always cancelable): reopen
     const to = roleOpener?.isConnected ? roleOpener : $('#m-q');
     roleOpener = null;
     to.focus({ preventScroll: true });
   });
   d.addEventListener('click', (e) => {
     const b = e.target.closest('[data-role]');
-    if (b) { setRole(b.dataset.role); d.close(); return; }
-    if (e.target === d && app.role) d.close(); // the backdrop
+    if (b) { setRole(b.dataset.role, { manual: true }); d.close(); return; }
+    if (e.target === d) d.close(); // the backdrop
   });
+}
+
+// ---------------------------------------------------------------- display settings on narrow phones (#68)
+// The header has no room for the text-size and theme buttons below 420 px; one button opens both choices.
+function bindSettings(textSize) {
+  const btn = $('[data-testid="m-settings"]');
+  const panel = $('#m-settings-panel');
+  if (!btn || !panel) return { refresh() {} };
+  const refresh = () => {
+    const ts = document.documentElement.dataset.ts;
+    panel.querySelectorAll('[data-set-ts]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.setTs === ts)));
+    const th = document.documentElement.dataset.theme;
+    panel.querySelectorAll('[data-set-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.setTheme === th)));
+    panel.querySelectorAll('[data-set-ts]').forEach((b) => { b.textContent = t(`ts_${b.dataset.setTs}`); });
+    btn.setAttribute('aria-label', t('m_settings'));
+    btn.title = t('m_settings');
+  };
+  const show = (open, { focusBtn = false } = {}) => {
+    panel.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    if (open) { refresh(); panel.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true }); } else if (focusBtn) btn.focus({ preventScroll: true });
+  };
+  btn.addEventListener('click', () => show(panel.hidden));
+  panel.addEventListener('click', (e) => {
+    const s = e.target.closest('[data-set-ts]');
+    if (s && TEXT_SIZES.includes(s.dataset.setTs)) {
+      document.documentElement.dataset.ts = s.dataset.setTs;
+      storageSet(TS_KEY, s.dataset.setTs);
+      textSize.refresh();
+      refresh();
+      return;
+    }
+    const th = e.target.closest('[data-set-theme]');
+    if (th) { storageSet(THEME_KEY, th.dataset.setTheme); applyTheme(th.dataset.setTheme); refresh(); }
+  });
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); show(false, { focusBtn: true }); } });
+  document.addEventListener('pointerdown', (e) => { if (!panel.hidden && !e.target.closest('#m-settings-panel, [data-testid="m-settings"]')) show(false); });
+  document.addEventListener('focusin', (e) => { if (!panel.hidden && !e.target.closest('#m-settings-panel, [data-testid="m-settings"]')) show(false); });
+  return { refresh };
 }
 
 // ---------------------------------------------------------------- search
@@ -535,16 +652,41 @@ function renderResults() {
   input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-activedescendant', app.active >= 0 ? `m-opt-${app.active}` : '');
 }
-function choose(i) {
+/** kb: chosen with Enter (back then puts the keyboard focus in the search box again). */
+function choose(i, { kb = false } = {}) {
   const r = app.results[i];
   if (!r) return;
+  const mq = { q: $('#m-q').value, i, kb }; // kept in the history entry of this step, not in the URL (#69)
   app.hotFlight = r.kind === 'flight' ? r.f.id : '';
+  clearSearch();
+  $('#m-q').blur();
+  app.focusCard = true; // the keyboard / screen reader continues on the card's heading
+  go(`#/c/${r.iso}`, { mq });
+}
+function clearSearch() {
   $('#m-q').value = '';
   app.results = [];
   renderResults();
-  $('#m-q').blur();
-  app.focusCard = true; // the keyboard / screen reader continues on the card's heading
-  go(`#/c/${r.iso}`);
+}
+let blurTimer = 0; // the list closes a moment after the box loses focus (a tap on a result lands first)
+function hideResults() {
+  $('#m-results').hidden = true;
+  $('#m-q').setAttribute('aria-expanded', 'false');
+}
+/** Back to the step where a result was chosen: the same query, its results open, the chosen one marked. */
+function restoreSearch(mq) {
+  const input = $('#m-q');
+  clearTimeout(blurTimer); // left a moment ago: the pending close must not hide the restored list
+  const show = () => {
+    if (input.value !== mq.q || app.view !== 'home') return;
+    app.results = search(mq.q);
+    app.active = app.results.length ? Math.min(Math.max(Number(mq.i) || 0, 0), app.results.length - 1) : -1;
+    renderResults();
+  };
+  input.value = mq.q;
+  if (mq.kb) input.focus({ preventScroll: true });
+  show();
+  loadPlaces().then(show, () => {}); // airports and cities: loaded already, unless the page was reloaded
 }
 
 // ---------------------------------------------------------------- boot
@@ -562,6 +704,7 @@ async function main() {
   document.documentElement.classList.remove('i18n-pending');
   applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   const textSize = bindTextSize($('[data-testid="textsize-toggle"]'), { t });
+  const settings = bindSettings(textSize);
   // stored settings are untrusted input (anything on this origin can write them): take known keys only, by type
   try {
     const s = JSON.parse(storageGet(FCFG_KEY) || '{}') || {};
@@ -576,21 +719,33 @@ async function main() {
   state.data.countries = countriesJson;
 
   bindRoleDialog();
+  // ?role= from a link sets the role (and is remembered); a reload or Back / Forward keeps the role stored since,
+  // so a role changed by hand is not undone by an old address (#69). No role at all: traveller, no chooser (#68).
   const qRole = new URLSearchParams(location.search).get('role');
   const stored = storageGet(ROLE_KEY);
-  if (qRole === 'officer' || qRole === 'public') setRole(qRole);
-  else if (stored === 'officer' || stored === 'public') setRole(stored, { save: false });
-  else { app.role = null; openRoleDialog(); }
+  const storedOk = stored === 'officer' || stored === 'public';
+  const navType = performance.getEntriesByType?.('navigation')?.[0]?.type;
+  const revisit = navType === 'reload' || navType === 'back_forward';
+  if ((qRole === 'officer' || qRole === 'public') && !(revisit && storedOk)) setRole(qRole);
+  else if (storedOk) setRole(stored, { save: false, manual: !!qRole && qRole !== stored });
+  else setRole('public', { save: false });
+  { // reloaded on a step that was left for a chosen result: the query comes back too
+    const s0 = history.state || {};
+    if (app.view === 'home' && typeof s0.mq?.q === 'string' && s0.mq.q.trim()) restoreSearch({ ...s0.mq, kb: false });
+    if (Number.isFinite(s0.y)) requestAnimationFrame(() => window.scrollTo({ top: s0.y }));
+  }
 
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', onHistory);
   $('[data-testid="role-toggle"]').addEventListener('click', openRoleDialog);
   document.querySelectorAll('.m-tab[data-tab]').forEach((b) => b.addEventListener('click', () => go(b.dataset.tab === 'home' ? '#/' : `#/${b.dataset.tab}`)));
 
   // clicks inside the views: countries, flights, "more" links, flight tools, news filter, back
   $('#m-main').addEventListener('click', (e) => {
-    const back = e.target.closest('[data-back]');
-    if (back) { if (steps > 0) { steps--; history.back(); } else go('#/'); return; }
+    if (e.target.closest('[data-back]')) { goBack(); return; }
     if (e.target.closest('[data-retry-alerts]')) { retryAlerts(); return; }
+    if (e.target.closest('[data-staff]')) { setRole('officer', { manual: true }); window.scrollTo({ top: 0 }); return; }
+    if (e.target.closest('[data-more-pop]')) { app.morePop = !app.morePop; rerender(); return; }
+    if (e.target.closest('[data-levels]')) { app.levelsOpen = !app.levelsOpen; rerender(); return; }
     const more = e.target.closest('[data-go]');
     if (more) { go(`#/${more.dataset.go}`); return; }
     const w = e.target.closest('[data-fwin]');
@@ -631,12 +786,14 @@ async function main() {
       app.active = (app.active + (e.key === 'ArrowDown' ? 1 : -1) + app.results.length) % app.results.length;
       renderResults();
     } else if (e.key === 'Enter') {
-      if (app.active >= 0) { e.preventDefault(); choose(app.active); }
+      if (app.active >= 0) { e.preventDefault(); choose(app.active, { kb: true }); }
     } else if (e.key === 'Escape') {
       input.value = ''; app.results = []; renderResults();
     }
   });
-  input.addEventListener('blur', () => setTimeout(() => { $('#m-results').hidden = true; input.setAttribute('aria-expanded', 'false'); }, 150));
+  input.addEventListener('blur', () => { clearTimeout(blurTimer); blurTimer = setTimeout(hideResults, 150); });
+  // results shown again by Back (#69) without the focus in the box: a tap anywhere else closes them
+  document.addEventListener('pointerdown', (e) => { if (!$('#m-results').hidden && document.activeElement !== input && !e.target.closest('.m-search-box')) hideResults(); });
   $('#m-results').addEventListener('pointerdown', (e) => e.preventDefault()); // keep the focus in the box
   $('#m-results').addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) choose(+li.dataset.i); });
 
@@ -647,6 +804,7 @@ async function main() {
     applyStatic();
     applyTheme(document.documentElement.dataset.theme);
     textSize.refresh();
+    settings.refresh();
     if (app.role) setRole(app.role, { save: false });
     if (input.value.trim()) update();
   });
@@ -654,6 +812,7 @@ async function main() {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     storageSet(THEME_KEY, next);
     applyTheme(next);
+    settings.refresh();
   });
 
   // officers: arrivals refresh every minute while the page is visible; levels that failed to load are retried (#41)
