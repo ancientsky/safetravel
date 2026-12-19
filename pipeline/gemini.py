@@ -304,12 +304,7 @@ def _overview_inputs(conn, start: date) -> dict[str, dict]:
     rows = X.epidemic_rows(conn, start)
     trans = db.get_translations(conn)
     geo = C.load_json(C.web_data() / "countries.json", {}) or {}
-    by_c: dict[str, list] = {}
-    for r in rows:
-        if r["is_global"]:
-            continue
-        for iso in dict.fromkeys(x for x in (r["isos"] or "").split(",") if x):
-            by_c.setdefault(iso, []).append(r)
+    by_c = X.rows_by_country(rows)
     out = {}
     for iso, rs in by_c.items():
         items = []
@@ -318,15 +313,15 @@ def _overview_inputs(conn, start: date) -> dict[str, dict]:
             items.append({"date": X._day(r["effective"]), "disease": r["disease"],
                           "summary": (t and t["summary_zh"]) or X.first_sentence(r["description"], r["headline"], 80)})
         out[iso] = {"iso": iso, "name_zh": geo.get(iso, {}).get("zh", iso), "name_en": geo.get(iso, {}).get("en", iso),
-                    "notice_count": len(rs), "notices": items, "_hash": X.overview_hash(rs),
-                    "_latest": X._ts(rs[0]["effective"])}
+                    "notice_count": len(rs), "notices": items, "_hash": X.overview_fingerprint(rs, trans),
+                    "_latest": X._ts(rs[0]["effective"]), "_rows": rs, "_trans": trans}
     return out
 
 
 def overviews_pending(conn, start: date) -> list[dict]:
-    have = {r["iso"]: r["items_hash"] for r in conn.execute("SELECT iso, items_hash FROM overviews")}
+    have = {r["iso"]: r for r in conn.execute("SELECT * FROM overviews")}
     inp = _overview_inputs(conn, start)
-    pend = [v for iso, v in inp.items() if have.get(iso) != v["_hash"]
+    pend = [v for iso, v in inp.items() if not X.overview_current(have.get(iso), v["_rows"], v["_trans"])
             and db.ai_failure_count(conn, "overview", iso) < MAX_FAILURES_PER_KEY]
     pend.sort(key=lambda v: v["_latest"], reverse=True)
     return pend

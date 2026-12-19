@@ -241,7 +241,11 @@ def check_epidemics(v: V, e, alerts):
         ow = f"{w}.overviews.{iso}"
         if not ISO2.match(iso):
             v.err(ow, "key is not an upper-case ISO alpha-2")
-        if v.keys(ow, o, ["zh", "en", "items", "updated"], ["ai"]):
+        if v.keys(ow, o, ["zh", "en", "items", "updated"], ["ai", "pending"]):
+            # pending (#55): an AI overview exists but was made from items or translations that changed since;
+            # the exporter publishes the fallback text instead, never the old AI text
+            if "pending" in o and (o["pending"] is not True or o.get("ai") is not False):
+                v.err(ow, "pending must be true and only on a non-AI (fallback) overview")
             v.typ(ow, o["zh"], str, "zh")
             v.typ(ow, o["en"], str, "en")
             v.typ(ow, o["items"], int, "items")

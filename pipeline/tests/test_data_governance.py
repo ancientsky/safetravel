@@ -76,11 +76,136 @@ def test_import_overviews_uses_the_same_fingerprint(loaded):
     start = C.window_start()
     inp = gemini._overview_inputs(loaded, start)
     iso = next(iter(inp))
-    ok, skipped = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m")
-    assert ok == 1 and skipped == 0
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m")
+    assert ok == 1 and skipped == 0 and changed == []
     stored = loaded.execute("SELECT items_hash FROM overviews WHERE iso=?", (iso,)).fetchone()[0]
-    assert stored == inp[iso]["_hash"]
+    assert stored == inp[iso]["_hash"] and stored.startswith("v2:")
     assert iso not in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
+
+
+def _ov_setup(conn):
+    """A country with a current AI overview; returns (iso, its newest row)."""
+    start = C.window_start()
+    inp = gemini._overview_inputs(conn, start)
+    iso, v = next((k, x) for k, x in inp.items() if x["notice_count"] >= 2)
+    db.put_overview(conn, iso, v["_hash"], "舊概況：累計5例", "Old overview: 5 cases", v["notice_count"], "m")
+    row = conn.execute("SELECT * FROM epidemics WHERE isos LIKE ? AND is_global=0 ORDER BY effective DESC LIMIT 1",
+                       (f"%{iso}%",)).fetchone()
+    return iso, row
+
+
+def _ov(conn, iso):
+    return export.build_epidemics(conn, "x", export.Names(conn))["overviews"][iso]
+
+
+def _correct(conn, row, extra="（更正：累計12例）"):
+    desc = (row["description"] or "") + extra
+    conn.execute("UPDATE epidemics SET description=?, content_hash=? WHERE id=?", (desc, C.sha1(row["headline"], desc), row["id"]))
+    conn.commit()
+
+
+def test_export_withholds_an_overview_after_a_same_id_correction(loaded):
+    iso, row = _ov_setup(loaded)
+    ov = _ov(loaded, iso)
+    assert ov["ai"] is True and ov["en"] == "Old overview: 5 cases" and "pending" not in ov
+    _correct(loaded, row)
+    ov = _ov(loaded, iso)
+    # the old AI text is not published beside the corrected notice; the CDC notices stand in, marked as updating
+    assert ov["ai"] is False and ov["pending"] is True
+    assert "Old overview" not in ov["en"] and "舊概況" not in ov["zh"]
+    assert ov["zh"].startswith("AI 概況更新中") and "CDC notices below" in ov["en"]
+    assert iso in {p["iso"] for p in gemini.overviews_pending(loaded, C.window_start())}
+    v = validate.V()
+    validate.check_epidemics(v, export.split_epidemics(export.build_epidemics(loaded, "2026-10-08T12:00:00+08:00",
+                                                                                export.Names(loaded)))[0], {})
+    assert not [e for e in v.errors if "overviews" in e], v.errors
+
+
+def test_export_withholds_an_overview_after_a_translation_only_correction(loaded):
+    start = C.window_start()
+    row = loaded.execute("SELECT * FROM epidemics WHERE isos != '' AND is_global=0 ORDER BY effective DESC LIMIT 1").fetchone()
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="5 cases",
+                       description_en="5 cases.", model="m")
+    iso = row["isos"].split(",")[0]
+    v = gemini._overview_inputs(loaded, start)[iso]
+    db.put_overview(loaded, iso, v["_hash"], "概況", "Overview", v["notice_count"], "m")
+    assert _ov(loaded, iso)["ai"] is True
+    # only the English of the item is corrected (same CDC content_hash)
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="5 cases, no deaths",
+                       description_en="5 cases, no deaths.", model="fix")
+    ov = _ov(loaded, iso)
+    assert ov["ai"] is False and ov["pending"] is True and "Overview" != ov["en"]
+    assert iso in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
+
+
+def test_overview_generated_while_cdc_corrects_is_not_stamped_current(loaded):
+    """The fingerprint stored is that of the inputs the model saw, not of whatever is current when it is saved."""
+    start = C.window_start()
+    iso, row = _ov_setup(loaded)
+    captured = gemini._overview_inputs(loaded, start)[iso]["_hash"]
+    _correct(loaded, row)                     # CDC corrects while the overview is being written
+    db.put_overview(loaded, iso, captured, "新概況", "New overview", 1, "m")
+    assert _ov(loaded, iso)["ai"] is False
+
+
+def test_import_overviews_checks_the_pending_fingerprint(loaded, tmp_path):
+    start = C.window_start()
+    iso, row = _ov_setup(loaded)
+    loaded.execute("DELETE FROM overviews")
+    pend = {p["iso"]: p for p in gemini.overviews_pending(loaded, start)}
+    at = C.iso_ts()
+    hashes = {k: {"hash": p["_hash"], "at": at} for k, p in pend.items()}
+    # 1) the routine's own new translation (first made after pending) does not stop the import
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S",
+                       description_en="D", model="m")
+    loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T12:30:00+08:00", row["content_hash"]))
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
+    assert (ok, changed) == (1, []) and _ov(loaded, iso)["ai"] is True
+    # 2) a CDC correction after pending: not imported, listed, export falls back to the notices
+    loaded.execute("DELETE FROM overviews")
+    _correct(loaded, row)
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
+    assert (ok, changed) == (0, [iso]) and _ov(loaded, iso)["ai"] is False
+
+
+def test_import_overviews_refuses_a_translation_corrected_after_pending(loaded):
+    start = C.window_start()
+    row = loaded.execute("SELECT * FROM epidemics WHERE isos != '' AND is_global=0 ORDER BY effective DESC LIMIT 1").fetchone()
+    iso = row["isos"].split(",")[0]
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S", description_en="D", model="m")
+    loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T09:00:00+08:00", row["content_hash"]))
+    p = next(x for x in gemini.overviews_pending(loaded, start) if x["iso"] == iso)
+    hashes = {iso: {"hash": p["_hash"], "at": "2026-10-08T12:00:00+08:00"}}
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S2", description_en="D2", model="fix")
+    loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T12:10:00+08:00", row["content_hash"]))
+    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)[2] == [iso]
+
+
+def test_legacy_overview_fingerprint_still_counts_until_something_changes(loaded):
+    start = C.window_start()
+    rows = export.rows_by_country(export.epidemic_rows(loaded, start))
+    iso, rs = next((k, v) for k, v in rows.items() if len(v) >= 2)
+    db.put_overview(loaded, iso, export.overview_hash(rs), "舊式概況", "Legacy overview", len(rs), "m")
+    assert _ov(loaded, iso)["ai"] is True                      # no mass regeneration after the upgrade
+    assert iso not in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
+    # a translation made on a later day than the overview: pending
+    db.put_translation(loaded, rs[0]["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S", description_en="D", model="m")
+    loaded.execute("UPDATE translations SET created_at='2026-10-09T08:00:00+08:00' WHERE content_hash=?", (rs[0]["content_hash"],))
+    assert _ov(loaded, iso)["ai"] is False
+
+
+def test_pending_writes_the_overview_fingerprints(root, conn, tmp_path, monkeypatch):
+    from pipeline import pending
+    monkeypatch.setattr(db, "connect", lambda *a, **k: conn)
+    monkeypatch.setattr(gemini, "overviews_pending", lambda c, s: [{"iso": "JP", "notices": [], "_hash": "v2:abc", "_rows": []}])
+    monkeypatch.setattr(pending, "pending_warnings", lambda c: [])
+    from pipeline import travelmed
+    monkeypatch.setattr(travelmed, "pending_english", lambda *a, **k: [])
+    assert pending.main(["--out", str(tmp_path)]) == 0
+    h = json.loads((tmp_path / "overviews" / "hashes.json").read_text(encoding="utf-8"))
+    assert h["JP"]["hash"] == "v2:abc" and h["JP"]["at"].startswith("2026-10-08T12:00")
+    files = list((tmp_path / "overviews" / "in").glob("*.json"))
+    assert files and all("_hash" not in f.read_text(encoding="utf-8") for f in files)
 
 
 # ------------------------------------------------------------------ #62 advisory resolution

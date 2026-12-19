@@ -10,9 +10,10 @@ Usage:
 
 translations: JSON list (or a directory of JSON lists) of
   {"hash": <epidemics.content_hash>, "headline_en", "description_en", "summary_zh", "summary_en"}
-overviews: JSON object {ISO2: {"zh": ..., "en": ...}}; items_hash is computed from the current 2-year window
-  exactly like the exporter does (ids + content hashes), so the pipeline will not regenerate them until the country's
-  items change or CDC corrects one of them under the same id.
+overviews: JSON object {ISO2: {"zh": ..., "en": ...}}; items_hash is export.overview_fingerprint (ids + content
+  hashes + translation hashes), checked against DIR/overviews/hashes.json from `pipeline pending` (or --hashes):
+  a country whose items or translations changed since pending is not imported (#55). The exporter publishes an
+  overview only while its fingerprint matches the current items.
 diseases: JSON object {zh: en} stored in the disease_names table (data/manual/diseases.json still takes precedence).
 warnings: JSON list (or a directory of JSON lists) of {"hash", "kind", "zh", "en"} for MOFA (BOCA) travel-warning
   summaries and area names (from `python -m pipeline pending`), stored in mofa_translations.
@@ -35,7 +36,7 @@ import json
 import re
 import sqlite3
 import sys
-from datetime import datetime, timezone, timedelta
+from datetime import timezone, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -127,7 +128,7 @@ def import_translations(conn: sqlite3.Connection, items: list[dict], model: str,
     """-> (imported, skipped as invalid, checks that blocked an item). Blocked items are not written (#53)."""
     todo, blocked, _ = split_blocked(items, translation_checks(conn, items), accept)
     known = {r[0] for r in conn.execute("SELECT content_hash FROM epidemics")}
-    now = datetime.now(TPE).isoformat(timespec="seconds")
+    now = C.iso_ts()
     ok = skipped = 0
     for it in todo:
         h = it.get("hash")
@@ -156,31 +157,43 @@ def import_warnings(conn: sqlite3.Connection, items: list[dict], model: str,
     return ok, skipped, blocked
 
 
-def import_overviews(conn: sqlite3.Connection, data: dict, model: str) -> tuple[int, int]:
-    # Mirror pipeline.gemini._overview_inputs so the stored items_hash matches what the pipeline computes.
+def import_overviews(conn: sqlite3.Connection, data: dict, model: str,
+                     hashes: dict | None = None) -> tuple[int, int, list[str]]:
+    """-> (imported, skipped, countries changed since `python -m pipeline pending`).
+
+    The stored items_hash is export.overview_fingerprint of the country's items and translations (#55). With
+    `hashes` (DIR/overviews/hashes.json written by pending: {ISO2: {"hash", "at"}}) an overview is imported only
+    when the items and translations it was written from are still the current ones: translations first made after
+    `at` (the routine's own new ones) are fine, a CDC correction, a new or removed item or a corrected translation
+    is not — that country is left out (still pending, export shows the CDC notices) and listed. Without `hashes`
+    the current state is assumed, as before."""
     conn.row_factory = sqlite3.Row
-    rows_by_iso: dict[str, list] = {}
-    for r in X.epidemic_rows(conn, C.window_start()):
-        if r["is_global"]:
-            continue
-        for iso in dict.fromkeys(x for x in (r["isos"] or "").split(",") if x):
-            rows_by_iso.setdefault(iso, []).append(r)
-    now = datetime.now(TPE).date().isoformat()
+    rows_by_iso = X.rows_by_country(X.epidemic_rows(conn, C.window_start()))
+    trans = db.get_translations(conn)
+    now = C.today().isoformat()
     ok = skipped = 0
+    changed = []
     for iso, ov in data.items():
         rs = rows_by_iso.get(iso)
         if not rs or not str(ov.get("zh", "")).strip() or not str(ov.get("en", "")).strip():
             skipped += 1
             continue
+        h = (hashes or {}).get(iso)
+        if hashes is not None:
+            at = X._ts(h["at"]) if isinstance(h, dict) and h.get("at") else None
+            seen = {k: t for k, t in trans.items() if at and t.get("created_at") and X._ts(t["created_at"]) <= at}
+            if not at or X.overview_fingerprint(rs, seen) != h.get("hash"):
+                changed.append(iso)
+                continue
         conn.execute(
             "INSERT INTO overviews(iso,items_hash,zh,en,items,model,updated) VALUES(?,?,?,?,?,?,?)"
             " ON CONFLICT(iso) DO UPDATE SET items_hash=excluded.items_hash,zh=excluded.zh,en=excluded.en,"
             " items=excluded.items,model=excluded.model,updated=excluded.updated",
-            (iso, X.overview_hash(rs), C.nfkc(ov["zh"]), C.nfkc(ov["en"]), len(rs), model, now),
+            (iso, X.overview_fingerprint(rs, trans), C.nfkc(ov["zh"]), C.nfkc(ov["en"]), len(rs), model, now),
         )
         ok += 1
     conn.commit()
-    return ok, skipped
+    return ok, skipped, changed
 
 
 def import_diseases(conn: sqlite3.Connection, data: dict, model: str) -> tuple[int, int]:
@@ -213,6 +226,8 @@ def main() -> None:
     ap.add_argument("--db", default=str(ROOT / "data" / "safetravel.db"))
     ap.add_argument("--check", action="store_true",
                     help="translations / warnings / travelmed: report only, write nothing (exit 1 if anything is listed)")
+    ap.add_argument("--hashes", help="overviews: the hashes.json `python -m pipeline pending` wrote "
+                                     "(default: ../hashes.json next to the out/ directory)")
     ap.add_argument("--accept", action="append", default=[], metavar="KEY",
                     help="translations / warnings / travelmed: import this blocked item anyway after checking it by hand "
                          "(the key printed on its 'blocked:' line: content hash, epidemic id or tm-...); repeatable")
@@ -251,7 +266,16 @@ def main() -> None:
     if a.kind == "diseases":
         ok, skipped = import_diseases(conn, json.loads(Path(a.path).read_text(encoding="utf-8")), a.model)
     else:
-        ok, skipped = import_overviews(conn, json.loads(Path(a.path).read_text(encoding="utf-8")), a.model)
+        hp = Path(a.hashes) if a.hashes else Path(a.path).resolve().parent.parent / "hashes.json"
+        hashes = json.loads(hp.read_text(encoding="utf-8")) if hp.is_file() else None
+        if hashes is None:
+            print(f"overviews: no {hp}; cannot tell whether a country's items changed since pending (assuming not)")
+        ok, skipped, changed = import_overviews(conn, json.loads(Path(a.path).read_text(encoding="utf-8")), a.model, hashes)
+        for iso in changed:
+            print(f"changed since pending: {iso} (CDC corrected, added or removed a notice, or a translation was "
+                  "corrected); not imported, still pending")
+        print(f"{a.kind}: imported {ok}, skipped {skipped}, changed since pending {len(changed)}")
+        return
     print(f"{a.kind}: imported {ok}, skipped {skipped}")
 
 

@@ -5,6 +5,7 @@
 Writes:
   DIR/translations/in/chunk_NNN.json   untranslated epidemic digests (hash, id, date, headline, description, ...)
   DIR/overviews/in/countries_NN.json   countries whose 2-year item set changed since their stored overview
+  DIR/overviews/hashes.json            {ISO2: {"hash", "at"}}: the fingerprint of those inputs, read back on import
   DIR/diseases/in/names.json           disease names (zh) with no English name in the dictionary or the DB
   DIR/warnings/in/chunk_NNN.json       MOFA (BOCA) travel-warning summaries / area names with no English yet
   DIR/travelmed/in/lines.json          travel prescription page text (lines, labels, mission cities) with no English yet
@@ -23,6 +24,8 @@ from pathlib import Path
 from . import common as C
 from . import db
 from . import export as X
+
+OVERVIEW_HASHES = "hashes.json"  # DIR/overviews/hashes.json, next to in/ and out/ (not an input for the translator)
 
 README = """Output format (one file per input chunk, same name, under ../out/):
 
@@ -100,6 +103,11 @@ def main(argv=None) -> int:
     for k in range(0, len(public), a.overview_batch):
         (odir / f"countries_{k // a.overview_batch:02d}.json").write_text(
             json.dumps(public[k:k + a.overview_batch], ensure_ascii=False, indent=0), encoding="utf-8")
+    # what each overview is being made from (#55): import_translations.py overviews reads this back, so an overview is
+    # never stamped with items or translations CDC or the routine changed while it was being written
+    at = C.iso_ts()
+    (out / "overviews" / OVERVIEW_HASHES).write_text(
+        json.dumps({o["iso"]: {"hash": o["_hash"], "at": at} for o in ovs}, ensure_ascii=False, indent=0), encoding="utf-8")
 
     dis = pending_diseases(conn)
     ddir = out / "diseases" / "in"
