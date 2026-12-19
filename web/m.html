@@ -2,7 +2,7 @@
 <html lang="zh-Hant" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>旅遊疫情快查 · SafeTravel TW</title>
   <meta name="description" content="手機快查：國家、城市、機場或航班號，一次看疾管署旅遊疫情建議、外交部旅遊警示、近期疫情與入境航班。Travel health quick check for phones.">
@@ -14,7 +14,9 @@
   <script src="js/lang-boot.js"></script>
   <script src="js/boot-guard.js"></script>
   <link rel="stylesheet" href="m.css">
+  <noscript><link rel="stylesheet" href="noscript.css"></noscript>
   <script type="module" src="js/m.js"></script>
+  <script type="module" src="js/source-stamp.js"></script>
   <script type="module" src="js/osk.js"></script>
 </head>
 <body>
@@ -60,6 +62,7 @@
   </main>
 
   <footer class="m-foot">
+    <p class="f-stamp m-cdc-stamp" data-cdc-stamp></p>
     <span data-i18n="m_foot">資料來源：衛福部疾管署、外交部領事事務局、陸委會、交通部 TDX。非官方資訊整理，AI 翻譯與摘要可能有誤，出國前請以疾管署最新公告為準。</span>
     <a href="./" data-i18n="m_full_map">完整地圖版</a> · <a href="trip.html" data-i18n="trip_link">出國查詢</a> · <a href="help.html" data-i18n="footer_help">使用說明</a>
   </footer>
@@ -87,6 +90,8 @@
       <button type="button" class="role-opt" data-role="public" data-testid="role-public"><b data-i18n="m_role_public">一般民眾</b><span data-i18n="m_role_public_d">出國前查目的地的疫情建議、旅遊警示與近期疫情</span></button>
     </div>
   </dialog>
-  <noscript><p class="noscript">本頁需要啟用 JavaScript。This page needs JavaScript.<br><a href="data/static.html">精簡版：等級與警示清單（不需 JavaScript）Basic page: levels and warnings, no JavaScript needed</a><br><a href="https://www.cdc.gov.tw/">疾管署網站 Taiwan CDC: www.cdc.gov.tw</a></p></noscript>
+  <noscript><div class="noscript" data-testid="noscript"><p>本頁需要啟用 JavaScript。This page needs JavaScript.</p>
+    <iframe class="noscript-brief" src="data/static-brief.html" title="旅遊疫情基本警示與資料日期（不需 JavaScript） Basic travel health warnings and data date, no JavaScript needed" width="100%" height="380"></iframe>
+    <p><a href="data/static.html">精簡版：等級與警示清單（不需 JavaScript）Basic page: levels and warnings, no JavaScript needed</a><br><a href="https://www.cdc.gov.tw/">疾管署網站 Taiwan CDC: www.cdc.gov.tw</a></p></div></noscript>
 </body>
 </html>

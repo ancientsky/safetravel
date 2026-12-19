@@ -10,6 +10,7 @@ import { bindTextSize } from './textsize.js';
 import { startClock } from './hud.js';
 import { createArrivals } from './arrivals.js';
 import { autoReload } from './autoreload.js';
+import { poller } from './poll.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
 document.documentElement.dataset.booted = '1';
@@ -60,15 +61,16 @@ async function main() {
   });
   board.init();
   window.__safetravel = { state, arrivals: board.debug };
-  // levels unknown: try alerts.json again every minute (with the board's own poll) until it loads
-  const retryAlerts = setInterval(() => {
-    if (levelsKnown()) { clearInterval(retryAlerts); return; }
-    if (document.hidden) return;
-    getJSON('alerts.json').then((a) => {
-      if (levelsKnown() || !setAlerts(a)) return;
-      clearInterval(retryAlerts);
-      board.refresh();
-    }, () => {});
+  // levels unknown: try alerts.json again about every minute until it loads, waiting longer after each failure (#60)
+  const retryAlerts = poller(async () => {
+    if (levelsKnown()) { retryAlerts.stop(); return true; }
+    if (document.hidden) return true;
+    const a = await getJSON('alerts.json').catch(() => null);
+    if (levelsKnown()) { retryAlerts.stop(); return true; }
+    if (!setAlerts(a)) return false;
+    retryAlerts.stop();
+    board.refresh();
+    return true;
   }, 60_000);
 
   $('[data-testid="lang-toggle"]').addEventListener('click', () => {

@@ -22,6 +22,7 @@ import {
   bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm, boardPageHref,
 } from './arrivals.js';
 import { autoReload } from './autoreload.js';
+import { poller } from './poll.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
 document.documentElement.dataset.booted = '1';
@@ -125,9 +126,10 @@ function announce(text) {
 function needArrivals(force = false) {
   if (app.role !== 'officer') return;
   if (!force && (arrivals || cache.has('arrivals.json'))) return;
-  getJSON('arrivals.json', { fresh: true }).then((d) => {
+  return getJSON('arrivals.json', { fresh: true }).then((d) => {
     if (d && Array.isArray(d.flights)) { arrivals = d; rerender(); }
-  }, () => { if (!arrivals) { arrivals = { flights: [], airports: {}, failed: true }; rerender(); } });
+    return true;
+  }, () => { if (!arrivals) { arrivals = { flights: [], airports: {}, failed: true }; rerender(); } return false; });
 }
 
 // ---------------------------------------------------------------- small renderers
@@ -910,10 +912,12 @@ async function main() {
   });
 
   // officers: arrivals refresh every minute while the page is visible; levels that failed to load are retried (#41)
-  setInterval(() => {
+  // up to 20 % early and backing off while arrivals.json fails (js/poll.js, #60)
+  poller(async () => {
     if (!document.hidden) retryAlerts();
-    if (document.hidden || app.role !== 'officer') return;
-    if (app.view === 'flights' || app.view === 'home' || app.view === 'card') needArrivals(true);
+    if (document.hidden || app.role !== 'officer') return true;
+    if (app.view === 'flights' || app.view === 'home' || app.view === 'card') return (await needArrivals(true)) !== false;
+    return true;
   }, 60_000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && app.role === 'officer' && arrivals) needArrivals(true); });
   // new site code: reload at an idle moment; new advisory data (meta.json, twice a day): updated in place (#48)
