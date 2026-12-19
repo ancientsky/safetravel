@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from . import common as C
 from . import db
@@ -238,6 +239,28 @@ def cmd_static(args) -> int:
     return 0
 
 
+def cmd_alerts_report(args) -> int:
+    """Which CDC advisory row is in effect for each disease / place and why, with every raw row behind it (#62)."""
+    import json
+    from . import export
+    rep = export.alerts_report(db.connect())
+    if args.iso:
+        rep = [r for r in rep if r["iso"] == args.iso.upper() or r["area"] == args.iso]
+    if args.disease:
+        rep = [r for r in rep if r["disease"] == args.disease]
+    if args.conflicts:
+        rep = [r for r in rep if r["basis"] != "only_row" and r["basis"] != "later_effective" or r["not_yet_effective"]]
+    decl, problems = export.global_declarations()
+    body = json.dumps({"generated_at": C.iso_ts(), "global_declarations": len(decl), "global_problems": problems,
+                       "keys": rep}, ensure_ascii=False, indent=1)
+    if args.out:
+        Path(args.out).write_text(body + "\n", encoding="utf-8")
+        print(f"wrote {len(rep)} keys to {args.out}")
+    else:
+        print(body)
+    return 0
+
+
 def cmd_pending(args) -> int:
     from . import pending
     return pending.main(["--out", args.out, "--chunk", str(args.chunk), "--overview-batch", str(args.overview_batch)])
@@ -287,6 +310,13 @@ def main(argv=None) -> int:
     sub.add_parser("watch", help="rebuild web/data/watch.json (outbreak route watch)").set_defaults(fn=cmd_watch)
     sub.add_parser("static", help="rebuild web/data/static.html and sources.json from the data files (no database)"
                    ).set_defaults(fn=cmd_static)
+    p = sub.add_parser("alerts-report", help="which CDC advisory row is in effect per disease/place, and why (JSON)")
+    p.add_argument("--iso", help="only this ISO alpha-2 (or CDC area name)")
+    p.add_argument("--disease", help="only this disease (Chinese, as in the CSV)")
+    p.add_argument("--conflicts", action="store_true",
+                   help="only keys decided on an equal timestamp, or with rows not yet in effect")
+    p.add_argument("--out", help="write to this file instead of stdout")
+    p.set_defaults(fn=cmd_alerts_report)
     p = sub.add_parser("pending", help="export untranslated digests / stale overviews for an external translator")
     p.add_argument("--out", required=True)
     p.add_argument("--chunk", type=int, default=25)

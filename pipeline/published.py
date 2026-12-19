@@ -255,7 +255,8 @@ def build_static(d: Path) -> str:
     times = source_times(d)
     l3, l2 = _cdc_rows(alerts, 3), _cdc_rows(alerts, 2)
     red, orange = _mofa_rows(warn, 4), _mofa_rows(warn, 3)
-    glob_rows = [g for g in alerts.get("global") or [] if (g.get("level") or 0) >= 2]
+    # only a worldwide scope CDC declared and a person verified (#62); a count-based candidate is not "worldwide"
+    glob_rows = [g for g in alerts.get("global") or [] if (g.get("level") or 0) >= 2 and g.get("status") == "confirmed"]
     names = alerts.get("diseases") or {}
     cl, wl = alerts.get("levels") or {}, warn.get("levels") or {}
 
