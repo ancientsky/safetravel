@@ -3,7 +3,7 @@
 // screen's settings. Settings: URL parameters > localStorage (safetravel.slide.*) > manifest > defaults.
 import zhDict from '../i18n/slide-zh-Hant.js';
 import enDict from '../i18n/slide-en.js';
-import { renderSlide, TEMPLATES, assetSrc, h } from './slide-templates.js';
+import { renderSlide, TEMPLATES, assetSrc, cdcHref, h } from './slide-templates.js';
 import { autoReload } from './autoreload.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
@@ -103,6 +103,8 @@ function validEntry(sl) {
   if (!sl || typeof sl !== 'object' || !ID_RE.test(sl.id || '') || !TEMPLATES.includes(sl.template)) return false;
   if ((sl.from && !DATE_RE.test(sl.from)) || (sl.until && !DATE_RE.test(sl.until))) return false;
   if (sl.template === 'image' && !assetSrc(sl.src)) return false;
+  // a temporary border measure without its end date or official bulletin link is never shown (#63)
+  if (sl.measure != null && (!sl.until || typeof sl.measure !== 'object' || !cdcHref(sl.measure.bulletin_url))) return false;
   return true;
 }
 
@@ -166,7 +168,8 @@ function recheck() {
   if (today === st.today) return false;
   const ids = (st.manifest?.slides || []).filter((sl) => statusOf(sl, today) === 'ok').map((x) => x.id).join(',');
   st.today = today;
-  if (ids === stage.dataset.playlist) return false;
+  renderDownloads(); // an expired measure's PNGs stop being offered the same minute (#63)
+  if (ids === stage.dataset.playlist) { renderList(); return false; }
   rebuild(st.playlist[st.idx]?.id);
   return true;
 }
@@ -377,7 +380,13 @@ async function renderDownloads() {
   }
   const pdf = (o) => exportFile(idx.pdf?.[o]);
   const link = (href, text, cls = 'dl') => (href ? h('a', { class: cls, href, download: '', text }) : null);
-  const pngs = idx.slides.filter((x) => x && typeof x.id === 'string');
+  // only posters that may be shown today (active, within from / until): an expired temporary measure is not offered
+  // for printing as if it were current (#63)
+  const slides = Array.isArray(st.manifest?.slides) ? st.manifest.slides : [];
+  const today = todayTaipei();
+  const offDays = new Set(['invalid', 'inactive', 'scheduled', 'expired']);
+  const showable = new Set(slides.filter((sl) => !offDays.has(statusOf(sl, today))).map((sl) => sl.id));
+  const pngs = idx.slides.filter((x) => x && typeof x.id === 'string' && showable.has(x.id));
   const kids = [
     pdf('portrait') || pdf('landscape')
       ? h('p', { class: 'dl-row' }, link(pdf('portrait'), t('dl_pdf_portrait')), link(pdf('landscape'), t('dl_pdf_landscape')))
@@ -484,7 +493,8 @@ function bind() {
     } else if (e.key === 'Escape') { pinned = false; setPanel(false); }
   });
   addEventListener('resize', () => { const o = document.documentElement.dataset.orient; fit(); if (o !== document.documentElement.dataset.orient) show(st.idx); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { recheck(); wake(); } });
+  addEventListener('beforeprint', () => { recheck(); }); // never print a poster past its date window (#63)
   document.addEventListener('slides:refresh', () => { refresh(); }); // test / ops hook: re-read slides.json now
   setInterval(refresh, REFRESH_MS);
   setInterval(recheck, DATE_CHECK_MS);

@@ -284,6 +284,33 @@ body.paused .dots::before { content: ""; width: 14px; height: 18px; border: soli
 [data-orient="landscape"] .al-country.is-long { font-size: 76px; }
 [data-orient="landscape"] .l-en .al-must { font-size: 48px; }
 [data-orient="landscape"] .l-en .al-ask { font-size: 40px; }
+/* temporary border measure (#63): end date, bulletin date and the official notice (link text + QR) on the poster */
+.al-measure { display: flex; align-items: center; gap: 22px; margin-top: 18px; padding-top: 16px; border-top: 2px solid rgba(255, 255, 255, .28); }
+.al-measure-text { flex: 1; min-width: 0; }
+.al-until { font-size: 36px; font-weight: 900; line-height: 1.25; color: #ffd23f; }
+.l-en .al-until { font: 800 32px/1.2 var(--latin); }
+.al-issued { margin-top: 4px; font-size: 28px; font-weight: 700; color: #e4e1ff; }
+.l-en .al-issued { font: 700 26px/1.2 var(--latin); }
+.al-src { margin-top: 6px; font-size: 24px; line-height: 1.3; color: #e4e1ff; overflow-wrap: anywhere; }
+.al-src-k { font-weight: 700; }
+.al-src-u { font: 600 22px/1.3 var(--mono); color: #fff; }
+.al-qr { flex: none; width: 168px; height: 168px; padding: 8px; background: #fff; border-radius: 10px; }
+.al-qr svg { display: block; width: 100%; height: 100%; }
+/* landscape: the measure needs room in the right-hand rule panel; a shorter header row and tighter text make it */
+[data-orient="landscape"] .al:has(.al-measure) { grid-template-rows: 500px minmax(0, 1fr); }
+[data-orient="landscape"] .al:has(.al-measure) .al-burst { width: 260px; height: 260px; top: 14px; }
+[data-orient="landscape"] .al-rule:has(.al-measure) { padding: 18px 70px 20px; }
+[data-orient="landscape"] .al-rule:has(.al-measure) .al-ask { font-size: 40px; margin-bottom: 8px; }
+[data-orient="landscape"] .l-en .al-rule:has(.al-measure) .al-ask { font-size: 34px; }
+[data-orient="landscape"] .al-rule:has(.al-measure) .al-must { font-size: 50px; line-height: 1.26; }
+[data-orient="landscape"] .l-en .al-rule:has(.al-measure) .al-must { font-size: 38px; }
+[data-orient="landscape"] .al-rule:has(.al-measure) .al-note { margin-top: 8px; font-size: 26px; }
+[data-orient="landscape"] .al-measure { margin-top: 10px; padding-top: 10px; gap: 18px; }
+[data-orient="landscape"] .al-until, [data-orient="landscape"] .l-en .al-until { font-size: 28px; }
+[data-orient="landscape"] .al-issued, [data-orient="landscape"] .l-en .al-issued { font-size: 22px; }
+[data-orient="landscape"] .al-src { font-size: 20px; margin-top: 2px; }
+[data-orient="landscape"] .al-src-u { font-size: 18px; }
+[data-orient="landscape"] .al-qr { width: 120px; height: 120px; padding: 6px; }
 
 /* ================================================================ template: symptoms (dusk sky + CDC mascots) */
 .sy {

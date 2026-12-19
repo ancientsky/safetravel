@@ -64,4 +64,8 @@ export default {
   dl_pdf_print: 'PDF: use Print / Save as PDF and choose "Save as PDF" — one poster per page in the current orientation.',
   // short source line at the bottom of the screen (not in exports / print) (#61)
   disclaimer_short: 'SafeTravel TW · Posters: Taiwan CDC · Official announcements prevail',
+  // #63: temporary border measure on the poster itself (poster language, not the panel's)
+  poster_measure_until: 'This measure applies until {date} (Taiwan time)',
+  poster_measure_bulletin: 'Per Taiwan CDC notice of {date}',
+  poster_measure_source: 'Official notice: ',
 };

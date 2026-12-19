@@ -445,4 +445,16 @@ export default {
   csv_src_cdc: '疾管署',
   csv_src_mofa: '外交部',
   csv_src_mac: '陸委會',
+  // #46: research CSV status labels (label columns *_status_zh / _en; the machine columns carry the codes)
+  csv_st_ok: '已取得',
+  csv_st_not_listed: '已取得，未列入（等級 0）',
+  csv_st_unavailable: '未取得',
+  csv_st_sep: '：',
+  csv_rs_warnings_load_failed: '旅遊警示資料無法載入',
+  csv_rs_warnings_malformed: '旅遊警示資料格式不完整',
+  csv_rs_alerts_load_failed: '疾管署等級資料無法載入',
+  csv_rs_alerts_malformed: '疾管署等級資料不完整或格式錯誤',
+  csv_rs_refresh_failed: '最近一次更新失敗，沿用上次成功下載的資料',
+  csv_rs_fetch_time_unknown: '下載時間不明',
+  csv_rs_meta_unavailable: '資料時間檔無法載入，下載時間不明',
 };

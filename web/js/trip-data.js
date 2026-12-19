@@ -91,8 +91,9 @@ export function cdcNational(alertRows) {
  * One record per ISO code found in warnings.json, alerts.json or countries.json (minus TW / AQ).
  * `listed` = present in warnings or alerts (these make up the table); the rest are search-only.
  * `cdcTime` = when the CDC data was downloaded (meta.json sources); '' when unknown or without alerts.json.
+ * `state` = { warnings, alerts }: 'ok' | 'load_failed' | 'malformed' (trip.js), kept for the CSV (#46).
  */
-export function buildModel({ warnings, alerts, countries, meta }) {
+export function buildModel({ warnings, alerts, countries, meta, state = {} }) {
   const W = obj(warnings?.countries) || {};
   const A = obj(alerts?.countries) || {};
   const C = obj(countries) || {};
@@ -132,7 +133,8 @@ export function buildModel({ warnings, alerts, countries, meta }) {
   const list = [...dests.values()].filter((d) => d.listed);
   // the source's own download time only: unknown stays '' (alerts.json's export time is not a CDC time, #56)
   const cdcTime = obj(alerts) ? (cdcSourceState(meta)?.at || '') : '';
-  return { dests, list, warnings: obj(warnings), alerts: obj(alerts), cdcTime };
+  // meta + state: for the research CSV (trip-csv.js): source clocks and why a file is missing (#46)
+  return { dests, list, warnings: obj(warnings), alerts: obj(alerts), cdcTime, meta: obj(meta), state };
 }
 
 // BOCA titles occasionally leak a trailing "(YYYY-MM-DD)" into a name.

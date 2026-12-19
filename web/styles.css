@@ -1528,6 +1528,12 @@ body.watch-on .flights-canvas { opacity: .4; }
 .wt-review-note { margin: 6px 0 4px; font-size: calc(12px * var(--ts)); color: var(--fg-dim); line-height: 1.45; }
 .wt-set.is-review .wt-switch { cursor: not-allowed; opacity: .45; }
 .wt-set.is-review .wt-name { cursor: default; }
+/* confirmation / owner / review line; sets that are not current under their own heading; route disclaimer (#51) */
+.wt-meta { flex-basis: 100%; color: var(--fg-dim); }
+.wt-meta b { font-weight: 600; color: var(--fg); }
+.wt-past-h { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--fg-mute); }
+.wt-past-h + .wt-set { margin-top: 6px; padding-top: 0; border-top: 0; }
+.wt-disc { margin: 8px 0 4px; font-size: calc(11px * var(--ts)); color: var(--fg-dim); line-height: 1.45; }
 
 /* ---------- MOFA / MAC travel-warning layer (grey · yellow · orange · red) ---------- */
 :root {
