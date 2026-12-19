@@ -2,10 +2,6 @@
 // sized to the canvas (1080x1920 portrait / 1920x1080 landscape; layout per orientation lives in slide.css).
 // Manifest text is only ever set with textContent: highlights are segment arrays [{t, hl}], never HTML.
 
-import { qrSvg } from './qr.js';
-import zhDict from '../i18n/slide-zh-Hant.js';
-import enDict from '../i18n/slide-en.js';
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const TEMPLATES = ['alert', 'symptoms', 'report', 'germs', 'image'];
 export const ASSET_RE = /^slides\/assets\/[A-Za-z0-9._-]+\.(png|webp|jpe?g|svg|gif|avif)$/;
@@ -319,35 +315,9 @@ function alert(d, ctx) {
     h('div', { class: 'al-rule' },
       d.ask ? h('p', { class: 'al-ask fx-rise', style: delay(0.74) }, rich(d.ask)) : null,
       h('p', { class: 'al-must fx-rise', style: delay(0.84) }, rich(d.rule, 1)),
-      d.note ? h('p', { class: 'al-note fx-rise', style: delay(0.94), text: d.note }) : null,
-      measureBox(d, ctx)));
+      d.note ? h('p', { class: 'al-note fx-rise', style: delay(0.94), text: d.note }) : null));
   ctx.wait.push(drawMap(map, typeof d.iso === 'string' ? d.iso.toUpperCase() : '', d.routes, d.lang, d.route_labels === true));
   return el;
-}
-
-/** Temporary border measure (#63): end date (Taiwan time), bulletin date when known and the way to the official
- *  bulletin (short link text + QR code), on the poster itself so wall screens, prints and exports carry them. Wording
- *  follows the poster's language (slide-*.js poster_* keys). */
-function measureBox(d, ctx) {
-  const m = d.measure;
-  if (!m || typeof m !== 'object') return null;
-  const T = d.lang === 'en' ? enDict : zhDict;
-  const fill = (k, p) => String(T[k] ?? zhDict[k] ?? '').replace(/\{(\w+)\}/g, (_, x) => (p[x] ?? ''));
-  const url = cdcHref(m.bulletin_url);
-  const day = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : '');
-  const until = day(d.until);
-  const issued = day(m.bulletin_date);
-  const qr = h('span', { class: 'al-qr', 'aria-hidden': 'true' });
-  if (url) {
-    ctx.wait.push(qrSvg(url, { quiet: 2 }).then((svg) => qr.append(svg)).catch(() => qr.remove()));
-  }
-  return h('div', { class: 'al-measure fx-rise', style: delay(1.0), dataset: { testid: 'measure' } },
-    h('div', { class: 'al-measure-text' },
-      until ? h('p', { class: 'al-until', dataset: { until } }, fill('poster_measure_until', { date: until })) : null,
-      issued ? h('p', { class: 'al-issued' }, fill('poster_measure_bulletin', { date: issued })) : null,
-      url ? h('p', { class: 'al-src' }, h('span', { class: 'al-src-k', text: fill('poster_measure_source', {}) }),
-        h('span', { class: 'al-src-u', lang: 'en', text: url.replace(/^https:\/\//, '') })) : null),
-    url ? qr : null);
 }
 function pinIcon() {
   return s('svg', { class: 'ico-pin', viewBox: '0 0 24 24', 'aria-hidden': 'true' },

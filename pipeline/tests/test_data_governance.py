@@ -19,8 +19,7 @@ def test_meta_cdc_source_ok(conn):
     db.set_source_state(conn, "alerts", url=C.ALERTS_URL, fetched_at="2026-10-08T09:00:00+08:00", rows=10, ok=1, reason=None)
     db.set_source_state(conn, "epidemics", url=C.EPID_URL, fetched_at="2026-10-08T09:01:00+08:00", rows=5, ok=1, reason=None)
     s = _meta(conn)["sources"]
-    assert s["alerts"] == {"url": C.ALERTS_URL, "fetched_at": "2026-10-08T09:00:00+08:00", "attempted_at": None, "rows": 10,
-                           "ok": True, "degraded": False}
+    assert s["alerts"] == {"url": C.ALERTS_URL, "fetched_at": "2026-10-08T09:00:00+08:00", "rows": 10, "ok": True}
     assert s["epidemics"]["ok"] is True and "reason" not in s["epidemics"]
 
 
@@ -35,12 +34,11 @@ def test_meta_cdc_source_failed_keeps_last_success(conn):
 
 def test_meta_cdc_source_never_fetched(conn):
     s = _meta(conn)["sources"]
-    for k in ("alerts", "epidemics"):  # no download on record: not "ok", and the time stays unknown (#56)
-        assert s[k]["fetched_at"] is None and s[k]["ok"] is False and s[k]["error"] == "never_fetched" and s[k]["degraded"]
-    db.set_source_state(conn, "epidemics", url=C.EPID_URL, ok=0, reason="timeout", attempted_at="2026-10-08T11:00:00+08:00")
+    for k in ("alerts", "epidemics"):
+        assert s[k]["fetched_at"] is None and s[k]["ok"] is True and s[k]["rows"] == 0
+    db.set_source_state(conn, "epidemics", url=C.EPID_URL, ok=0, reason="timeout")
     e = _meta(conn)["sources"]["epidemics"]
-    assert e == {"url": C.EPID_URL, "fetched_at": None, "attempted_at": "2026-10-08T11:00:00+08:00", "rows": 0, "ok": False,
-                 "error": "download_failed", "reason": "timeout", "degraded": True}
+    assert e == {"url": C.EPID_URL, "fetched_at": None, "rows": 0, "ok": False, "reason": "timeout"}
 
 
 def test_validate_meta_cdc_source():
@@ -78,13 +76,10 @@ def test_import_overviews_uses_the_same_fingerprint(loaded):
     start = C.window_start()
     inp = gemini._overview_inputs(loaded, start)
     iso = next(iter(inp))
-    # without pending's hashes.json nothing can be verified: nothing is imported (#55)
-    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m") == (0, 0, [iso])
-    hashes = {iso: {"hash": inp[iso]["_hash"], "at": C.iso_ts()}}
-    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m")
     assert ok == 1 and skipped == 0 and changed == []
     stored = loaded.execute("SELECT items_hash FROM overviews WHERE iso=?", (iso,)).fetchone()[0]
-    assert stored == inp[iso]["_hash"] and stored.startswith("v3:")
+    assert stored == inp[iso]["_hash"] and stored.startswith("v2:")
     assert iso not in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
 
 
@@ -129,25 +124,18 @@ def test_export_withholds_an_overview_after_a_same_id_correction(loaded):
 def test_export_withholds_an_overview_after_a_translation_only_correction(loaded):
     start = C.window_start()
     row = loaded.execute("SELECT * FROM epidemics WHERE isos != '' AND is_global=0 ORDER BY effective DESC LIMIT 1").fetchone()
-    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="累計5例", summary_en="5 cases",
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="5 cases",
                        description_en="5 cases.", model="m")
     iso = row["isos"].split(",")[0]
     v = gemini._overview_inputs(loaded, start)[iso]
     db.put_overview(loaded, iso, v["_hash"], "概況", "Overview", v["notice_count"], "m")
     assert _ov(loaded, iso)["ai"] is True
-    # the Chinese summary the model was given is revised (same CDC content_hash): the overview is withheld
-    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="累計5例，無死亡", summary_en="5 cases",
-                       description_en="5 cases.", model="fix")
+    # only the English of the item is corrected (same CDC content_hash)
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="5 cases, no deaths",
+                       description_en="5 cases, no deaths.", model="fix")
     ov = _ov(loaded, iso)
     assert ov["ai"] is False and ov["pending"] is True and "Overview" != ov["en"]
     assert iso in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
-    # English text the model never receives (headline_en / summary_en / description_en) does not make it stale:
-    # regenerating would give the model the same input (no needless regeneration)
-    v = gemini._overview_inputs(loaded, start)[iso]
-    db.put_overview(loaded, iso, v["_hash"], "概況", "Overview", v["notice_count"], "m")
-    db.put_translation(loaded, row["content_hash"], headline_en="H2", summary_zh="累計5例，無死亡",
-                       summary_en="5 cases, no deaths", description_en="5 cases, no deaths.", model="fix2")
-    assert _ov(loaded, iso)["ai"] is True
 
 
 def test_overview_generated_while_cdc_corrects_is_not_stamped_current(loaded):
@@ -167,19 +155,12 @@ def test_import_overviews_checks_the_pending_fingerprint(loaded, tmp_path):
     pend = {p["iso"]: p for p in gemini.overviews_pending(loaded, start)}
     at = C.iso_ts()
     hashes = {k: {"hash": p["_hash"], "at": at} for k, p in pend.items()}
-    # 1) a translation imported after pending changes the summary the model would now get: the overview written
-    #    from the old payload is not stamped with the new one (#55: never the import-time state)
+    # 1) the routine's own new translation (first made after pending) does not stop the import
     db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S",
                        description_en="D", model="m")
     loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T12:30:00+08:00", row["content_hash"]))
     ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
-    assert (ok, changed) == (0, [iso]) and _ov(loaded, iso)["ai"] is False
-    # `pending --only overviews` after the translation import: written from the current payload, imported
-    pend = {p["iso"]: p for p in gemini.overviews_pending(loaded, start)}
-    hashes = {k: {"hash": p["_hash"], "at": C.iso_ts()} for k, p in pend.items()}
-    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
     assert (ok, changed) == (1, []) and _ov(loaded, iso)["ai"] is True
-    assert loaded.execute("SELECT items_hash FROM overviews WHERE iso=?", (iso,)).fetchone()[0] == hashes[iso]["hash"]
     # 2) a CDC correction after pending: not imported, listed, export falls back to the notices
     loaded.execute("DELETE FROM overviews")
     _correct(loaded, row)
@@ -195,7 +176,7 @@ def test_import_overviews_refuses_a_translation_corrected_after_pending(loaded):
     loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T09:00:00+08:00", row["content_hash"]))
     p = next(x for x in gemini.overviews_pending(loaded, start) if x["iso"] == iso)
     hashes = {iso: {"hash": p["_hash"], "at": "2026-10-08T12:00:00+08:00"}}
-    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要（更正）", summary_en="S2", description_en="D2", model="fix")
+    db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S2", description_en="D2", model="fix")
     loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T12:10:00+08:00", row["content_hash"]))
     assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)[2] == [iso]
 

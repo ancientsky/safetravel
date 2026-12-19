@@ -3,13 +3,8 @@
 - web/data/static.html (#60): a small page that works with JavaScript off — data date, Taiwan CDC level 3 and 2
   destinations with their diseases, MOFA red / orange (MAC for mainland China, Hong Kong, Macau) and links to the
   official sources. Plain HTML under the site's CSP (no script, no inline style), both languages.
-- web/data/static-brief.html (#60): the short version of static.html (data date, reused-data warnings, CDC level 3,
-  MOFA red, official links) that every page's <noscript> shows in place, in a frame, so a reader without JavaScript
-  sees the basic warnings and the data date without following a link.
 - web/data/sources.json (#57): every published data file with its size, sha256, data time, sources, licences and
-  how far it may be passed on, where one file mixes sources the rule that tells each entry's origin, and per source
-  its upstream version, the attribution it requires and its download clocks (#56: reused snapshots are marked); the
-  mirror copies it with the rest of web/data and `pipeline validate` checks it.
+  how far it may be passed on; the mirror copies it with the rest of web/data and `pipeline validate` checks it.
 
 Both are built from the JSON files already in web/data, never from the database, and take their time stamp from
 meta.json: the same data files always give the same two files (idempotent), so they can be rebuilt on their own after
@@ -26,7 +21,6 @@ from . import common as C
 
 SOURCES_FILE = "sources.json"
 STATIC_FILE = "static.html"
-BRIEF_FILE = "static-brief.html"
 # files under web/data that are not data, or not committed (arrivals.json: published straight to Pages every ~10 min)
 NOT_LISTED = {SOURCES_FILE, "arrivals.json"}
 
@@ -37,7 +31,6 @@ MAC_URL = "https://www.mac.gov.tw/News.aspx?n=E0243AD02975213D&sms=EF1DC35EB9749
 
 # ------------------------------------------------------------------ licences and sources (README "授權", NOTICE)
 SEE_SOURCE = {"zh": "見來源網站", "en": "see source"}
-TO_CONFIRM = {"zh": "待查核（見來源網站）", "en": "To be confirmed (see source)"}
 LICENCES = {
     "ogdl": {"name_zh": "政府資料開放授權條款", "name_en": "Open Government Data License", "url": "https://data.gov.tw/license"},
     "odbl-1.0": {"name_zh": "開放資料庫授權 ODbL 1.0", "name_en": "Open Database License (ODbL) 1.0",
@@ -46,8 +39,7 @@ LICENCES = {
     "apache-2.0": {"name_zh": "Apache License 2.0（本站程式與本站自行整理的內容，見 NOTICE）",
                    "name_en": "Apache License 2.0 (this site's code and content it compiles itself; see NOTICE)",
                    "url": "https://www.apache.org/licenses/LICENSE-2.0"},
-    # not stated by the source in a form this project has confirmed: explicitly "to be confirmed", never assumed (#57)
-    "unknown": {"name_zh": TO_CONFIRM["zh"], "name_en": TO_CONFIRM["en"], "url": None},
+    "unknown": {"name_zh": SEE_SOURCE["zh"], "name_en": SEE_SOURCE["en"], "url": None},
 }
 _GOV = {"zh": "可轉載，請標示來源機關與資料時間；著作權屬原機關",
         "en": "May be passed on; credit the agency and the data date; copyright remains with the agency"}
@@ -84,75 +76,6 @@ SOURCES = {
                    "redistribution": {"zh": "只指本站加上的部分（翻譯、摘要、名稱、彙整）；原始資料依各來源的授權。AI 翻譯與摘要非官方，以原機關公告為準",
                                       "en": "Covers only what this site adds (translations, summaries, names, aggregation); the underlying data keeps its source's licence. AI translations and summaries are unofficial; the agencies' announcements prevail"}},
 }
-# Upstream version of each source (#57). Live sources are versioned by their download time (sources.<id>.fetched_at,
-# filled in from the data files). Vendored ones by package version or content hash: test_published checks these
-# against package-lock.json and data/raw, so updating the files without updating this list fails the tests.
-OPENFLIGHTS_SHA = {"airports.dat": "9387cdb38df5bd664da823f8ccb69fdd9b33a1888f5b7cca09c34a3cd9ff59f9",
-                   "routes.dat": "bd373706238134f619c624c606dccc74c05c2582a977c489c81de501735f2390"}
-OPENFLIGHTS_CHECKED = "2026-12-19"   # the day both files were found identical to jpatokal/openflights master
-NPM_VERSIONS = {"world-countries": "5.1.0", "world-atlas": "2.0.2"}
-_LIVE = {"zh": "每次更新時下載；版本即下載時間（fetched_at）", "en": "Downloaded with every update; the version is the download time (fetched_at)"}
-VERSIONS = {
-    "cdc": _LIVE, "mofa": _LIVE, "cwa": _LIVE, "tdx": _LIVE,
-    "mac": {"zh": "人工核對陸委會公告；版本即核對日（confirmed）", "en": "Checked by hand against MAC announcements; the version is the check date (confirmed)"},
-    "openflights": {"zh": f"data/raw/airports.dat（SHA-256 {OPENFLIGHTS_SHA['airports.dat'][:12]}…）與 routes.dat（{OPENFLIGHTS_SHA['routes.dat'][:12]}…），"
-                          f"{OPENFLIGHTS_CHECKED} 核對與 github.com/jpatokal/openflights master 相同；上游未編版本號",
-                    "en": f"data/raw/airports.dat (SHA-256 {OPENFLIGHTS_SHA['airports.dat'][:12]}…) and routes.dat ({OPENFLIGHTS_SHA['routes.dat'][:12]}…), "
-                          f"identical to github.com/jpatokal/openflights master as checked on {OPENFLIGHTS_CHECKED}; upstream has no version numbers"},
-    "world-countries": {"zh": f"npm world-countries {NPM_VERSIONS['world-countries']}", "en": f"npm world-countries {NPM_VERSIONS['world-countries']}"},
-    "world-atlas": {"zh": f"npm world-atlas {NPM_VERSIONS['world-atlas']}（countries-50m、countries-110m）",
-                    "en": f"npm world-atlas {NPM_VERSIONS['world-atlas']} (countries-50m, countries-110m)"},
-    "flightconnections": {"zh": "人工摘錄；每組航線的版本為 watch.json sets[].as_of（月份）",
-                          "en": "Excerpted by hand; each route set's version is watch.json sets[].as_of (month)"},
-    "who": {"zh": "watch.json sets[].outbreak_as_of（疾病爆發新聞日期）；malaria.json who（World Malaria Report 年份）",
-            "en": "watch.json sets[].outbreak_as_of (Disease Outbreak News date); malaria.json who (World Malaria Report year)"},
-    "safetravel": {"zh": "本站 git commit（version.json commit）", "en": "This site's git commit (version.json commit)"},
-}
-# The credit each source asks for when its data is shown or passed on (#57)
-ATTRIBUTION = {
-    "cdc": {"zh": "資料來源：衛生福利部疾病管制署（請註明資料時間）", "en": "Source: Taiwan Centers for Disease Control (state the data date)"},
-    "mofa": {"zh": "資料來源：外交部領事事務局（請註明資料時間）", "en": "Source: MOFA Bureau of Consular Affairs (state the data date)"},
-    "mac": {"zh": "資料來源：大陸委員會公告", "en": "Source: Mainland Affairs Council announcements"},
-    "cwa": {"zh": "資料來源：交通部中央氣象署", "en": "Source: Central Weather Administration"},
-    "tdx": {"zh": "資料來源：交通部 TDX 運輸資料流通服務", "en": "Source: MOTC Transport Data eXchange (TDX)"},
-    "openflights": {"zh": "機場資料：OpenFlights（openflights.org），依 ODbL 1.0 提供",
-                    "en": "Airport data: OpenFlights (openflights.org), made available under the ODbL 1.0"},
-    "world-countries": {"zh": "國家資料：world-countries（github.com/mledoze/countries），依 ODbL 1.0 提供",
-                        "en": "Country data: world-countries (github.com/mledoze/countries), made available under the ODbL 1.0"},
-    "world-atlas": {"zh": "地圖輪廓：Made with Natural Earth（經 world-atlas）",
-                    "en": "Map outlines: Made with Natural Earth (via world-atlas)"},
-    "flightconnections": {"zh": "航線與每月航班數：FlightConnections（flightconnections.com）",
-                          "en": "Routes and monthly flights: FlightConnections (flightconnections.com)"},
-    "who": {"zh": "資料來源：世界衛生組織（who.int）", "en": "Source: World Health Organization (who.int)"},
-    "safetravel": {"zh": "SafeTravel TW（衛生福利部疾病管制署）；AI 翻譯與摘要非官方", "en": "SafeTravel TW (Taiwan CDC); AI translations and summaries are unofficial"},
-}
-# Files that mix sources: how to tell each entry's origin (#57). `by_source` lists entry keys where a rule alone is not
-# enough (filled in by build_sources).
-ENTRIES = {
-    "airports.json": {"zh": "每個 IATA 代碼一筆，來自 OpenFlights airports.dat；by_source.safetravel 所列代碼是本站補充的新機場（data/manual/airports_extra.json）",
-                      "en": "One entry per IATA code, from OpenFlights airports.dat; the codes in by_source.safetravel are newer airports added here (data/manual/airports_extra.json)"},
-    "countries.json": {"zh": "代碼、經緯度與英文名來自 world-countries，中文名由簡體轉為臺灣用語；by_source.safetravel 所列代碼的名稱由本站訂正（data/manual/country_names.json）",
-                       "en": "Codes, coordinates and English names from world-countries, Chinese names converted to Taiwan usage; names of the codes in by_source.safetravel are corrected here (data/manual/country_names.json)"},
-    "warnings.json": {"zh": "每個國家的 source 欄位：mofa＝外交部領事事務局，mac＝大陸委員會（中國大陸、香港、澳門）；英文翻譯為本站整理",
-                      "en": "Each country's source field: mofa = MOFA Bureau of Consular Affairs, mac = Mainland Affairs Council (mainland China, Hong Kong, Macau); English translations compiled here"},
-    "watch.json": {"zh": "每組 sets[]：routes 與 monthly 來自 source_url（FlightConnections，as_of 月份）；疫情說明來自 outbreak_url（WHO，outbreak_as_of）；標題、原因與中文城市名為本站整理",
-                   "en": "Each sets[] entry: routes and monthly from source_url (FlightConnections, month as_of); the outbreak note from outbreak_url (WHO, outbreak_as_of); titles, reasons and Chinese city names compiled here"},
-    "flights.json": {"zh": "routes 的航班數、航空公司與英文城市名來自 TDX；lat、lon、country 來自 OpenFlights（airports.json）；city_zh 為本站整理",
-                     "en": "Route counts, airlines and English city names from TDX; lat, lon, country from OpenFlights (airports.json); city_zh compiled here"},
-    "arrivals.json": {"zh": "flights 各班次來自 TDX；country 依 OpenFlights（airports.json）；風險等級依疾管署（alerts.json）",
-                      "en": "Each flight from TDX; country from OpenFlights (airports.json); risk levels from Taiwan CDC (alerts.json)"},
-    "places.json": {"zh": "代碼與英文名來自 TDX 或 OpenFlights（airports.json）；中文名來自 TDX，否則為本站整理",
-                    "en": "Codes and English names from TDX or OpenFlights (airports.json); Chinese names from TDX, otherwise compiled here"},
-    "malaria.json": {"zh": "countries 來自疾管署瘧疾預防用藥建議（source 網址）；who 來自 WHO World Malaria Report（data/manual/who_malaria_2024.json）",
-                     "en": "countries from Taiwan CDC's malaria prophylaxis advice (the source URL); who from the WHO World Malaria Report (data/manual/who_malaria_2024.json)"},
-    "meta.json": {"zh": "sources.alerts、sources.epidemics＝疾管署下載狀態；sources.flights＝TDX；其餘為本站統計",
-                  "en": "sources.alerts, sources.epidemics = Taiwan CDC download state; sources.flights = TDX; the rest is counted here"},
-    STATIC_FILE: {"zh": "疾管署等級來自 alerts.json；外交部與陸委會燈號來自 warnings.json（每列標示陸委會）", "en": "CDC levels from alerts.json; MOFA and MAC ratings from warnings.json (MAC rows marked)"},
-    BRIEF_FILE: {"zh": "同 static.html", "en": "As static.html"},
-}
-_OURS = {"zh": "條目全部來自第一個來源；*_en、summary_*、ai:true 的文字與名稱翻譯為本站整理（AI 非官方）",
-         "en": "Every entry comes from the first source; *_en, summary_* and text marked ai:true are this site's translations (AI, unofficial)"}
-
 # published file (relative to web/data) -> sources it carries; a directory key ends in "/"
 FILES = {
     "alerts.json": ["cdc", "safetravel"],
@@ -169,12 +92,11 @@ FILES = {
     "travelmed/": ["cdc", "safetravel"],
     "malaria.json": ["cdc", "who", "safetravel"],
     "watch.json": ["flightconnections", "who", "safetravel"],
-    "airports.json": ["openflights", "safetravel"],  # derived database: provided under the ODbL as a whole (README, NOTICE)
-    "countries.json": ["world-countries", "safetravel"],
+    "airports.json": ["openflights"],          # derived database: provided under the ODbL as a whole (README, NOTICE)
+    "countries.json": ["world-countries"],
     "world.json": ["world-atlas"],
     "world-110m.json": ["world-atlas"],
     STATIC_FILE: ["cdc", "mofa", "mac", "safetravel"],
-    BRIEF_FILE: ["cdc", "mofa", "mac", "safetravel"],
     "arrivals.json": ["tdx", "openflights", "safetravel"],
 }
 
@@ -202,39 +124,17 @@ def _data_time(p: Path) -> str | None:
     return None
 
 
-def source_status(d: Path) -> dict[str, dict]:
-    """Each source's download clocks as the data files record them (#56): fetched_at (last successful download),
-    attempted_at (last attempt) where known, ok, and degraded (the published snapshot is reused: the latest attempt
-    failed or there never was a successful download). A source the files say nothing about is left out."""
+def source_times(d: Path) -> dict[str, str | None]:
+    """When each source was last fetched, as the data files record it."""
     meta, warn, wx = _load(d / "meta.json") or {}, _load(d / "warnings.json") or {}, _load(d / "weather.json") or {}
     ms, ws = meta.get("sources") or {}, warn.get("sources") or {}
-
-    def one(*parts):
-        parts = [x for x in parts if isinstance(x, dict)]
-        if not parts:
-            return {"fetched_at": None, "attempted_at": None, "ok": None, "degraded": False}
-        fetched = [x.get("fetched_at") for x in parts]
-        ok = [x.get("ok") for x in parts]
-        failed = any(o is False for o in ok)
-        # the oldest successful download stands for the source (both CDC files must be fresh)
-        f = None if any(not x for x in fetched) else min(fetched)
-        degraded = any(x.get("degraded") is True for x in parts) or failed or (f is None and any("degraded" in x for x in parts))
-        att = [x.get("attempted_at") for x in parts if x.get("attempted_at")]
-        return {"fetched_at": f, "attempted_at": max(att) if att else None,
-                "ok": (not failed) if any(isinstance(o, bool) for o in ok) else None, "degraded": bool(degraded)}
-    mac = ws.get("mac") or {}
     return {
-        "cdc": one(ms.get("alerts"), ms.get("epidemics")),
-        "mofa": one(ws.get("mofa")),
-        "mac": {"fetched_at": mac.get("confirmed"), "attempted_at": None, "ok": None, "degraded": False},
-        "cwa": one(wx.get("source")),
-        "tdx": one(ms.get("flights")),
+        "cdc": ((ms.get("alerts") or {}).get("fetched_at")),
+        "mofa": ((ws.get("mofa") or {}).get("fetched_at")),
+        "mac": ((ws.get("mac") or {}).get("confirmed")),
+        "cwa": wx["source"].get("fetched_at") if isinstance(wx.get("source"), dict) else None,
+        "tdx": ((ms.get("flights") or {}).get("fetched_at")),
     }
-
-
-def source_times(d: Path) -> dict[str, str | None]:
-    """When each source was last fetched successfully, as the data files record it."""
-    return {k: v["fetched_at"] for k, v in source_status(d).items()}
 
 
 def _entry(key: str) -> list[str]:
@@ -248,37 +148,12 @@ def _licences(srcs: list[str]) -> list[str]:
         [SOURCES[s]["licence"] for s in srcs if s in SOURCES][:1] or ["unknown"]
 
 
-def _entry_rule(rel: str, srcs: list[str], d: Path) -> dict | None:
-    """sources.json files[].entries (#57): how to tell each entry's origin in a file that mixes sources."""
-    rule = ENTRIES.get(rel) or (_OURS if len(srcs) > 1 else None)
-    if not rule:
-        return None
-    out = {"rule_zh": rule["zh"], "rule_en": rule["en"]}
-    manual = {"airports.json": "airports_extra.json", "countries.json": "country_names.json"}.get(rel)
-    if manual:
-        m = _load(C.ROOT / "data" / "manual" / manual) or {}
-        mine = _load(d / rel) or {}
-        out["by_source"] = {"safetravel": sorted(k for k in m if not k.startswith("_") and k in mine)}
-    return out
-
-
 def build_sources(d: Path) -> dict:
     d = Path(d)
     meta = _load(d / "meta.json") or {}
-    status = source_status(d)
-    degraded = sorted(k for k, v in status.items() if v["degraded"])
+    times = source_times(d)
     files = []
     groups: dict[str, list[Path]] = {}
-
-    def entry(rel, srcs, **kw):
-        e = {"path": f"data/{rel}", **kw, "sources": srcs, "licences": _licences(srcs)}
-        rule = _entry_rule(rel, srcs, d)
-        if rule:
-            e["entries"] = rule
-        bad = [s for s in srcs if s in degraded]
-        if bad:  # #56: this file carries a reused snapshot of these sources
-            e["degraded"] = bad
-        return e
     for p in sorted(d.rglob("*")):
         if not p.is_file() or p.name.startswith(".") or p.name.endswith(".tmp"):
             continue
@@ -288,34 +163,26 @@ def build_sources(d: Path) -> dict:
         if "/" in rel:
             groups.setdefault(rel.split("/")[0] + "/", []).append(p)
             continue
-        files.append(entry(rel, _entry(rel), bytes=p.stat().st_size, sha256=_sha(p), data_time=_data_time(p)))
-    for p in d.iterdir():  # an empty data directory (first run without any data) is listed too
-        if p.is_dir() and not p.name.startswith("."):
-            groups.setdefault(p.name + "/", [])
+        srcs = _entry(rel)
+        files.append({"path": f"data/{rel}", "bytes": p.stat().st_size, "sha256": _sha(p), "data_time": _data_time(p),
+                      "sources": srcs, "licences": _licences(srcs)})
     for g, ps in sorted(groups.items()):
-        files.append(entry(g, _entry(g), files={p.relative_to(d / g).as_posix(): {"bytes": p.stat().st_size, "sha256": _sha(p)} for p in ps}))
-    files.append(entry("arrivals.json", _entry("arrivals.json"),
-                       note_zh="不在 git 中：由 arrivals.yml 約每 10 分鐘直接發布到 GitHub Pages（鏡像另行下載），因此不列大小與雜湊；時間見檔內 generated_at。",
-                       note_en="Not in git: published straight to GitHub Pages by arrivals.yml about every 10 minutes (the mirror downloads it separately), so no size or hash; its time is the file's generated_at."))
+        srcs = _entry(g)
+        files.append({"path": f"data/{g}", "sources": srcs, "licences": _licences(srcs),
+                      "files": {p.relative_to(d / g).as_posix(): {"bytes": p.stat().st_size, "sha256": _sha(p)} for p in ps}})
+    files.append({"path": "data/arrivals.json", "sources": _entry("arrivals.json"),
+                  "licences": _licences(_entry("arrivals.json")),
+                  "note_zh": "不在 git 中：由 arrivals.yml 約每 10 分鐘直接發布到 GitHub Pages（鏡像另行下載），因此不列大小與雜湊；時間見檔內 generated_at。",
+                  "note_en": "Not in git: published straight to GitHub Pages by arrivals.yml about every 10 minutes (the mirror downloads it separately), so no size or hash; its time is the file's generated_at."})
     return {
         "generated_at": meta.get("generated_at"),
-        "about_zh": "SafeTravel TW 發布的每個資料檔：大小、SHA-256、資料時間、來源、授權、上游版本、必要署名與可轉載範圍；一個檔案混合多個來源時，"
-                    "entries 說明如何分辨每筆條目的來源。網站程式依 Apache License 2.0，只適用本站程式與本站整理的部分，"
-                    "第三方資料保有各自的授權（NOTICE）；授權未經確認者標示「待查核」。degraded 列出最近一次更新失敗、沿用舊資料的來源。"
-                    "網站、下載檔與署內鏡像都指向這一份清單（data/sources.json）。",
-        "about_en": "Every data file SafeTravel TW publishes: size, SHA-256, data time, sources, licence, upstream version, "
-                    "required attribution and how far it may be passed on; where one file mixes sources, entries says how to "
-                    "tell each entry's origin. The site's code is Apache License 2.0, which covers only the code and what "
-                    "this site compiles itself; third-party data keeps its own licence (NOTICE); a licence not yet "
-                    "confirmed says \"to be confirmed\". degraded lists the sources whose latest update failed, so their "
-                    "previous data is reused. The site, its downloads and the intranet mirror all point to this one list "
-                    "(data/sources.json).",
-        "degraded": degraded,
+        "about_zh": "SafeTravel TW 發布的每個資料檔：大小、SHA-256、資料時間、來源、授權與可轉載範圍。網站程式依 Apache License 2.0，"
+                    "第三方資料保有各自的授權（NOTICE）；授權不明者標示「見來源網站」。",
+        "about_en": "Every data file SafeTravel TW publishes: size, SHA-256, data time, sources, licence and how far it may be "
+                    "passed on. The site's code is Apache License 2.0; third-party data keeps its own licence (NOTICE); "
+                    "where it is not known the entry says \"see source\".",
         "licences": LICENCES,
-        "sources": {k: dict(v, version=VERSIONS[k], attribution=ATTRIBUTION[k],
-                            **({kk: status[k][kk] for kk in ("fetched_at", "attempted_at", "ok", "degraded")} if k in status
-                               else {"fetched_at": None}))
-                    for k, v in SOURCES.items()},
+        "sources": {k: dict(v, fetched_at=times.get(k)) for k, v in SOURCES.items()},
         "files": files,
     }
 
@@ -381,46 +248,14 @@ def _list(rows: list[dict], lang: str, kind: str) -> str:
     return "<ul>" + "".join(li) + "</ul>"
 
 
-def _md_hm(ts: str | None) -> str:
-    try:
-        from .export import _ts
-        t = _ts(ts)
-        return f"{t.month}/{t.day} {t:%H:%M}"
-    except (ValueError, TypeError):
-        return ""
-
-
-SRC_NAME = {"cdc": ("疾管署", "Taiwan CDC"), "mofa": ("外交部", "MOFA"), "tdx": ("航班", "Flights"), "cwa": ("氣象署", "CWA")}
-
-
-def degraded_notes(status: dict, lang: str) -> list[str]:
-    """One plain sentence per source whose published snapshot is reused (#56), e.g. 「疾管署：沿用 12/18 21:17 的資料（最近一次更新失敗）」.
-    Escaped HTML text."""
-    out = []
-    for k in ("cdc", "mofa"):
-        st = status.get(k) or {}
-        if not st.get("degraded"):
-            continue
-        zh, en = SRC_NAME[k]
-        at = _md_hm(st.get("fetched_at"))
-        if lang == "zh":
-            out.append(f"{zh}：沿用 {at} 的資料（最近一次更新失敗）" if at else f"{zh}：尚無成功下載的資料，時間未知（最近一次更新失敗）")
-        else:
-            out.append(f"{en}: showing data from {at} (the latest update failed)" if at
-                       else f"{en}: no successful download yet, time unknown (the latest update failed)")
-    return [escape(x) for x in out]
-
-
 def build_static(d: Path) -> str:
     d = Path(d)
     meta, alerts, warn = _load(d / "meta.json") or {}, _load(d / "alerts.json") or {}, _load(d / "warnings.json") or {}
     gen = meta.get("generated_at") or ""
-    status = source_status(d)
-    times = {k: v["fetched_at"] for k, v in status.items()}
+    times = source_times(d)
     l3, l2 = _cdc_rows(alerts, 3), _cdc_rows(alerts, 2)
     red, orange = _mofa_rows(warn, 4), _mofa_rows(warn, 3)
-    # only a worldwide scope CDC declared and a person verified (#62); a count-based candidate is not "worldwide"
-    glob_rows = [g for g in alerts.get("global") or [] if (g.get("level") or 0) >= 2 and g.get("status") == "confirmed"]
+    glob_rows = [g for g in alerts.get("global") or [] if (g.get("level") or 0) >= 2]
     names = alerts.get("diseases") or {}
     cl, wl = alerts.get("levels") or {}, warn.get("levels") or {}
 
@@ -443,10 +278,8 @@ def build_static(d: Path) -> str:
     <h1>{t('SafeTravel TW 精簡版', 'SafeTravel TW basic page')}</h1>
     <p class="lede">{t('不需 JavaScript 的精簡頁面：列出疾管署第三級與第二級旅遊疫情建議、外交部紅色與橙色旅遊警示，以及官方來源連結。每次資料更新時重新產生；以各機關最新公告為準。',
                      'A page that works without JavaScript: Taiwan CDC level 3 and level 2 travel health notices, MOFA red and orange travel warnings, and links to the official sources. Rebuilt with every data update; the agencies’ latest announcements prevail.')}</p>
-    <p class="note">{t('發布時間：', 'Published: ')}<time data-testid="static-date" datetime="{escape(gen)}">{_fmt_time(gen)}</time>{t('（台北時間）', ' (Taipei)')} ·
-      {t('疾管署資料下載', 'Taiwan CDC data downloaded')} <time data-testid="static-cdc-time">{_fmt_time(times['cdc']) if times['cdc'] else t('未知', 'unknown')}</time> ·
-      {t('外交部', 'MOFA')} {_fmt_time(times['mofa']) if times['mofa'] else t('未知', 'unknown')}</p>
-    {''.join(f'<p class="note degraded" role="status" data-testid="static-degraded">{x}</p>' for x in degraded_notes(status, lang))}
+    <p class="note">{t('資料時間：', 'Data time: ')}<time data-testid="static-date" datetime="{escape(gen)}">{_fmt_time(gen)}</time>{t('（台北時間）', ' (Taipei)')} ·
+      {t('疾管署', 'Taiwan CDC')} {_fmt_time(times['cdc'])} · {t('外交部', 'MOFA')} {_fmt_time(times['mofa'])}</p>
     <section>
       <h2><span class="badge lvl-3">{lab(cl, 3, lang, t('第三級', 'Level 3'))}</span> {t('疾管署旅遊疫情建議', 'Taiwan CDC travel health notice')}{t('（', ' (')}{len(l3)}{t('）', ')')}</h2>
       {_list(l3, lang, 'cdc')}
@@ -495,67 +328,8 @@ def build_static(d: Path) -> str:
 """
 
 
-def build_brief(d: Path) -> str:
-    """static-brief.html (#60): what every page's <noscript> shows in place (in a frame) — the dates, reused-data
-    warnings, CDC level 3, MOFA red and official links, both languages, no script. Links open in the whole window."""
-    d = Path(d)
-    meta, alerts, warn = _load(d / "meta.json") or {}, _load(d / "alerts.json") or {}, _load(d / "warnings.json") or {}
-    gen = meta.get("generated_at") or ""
-    status = source_status(d)
-    cdc_at, mofa_at = status["cdc"]["fetched_at"], status["mofa"]["fetched_at"]
-    l3, l2, red = _cdc_rows(alerts, 3), _cdc_rows(alerts, 2), _mofa_rows(warn, 4)
-    period = ((meta.get("sources") or {}).get("alerts") or {}).get("period") or {}
-    unk = '未知 <span lang="en">unknown</span>'
-
-    def names(rows, cdc):
-        if not rows:
-            return '<p>目前沒有 <span lang="en">None at present</span></p>'
-        li = []
-        for r in rows:
-            dis = f'：{escape("、".join(r["dz"]))}' if cdc and r["dz"] else ""
-            li.append(f'<li><b>{escape(r["zh"])}</b> <span lang="en">{escape(r["en"])}</span>{dis}</li>')
-        return "<ul>" + "".join(li) + "</ul>"
-    notes = "".join(f'<p class="note degraded" role="status" data-testid="brief-degraded">{z}<br><span lang="en">{e}</span></p>'
-                    for z, e in zip(degraded_notes(status, "zh"), degraded_notes(status, "en")))
-    return f"""<!doctype html>
-<html lang="zh-Hant" data-theme="light">
-<head>
-  <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <meta name="safetravel-data-time" content="{escape(gen)}">
-  <title>旅遊疫情基本警示 · Basic travel health warnings</title>
-  <base target="_top">
-  <link rel="stylesheet" href="../m.css">
-  <link rel="stylesheet" href="../help.css">
-</head>
-<!-- Generated by pipeline/published.py with every export (#60); shown inside every page's <noscript>. Do not edit. -->
-<body class="help-page static-page brief-page">
-  <main class="help" data-testid="brief">
-    <h1>旅遊疫情基本警示 <span lang="en">Basic travel health warnings</span></h1>
-    <p class="note">發布 <span lang="en">Published</span> <time data-testid="brief-date" datetime="{escape(gen)}">{_fmt_time(gen) if gen else unk}</time>（台北時間 <span lang="en">Taipei</span>）<br>
-      疾管署資料下載 <span lang="en">Taiwan CDC downloaded</span> <time data-testid="brief-cdc-time">{_fmt_time(cdc_at) if cdc_at else unk}</time>{f' · 最新生效日 <span lang="en">latest effective</span> {escape(period["to"])}' if period.get("to") else ''}<br>
-      外交部 <span lang="en">MOFA</span> {_fmt_time(mofa_at) if mofa_at else unk}</p>
-    {notes}
-    <h2>疾管署第三級旅遊疫情建議 <span lang="en">Taiwan CDC level 3</span>（{len(l3)}）</h2>
-    {names(l3, True)}
-    <p>第二級 <span lang="en">Level 2</span>：{len(l2)} 個國家或地區 <span lang="en">places</span> · <a href="static.html">完整清單 <span lang="en">full list</span></a></p>
-    <h2>外交部紅色旅遊警示 <span lang="en">MOFA red travel warning</span>（{len(red)}）</h2>
-    {names(red, False)}
-    <p><a href="{CDC_LEVELS_URL}" rel="noopener">疾管署國際旅遊疫情建議（官方） <span lang="en">Taiwan CDC travel health notices (official)</span></a><br>
-       <a href="{BOCA_URL}" rel="noopener">外交部國外旅遊警示（官方） <span lang="en">MOFA travel warnings (official)</span></a><br>
-       <a href="static.html">精簡版（不需 JavaScript） <span lang="en">Basic page, no JavaScript needed</span></a> ·
-       <a href="{SOURCES_FILE}">資料來源與授權 <span lang="en">Sources and licences</span></a></p>
-  </main>
-</body>
-</html>
-"""
-
-
 def write(d: Path | None = None) -> None:
-    """static.html and static-brief.html first (sources.json lists them with their hashes), then sources.json."""
+    """static.html first (sources.json lists it with its hash), then sources.json."""
     d = Path(d or C.web_data())
     (d / STATIC_FILE).write_text(build_static(d), encoding="utf-8")
-    (d / BRIEF_FILE).write_text(build_brief(d), encoding="utf-8")
     C.write_json(d / SOURCES_FILE, build_sources(d))

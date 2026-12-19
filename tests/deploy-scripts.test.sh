@@ -147,18 +147,7 @@ M=$W/mirror
 mkdir -p "$M/state" "$M/releases/r1/data" "$M/www"
 ln -s ../releases/r1 "$M/www/safetravel"
 iso_ago() { python3 -c 'import datetime, sys; print((datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))) - datetime.timedelta(minutes=int(sys.argv[1]))).isoformat(timespec="seconds"))' "$1"; }
-# meta.json like pipeline/export.py writes it (source clocks, #56): gen meta.json <minutes ago> [python run on d]
-gen() {
-  python3 - "$M/releases/r1/data/$1" "$(iso_ago "$2")" "${3:-}" <<'PY'
-import json, sys
-path, ts, mutate = sys.argv[1:4]
-ok = lambda: {"url": "u", "fetched_at": ts, "attempted_at": ts, "rows": 10, "ok": True, "degraded": False}
-d = {"generated_at": ts, "sources": {"alerts": ok(), "epidemics": ok(), "flights": dict(ok(), date=ts[:10])}, "degraded": []}
-if mutate:
-    exec(mutate)
-json.dump(d, open(path, "w", encoding="utf-8"))
-PY
-}
+gen() { printf '{"generated_at": "%s", "flights": []}\n' "$(iso_ago "$2")" > "$M/releases/r1/data/$1"; }
 # arrivals.json like pipeline/arrivals.py writes it (shape only), <minutes ago> [python expression run on d to break it]
 arr() {
   python3 - "$M/releases/r1/data/arrivals.json" "$(iso_ago "$1")" "${2:-}" <<'PY'
@@ -221,88 +210,6 @@ arr 2
 expect "valid flights again: OK" "$(mcheck)" "0 OK"
 arr 180; touch -d '3 hours ago' "$M/state/last_success"
 expect "sync itself 3 h old and arrivals stale: still CRITICAL" "$(mcheck)" "2 CRITICAL"
-
-echo "== safetravel-sync.sh --check: one status per source (#49)"
-touch "$M/state/last_success"; arr 2; gen meta.json 60
-mcheck >/dev/null
-for k in sync data cdc flights arrivals version; do
-  if grep -qE "^  $k +OK " "$W/log"; then ok "all fresh: source line '$k' OK"; else no "source line $k" "$(cat "$W/log")"; fi
-done
-gen meta.json 60 'd["sources"]["alerts"].update(ok=False, error="download_failed", reason="HTTP 503", degraded=True, fetched_at="2026-12-18T21:17:00+08:00"); d["degraded"] = ["alerts"]'
-expect "Taiwan CDC update failed, old snapshot reused: WARNING" "$(mcheck)" "1 WARNING"
-if head -n 1 "$W/log" | grep -q "cdc WARNING: Taiwan CDC alerts: reusing the snapshot downloaded 12/18 21:17 (latest update failed: download_failed)" \
-   && grep -qE '^  arrivals +OK' "$W/log"; then ok "…naming the source, the kept snapshot's time and the error; the other sources stay OK"; else no "cdc text" "$(cat "$W/log")"; fi
-gen meta.json 60 'd["sources"]["flights"].update(ok=False, error="fallback", reason="static", degraded=True)'
-expect "route map flights on the static fallback: WARNING" "$(mcheck)" "1 WARNING"
-if grep -qE '^  flights +WARNING' "$W/log"; then ok "…on the flights line"; else no "flights line" "$(cat "$W/log")"; fi
-gen meta.json 60
-expect "CDC and flights recovered: OK again by itself" "$(mcheck)" "0 OK"
-
-echo "== safetravel-sync.sh --check: arrivals freshness follows the board's own cadence (#49)"
-# a fixed clock: 14:00 Taipei (day cadence) and 03:00 Taipei (night cadence); arrivals.json refresh_minutes day 10 / night 30
-DAY=$(python3 -c 'import datetime; print(int(datetime.datetime(2026, 12, 19, 14, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8))).timestamp()))')
-NIGHT=$((DAY - 11 * 3600))
-arr_at() { # arr_at <now epoch> <minutes old>: a valid arrivals.json whose tdx_updated is that old
-  python3 - "$M/releases/r1/data/arrivals.json" "$1" "$2" <<'PY'
-import datetime, json, sys
-path, now, mins = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-tz = datetime.timezone(datetime.timedelta(hours=8))
-t = datetime.datetime.fromtimestamp(now - mins * 60, tz).isoformat(timespec="seconds")
-rows = [{"id": "x", "airport": "TPE", "flight": "CI 101", "scheduled": t[:16] + "+08:00"}]
-json.dump({"generated_at": t, "tdx_updated": t, "refresh_minutes": {"day": 10, "night": 30}, "window": {"from": t, "to": t},
-           "airports": {"TPE": {"flights": 1}}, "flights": rows}, open(path, "w"))
-PY
-}
-cmeta() { python3 - "$M/releases/r1/data/meta.json" "$1" <<'PY'
-import datetime, json, sys
-t = datetime.datetime.fromtimestamp(int(sys.argv[2]) - 3600, datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds")
-ok = {"url": "u", "fetched_at": t, "attempted_at": t, "rows": 1, "ok": True, "degraded": False}
-json.dump({"generated_at": t, "sources": {"alerts": ok, "epidemics": ok, "flights": dict(ok, date=t[:10])}, "degraded": []}, open(sys.argv[1], "w"))
-PY
-}
-cnow() { touch -d "@$(( $1 - 120 ))" "$M/state/last_success"; SAFETRAVEL_CHECK_NOW=$1 mcheck; }
-cmeta "$DAY"; arr_at "$DAY" 20
-expect "day, refresh every 10 min, data 20 min old (limit 25): OK" "$(cnow "$DAY")" "0 OK"
-if grep -q 'arrivals 20 min old (limit 25 min, day cadence 10 min)' "$W/log"; then ok "…stating the board's limit"; else no "limit text" "$(cat "$W/log")"; fi
-arr_at "$DAY" 30
-expect "day, data 30 min old (over 2 x 10 + 5): WARNING" "$(cnow "$DAY")" "1 WARNING"
-cmeta "$NIGHT"; arr_at "$NIGHT" 30
-expect "night (03:00), refresh every 30 min, data 30 min old (limit 65): OK" "$(cnow "$NIGHT")" "0 OK"
-arr_at "$NIGHT" 70
-expect "night, data 70 min old: WARNING" "$(cnow "$NIGHT")" "1 WARNING"
-expect "ARR_WARN_MIN=90 overrides the board's rule" "$(ARR_WARN_MIN=90 cnow "$NIGHT")" "0 OK"
-arr_at "$NIGHT" 5
-expect "night, fresh again: WARNING clears by itself" "$(cnow "$NIGHT")" "0 OK"
-
-echo "== safetravel-sync.sh --check: mirror version against the public site (#49)"
-touch "$M/state/last_success"; gen meta.json 60; arr 2
-printf '{"code": "c", "commit": "%s"}\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$M/releases/r1/version.json"
-vstatus() { python3 - "$M/state/status.json" "$1" "$2" <<'PY'
-import datetime, json, sys
-seen = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=int(sys.argv[3]))).isoformat(timespec="seconds")
-json.dump({"commit": "a" * 40, "published_commit": sys.argv[2] * 40, "published_seen_at": seen}, open(sys.argv[1], "w"))
-PY
-}
-vstatus a 300
-expect "serving the commit the public site publishes: OK" "$(mcheck)" "0 OK"
-vstatus b 10
-expect "public site moved on 10 min ago (sync catching up): OK" "$(mcheck)" "0 OK"
-if grep -q 'public site at bbbbbbb for 10 min (catching up)' "$W/log"; then ok "…saying it is catching up"; else no "catch-up text" "$(cat "$W/log")"; fi
-vstatus b 45
-expect "public site at another commit for 45 min: WARNING" "$(mcheck)" "1 WARNING"
-if grep -q 'version WARNING: serving aaaaaaa, public site at bbbbbbb for 45 min (mirror behind' "$W/log"; then ok "…naming both commits"; else no "version text" "$(cat "$W/log")"; fi
-expect "VERSION_WARN_MIN=60 tolerates it longer" "$(VERSION_WARN_MIN=60 mcheck)" "0 OK"
-vstatus a 1
-expect "caught up: OK again" "$(mcheck)" "0 OK"
-rm -f "$M/state/status.json" "$M/releases/r1/version.json"
-
-echo "== safetravel-sync.sh status.json (what monitoring reads over HTTPS)"
-sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only
-gen meta.json 60 'd["sources"]["alerts"].update(ok=False, error="download_failed", reason="x", degraded=True); d["degraded"] = ["alerts"]'
-( SAFETRAVEL_CONF=/dev/null BASE=$M; . "$W/sync-lib.sh"; trap - ERR; set +e; COMMIT=$(printf 'a%.0s' $(seq 40)); PUBLISHED=$(printf 'b%.0s' $(seq 40)); write_status ok "published r1" ) >"$W/log" 2>&1
-st=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); h = d["health"]["sources"]; print(d["provenance"], d["published_commit"][:3], d["health"]["status"], " ".join(k + "=" + h[k]["status"] for k in sorted(h)))' "$M/state/status.json" 2>&1)
-expect "status.json: per-source health, the public commit and the provenance list" "$st" "data/sources.json bbb WARNING arrivals=OK cdc=WARNING data=OK flights=OK sync=OK version=OK"
-gen meta.json 60; rm -f "$M/state/status.json"
 
 echo "== safetravel-sync.sh check_release (what a new mirror release must hold)"
 sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only

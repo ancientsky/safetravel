@@ -527,23 +527,3 @@ def test_validate_null_coordinates_are_fine():
 def test_origin_zh_name_without_chinese_characters_uses_the_table():
     f = one(row(org="FKS"), names={"FKS": ("Fukushima", "Fukushima")})
     assert (f["from_zh"], f["from_en"]) == ("福島", "Fukushima")
-
-
-def test_refresh_minutes_publish_the_night_hour_the_pages_use():
-    """#42: one freshness rule — arrivals.json carries the day / night cadence and the hour the night cadence ends
-    (the same constant the run guard uses), so m.html, the board and the mirror read it instead of hard-coding it."""
-    raw = json.loads(LATEST.read_text(encoding="utf-8"))
-    now = datetime.fromisoformat(raw[0]["UpdateTime"]).astimezone(C.TAIPEI)
-    doc = A.parse(raw, None, {}, now, geo=GEO)
-    assert doc["refresh_minutes"] == {"day": 10, "night": 30, "night_until": A.NIGHT_UNTIL} and A.NIGHT_UNTIL == 5
-    v = validate.V()
-    validate.check_arrivals(v, doc)
-    assert v.errors == []
-    old = dict(doc, refresh_minutes={"day": 10, "night": 30})  # files written before the field: still valid
-    v = validate.V()
-    validate.check_arrivals(v, old)
-    assert v.errors == []
-    bad = dict(doc, refresh_minutes={"day": 10, "night": 30, "night_until": 24})
-    v = validate.V()
-    validate.check_arrivals(v, bad)
-    assert any("night_until" in str(e) for e in v.errors)

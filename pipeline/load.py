@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import common as C
@@ -17,6 +18,10 @@ def read_csv(path: Path) -> list[dict]:
     """Read a CDC CSV as plain strings (never NA-coerce: Namibia is 'NA')."""
     text = Path(path).read_bytes().decode("utf-8-sig")
     return list(csv.DictReader(io.StringIO(text, newline="")))
+
+
+def _file_time(path: Path) -> str:
+    return datetime.fromtimestamp(path.stat().st_mtime, tz=C.TAIPEI).replace(microsecond=0).isoformat()
 
 
 def load_alerts(conn, path: Path | None = None) -> dict:
@@ -36,9 +41,8 @@ def load_alerts(conn, path: Path | None = None) -> dict:
             new += cur.rowcount
     total = conn.execute("SELECT COUNT(*) FROM alerts_raw").fetchone()[0]
     st = db.get_source_state(conn, "alerts")
-    db.set_source_state(conn, "alerts", url=st.get("url") or C.ALERTS_URL, rows=len(rows))
-    # fetched_at is only ever set by a successful download (__main__.record_fetch): a CSV file of unknown age must not
-    # stand in for it (#56; a fresh checkout gives every file the checkout time)
+    db.set_source_state(conn, "alerts", url=st.get("url") or C.ALERTS_URL, rows=len(rows),
+                        fetched_at=st.get("fetched_at") or _file_time(path))
     C.log.info("alerts: %d csv rows, %d new, %d total in db", len(rows), new, total)
     return {"csv_rows": len(rows), "new": new, "total": total}
 
@@ -97,9 +101,8 @@ def load_epidemics(conn, path: Path | None = None) -> dict:
                 "updated_at=excluded.updated_at", {**rec, "today": today})
     total = conn.execute("SELECT COUNT(*) FROM epidemics").fetchone()[0]
     st = db.get_source_state(conn, "epidemics")
-    db.set_source_state(conn, "epidemics", url=st.get("url") or C.EPID_URL, rows=len(rows))
-    # fetched_at is only ever set by a successful download (__main__.record_fetch): a CSV file of unknown age must not
-    # stand in for it (#56; a fresh checkout gives every file the checkout time)
+    db.set_source_state(conn, "epidemics", url=st.get("url") or C.EPID_URL, rows=len(rows),
+                        fetched_at=st.get("fetched_at") or _file_time(path))
     C.log.info("epidemics: %d csv rows, %d new, %d changed, %d total in db", len(rows), new, changed, total)
     return {"csv_rows": len(rows), "new": new, "changed": changed, "total": total}
 

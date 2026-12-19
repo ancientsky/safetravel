@@ -572,8 +572,6 @@ a { color: var(--cyan); }
 .chip-ai i { font-style: normal; animation: blink 2s ease-in-out infinite; }
 .chip-auto { color: var(--fg-mute); border: 1px dashed var(--border); }
 .chip-ai-mini { margin: 0; padding: 0 6px; font-size: calc(10px * var(--ts)); color: var(--cyan); border: 1px solid rgba(var(--cyan-rgb), .55); }
-/* #55: AI overview withheld until regenerated (map panel, spotlight) */
-.chip-pending, .chip-ai-mini.chip-pending { color: var(--warn-text); border: 1px dashed var(--warn-text); background: none; box-shadow: none; }
 
 /* ---------- legend ---------- */
 .legend {
@@ -1530,12 +1528,6 @@ body.watch-on .flights-canvas { opacity: .4; }
 .wt-review-note { margin: 6px 0 4px; font-size: calc(12px * var(--ts)); color: var(--fg-dim); line-height: 1.45; }
 .wt-set.is-review .wt-switch { cursor: not-allowed; opacity: .45; }
 .wt-set.is-review .wt-name { cursor: default; }
-/* confirmation / owner / review line; sets that are not current under their own heading; route disclaimer (#51) */
-.wt-meta { flex-basis: 100%; color: var(--fg-dim); }
-.wt-meta b { font-weight: 600; color: var(--fg); }
-.wt-past-h { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--fg-mute); }
-.wt-past-h + .wt-set { margin-top: 6px; padding-top: 0; border-top: 0; }
-.wt-disc { margin: 8px 0 4px; font-size: calc(11px * var(--ts)); color: var(--fg-dim); line-height: 1.45; }
 
 /* ---------- MOFA / MAC travel-warning layer (grey · yellow · orange · red) ---------- */
 :root {
@@ -2247,18 +2239,3 @@ pattern.pat path { fill: none; stroke: var(--pat-ink); stroke-width: 1.5; stroke
 .legend-unknown { margin: 8px 0 0; font-size: calc(11.5px * var(--ts)); color: var(--fg-dim); }
 .legend-unknown a { color: inherit; }
 .levels-failed a { color: inherit; }
-/* arrivals.html: advisory data time, last check, update button and a notice that stays (#48) */
-.board-data { flex: 1 0 100%; order: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 0; font-size: calc(12px * var(--ts-hud)); color: var(--fg-dim); }
-.board-data-btn { font: inherit; color: var(--accent, inherit); background: none; border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; min-height: 32px; cursor: pointer; }
-.board-data-btn[aria-disabled="true"] { opacity: .6; cursor: default; }
-.board-data-note { color: var(--fg); }
-.board-data.is-stale .board-data-note, .board-data.is-stale [data-testid="m-data-src"] { color: var(--lvl2); font-weight: 700; }
-.board-head { flex-wrap: wrap; row-gap: 2px; }
-:root[data-theme="light"] .board-data.is-stale .board-data-note, :root[data-theme="light"] .board-data.is-stale [data-testid="m-data-src"] { color: #a85400; }
-
-/* Taiwan CDC data stamp (js/source-stamp.js, #56): board header and country panel; a warning while data is reused */
-.cdc-stamp.is-degraded { color: var(--lvl2); font-weight: 700; }
-/* on the board the stamp takes a row of its own under the header, so the one-line sources line keeps its room (#61) */
-.board-head:has(.cdc-stamp:not(:empty)) { flex-wrap: wrap; row-gap: 2px; }
-.board-head .cdc-stamp { order: 4; flex: 1 0 100%; text-align: left; }
-.board-head .cdc-stamp:empty { display: none; }

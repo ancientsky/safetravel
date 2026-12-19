@@ -2,7 +2,7 @@
 <html lang="zh-Hant" data-theme="dark" data-orient="portrait">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-41M+yJSuQlisk2d/KtCwIon0w9VNGtINUdo+cQsYY3o='; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-41M+yJSuQlisk2d/KtCwIon0w9VNGtINUdo+cQsYY3o='; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>衛教海報輪播 · SafeTravel TW</title>
   <meta name="description" content="機場檢疫站螢幕用的疾管署衛教海報輪播（直式／橫式、可列印與下載）。Taiwan CDC health-education poster carousel for airport quarantine-station screens.">
@@ -13,7 +13,6 @@
   <script src="js/slide-boot.js"></script>
   <script src="js/boot-guard.js"></script>
   <link rel="stylesheet" href="slide.css">
-  <noscript><link rel="stylesheet" href="noscript.css"></noscript>
   <script src="vendor/d3.min.js" defer></script>
   <script src="vendor/topojson-client.min.js" defer></script>
   <script type="module" src="js/slide.js"></script>
@@ -99,8 +98,6 @@
     </section>
   </aside>
 
-  <noscript><div class="noscript" data-testid="noscript"><p>This carousel needs JavaScript. 本頁需要啟用 JavaScript。</p>
-    <iframe class="noscript-brief" src="data/static-brief.html" title="旅遊疫情基本警示與資料日期（不需 JavaScript） Basic travel health warnings and data date, no JavaScript needed" width="100%" height="380"></iframe>
-    <p><a href="data/static.html">精簡版：等級與警示清單（不需 JavaScript）Basic page: levels and warnings, no JavaScript needed</a><br><a href="https://www.cdc.gov.tw/">疾管署網站 Taiwan CDC: www.cdc.gov.tw</a></p></div></noscript>
+  <noscript><p class="noscript">This carousel needs JavaScript. 本頁需要啟用 JavaScript。</p></noscript>
 </body>
 </html>

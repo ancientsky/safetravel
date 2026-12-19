@@ -415,28 +415,9 @@ def _texts(countries: dict):
                 yield "area", a["area_zh"], a, "area_en", c
 
 
-def held_translations(conn) -> dict[str, tuple[str, str, list[str]]]:
-    """{hash: (zh, en, notes)} of stored travel-warning translations that fail the high-risk fact checks (#53,
-    factcheck.risk_notes) and that no person accepted (translation_reviews, kind "warning", for that exact English):
-    not published, the Chinese original is shown instead."""
-    from . import db, factcheck
-    if conn is None:
-        return {}
-    ok = db.reviewed(conn, "warning")
-    out = {}
-    for r in conn.execute("SELECT hash, zh, en FROM mofa_translations"):
-        notes = factcheck.risk_notes(r["zh"], r["en"])
-        if notes and (r["hash"], C.sha1(C.nfkc(r["en"] or ""))) not in ok:
-            out[r["hash"]] = (r["zh"], r["en"], notes)
-    return out
-
-
 def apply_translations(conn, countries: dict) -> int:
-    """Fill summary_en / area_en from mofa_translations (not those held back by the fact check, #53); returns how
-    many texts still lack English."""
+    """Fill summary_en / area_en from mofa_translations; returns how many texts still lack English."""
     tr = {r["hash"]: r["en"] for r in conn.execute("SELECT hash, en FROM mofa_translations")} if conn is not None else {}
-    for h in held_translations(conn):
-        tr.pop(h, None)
     missing = 0
     for _kind, zh, entry, field, _c in _texts(countries):
         en = tr.get(text_hash(zh))
@@ -454,7 +435,7 @@ def pending(conn) -> list[dict]:
         return []
     rows, rss = raw
     b = build(rows, rss, name_resolver(conn), _mac(), C.load_json(C.web_data() / "countries.json", {}))
-    done = {r["hash"] for r in conn.execute("SELECT hash FROM mofa_translations")} - set(held_translations(conn))
+    done = {r["hash"] for r in conn.execute("SELECT hash FROM mofa_translations")}
     out, seen = [], set()
     for kind, zh, _entry, _field, c in _texts(b["countries"]):
         h = text_hash(zh)

@@ -59,8 +59,3 @@
 .hi { display: inline-block; width: 1.1em; height: 1.1em; vertical-align: -.2em; fill: none; stroke: currentColor;
   stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .hi-dots { fill: currentColor; stroke: none; }
-/* data/static-brief.html (#60): shown in a small frame inside every page's <noscript> */
-.brief-page .help { padding: 12px; }
-.brief-page .help h1 { font-size: 1.25em; line-height: 1.3; margin: 0 0 8px; }
-.brief-page .help h2 { font-size: 1.05em; margin: 14px 0 6px; }
-.help .note.degraded { border-left-color: var(--warn, var(--accent)); color: var(--fg); font-weight: 600; }

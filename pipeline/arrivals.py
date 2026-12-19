@@ -27,8 +27,7 @@ QUERY = "?IsCargo=false&%24format=JSON"
 DEFAULT_CAP = 4200
 DAILY_MAX = 130
 AGE_DAY_MIN, AGE_NIGHT_MIN = 7, 25  # triggers every 10 min: tolerate a run that queued for the Pages lock
-NIGHT_UNTIL = 5  # Taipei hour: before it the night cadence applies (the scheduler, the guard below and the pages, #42)
-REFRESH = {"day": 10, "night": 30, "night_until": NIGHT_UNTIL}
+REFRESH = {"day": 10, "night": 30}
 WINDOW_BEFORE, WINDOW_AFTER = timedelta(hours=2), timedelta(hours=4)
 
 # Every Taiwan airport that appears in TDX FIDS; also the safety net for the "international only" rule.
@@ -296,7 +295,7 @@ def guard(prev: dict | None, now: datetime, cap: int, force: bool = False) -> tu
         gen = _local(prev.get("generated_at")) if isinstance(prev, dict) else None
         if gen is not None:
             age = (now - gen).total_seconds() / 60
-            need = AGE_NIGHT_MIN if now.hour < NIGHT_UNTIL else AGE_DAY_MIN
+            need = AGE_NIGHT_MIN if now.hour < 5 else AGE_DAY_MIN
             if -5 <= age < need:  # a timestamp further in the future is treated as corrupt
                 return False, f"published data is {age:.1f} min old (< {need} min)", quota
     return True, "ok", quota

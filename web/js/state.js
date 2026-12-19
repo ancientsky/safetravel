@@ -1,5 +1,5 @@
 // Shared application state and a tiny event bus.
-import { levelNum, alertsShapeOk, alertsFreshness } from './util.js';
+import { levelNum, alertsShapeOk } from './util.js';
 
 export const state = {
   lang: 'zh-Hant',
@@ -10,7 +10,6 @@ export const state = {
     worldNames: new Map(),
   },
   epidemicsStatus: 'idle', // idle | loading | ready | error
-  alertsStatus: 'loading', // loading | ready | failed (alerts.json: setAlerts), for levelsState() (#41)
   byCountry: new Map(), // iso -> epidemic items (date desc)
   selected: null,
   filter: new Set(), // CDC levels to highlight; empty = all
@@ -95,47 +94,18 @@ export function levelsKnown() {
   if (!shapeSeen.has(a)) shapeSeen.set(a, alertsShapeOk(a));
   return shapeSeen.get(a);
 }
-/** Store a downloaded alerts.json, only when it is valid (else null: levels unknown, #41). True when stored. */
+/** Store a downloaded alerts.json, only when it is complete (else null: levels unknown, #41). True when stored. */
 export function setAlerts(a) {
   const ok = alertsShapeOk(a);
   if (a && !ok) state.errors.push('alerts.json: incomplete or malformed');
   state.data.alerts = ok ? a : null;
-  state.alertsStatus = ok ? 'ready' : 'failed';
   return ok;
-}
-/**
- * The four states of the advisory levels on screen (#41): 'loading' (not downloaded yet), 'failed' (download failed,
- * or the file is malformed / truncated: levels unknown, never 0), 'stale' (a valid but old snapshot, util.js
- * alertsFreshness: show it with its date, never as a confident "none") and 'ok'. Only 'ok' may show a plain zero.
- */
-export function levelsState(now = Date.now()) {
-  if (!levelsKnown()) return state.alertsStatus === 'loading' && !state.data.alerts ? 'loading' : 'failed';
-  return alertsFreshness(state.data.meta, state.data.alerts, now).stale ? 'stale' : 'ok';
-}
-/** Data time of the levels on screen (ms, NaN when unknown) and whether it comes from the CDC download or the publish. */
-export function levelsTime(now = Date.now()) {
-  const f = alertsFreshness(state.data.meta, state.data.alerts, now);
-  return { at: f.at, basis: f.basis, failed: f.failed };
 }
 /** Taiwan CDC's own page of travel health notice levels (shown when alerts.json could not be read). */
 export const CDC_LEVELS_URL = 'https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09';
 
 export function alertsOf(iso) {
   return state.data.alerts?.countries?.[iso]?.alerts || [];
-}
-/**
- * Is this a nationwide notice Taiwan CDC lists for nearly every place? Either a confirmed worldwide advisory (row flag
- * `global`) or a candidate in alerts.json `global` (the same disease + level listed for 150 places or more, scope not
- * confirmed, #62). Such a notice says nothing about one origin in particular, so the board's three disease chips and
- * the spotlight leave it out. That is a choice of what to show first, never a claim about scope: the row still counts
- * towards the country's level and is listed on its card as the country's own notice.
- */
-export function isBackgroundRow(r) {
-  if (!r) return false;
-  if (r.global === true) return true;
-  if (r.area_zh || r.iso_sub) return false;
-  const gl = state.data.alerts?.global;
-  return Array.isArray(gl) && gl.some((g) => g && g.disease === r.disease && Number(g.level) === Number(r.level));
 }
 /**
  * Group a country's advisories by (disease, level): sub-national rows of the same disease/level

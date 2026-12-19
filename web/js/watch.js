@@ -3,11 +3,6 @@
 // Each set names two sources: the route list (source_*, as_of) and the outbreak itself (outbreak_*); after its
 // review_by day (Asia/Taipei) the set "needs review": its network is not drawn (switch disabled, also for ?watch=
 // deep links), the menu keeps the entry with the review notice and both source links (#51).
-// Only a CURRENT set is ever drawn: status "confirmed" (the outbreak itself is confirmed by its source), reviewed by a
-// named person (reviewed_by) on a day (reviewed_on, not in the future), and review_by not passed. Unconfirmed,
-// historical or unreviewed sets stay in the menu, under their own heading, with the reason and sources: never on
-// the map, in the legend or behind a ?watch= link. The standing is re-checked every minute and at Taipei midnight, so
-// an open screen drops a set the day its review lapses (#51).
 import { state, emit } from './state.js';
 import { t, isEn, countryName, fmtNum } from './i18n.js';
 import { showTip, moveTip, hideTip } from './tooltip.js';
@@ -32,19 +27,6 @@ export function needsReview(s, now = new Date()) {
   const due = parseDay(s?.review_by);
   return !due || todayTaipei(now) > due;
 }
-/**
- * Where a set stands today (#51): 'current' (drawn) or why it is not: 'unconfirmed' | 'historical' (its status; a
- * missing or unknown status counts as unconfirmed), 'unreviewed' (no named reviewer / review day, or a review day in
- * the future), 'expired' (past review_by, or none).
- */
-export function standing(s, now = new Date()) {
-  const st = s?.status === 'confirmed' || s?.status === 'historical' ? s.status : 'unconfirmed';
-  if (st !== 'confirmed') return st;
-  const rev = parseDay(s?.reviewed_on);
-  if (!String(s?.reviewed_by || '').trim() || !rev || rev > todayTaipei(now)) return 'unreviewed';
-  return needsReview(s, now) ? 'expired' : 'current';
-}
-const isCurrent = (s) => standing(s) === 'current';
 const LABEL_TOP = 6; // always label the busiest destinations (plus every one with a direct TPE link)
 
 function readOn() {
@@ -58,7 +40,6 @@ export function createWatch({ button, menu, map }) {
   let status = 'idle'; // idle | loading | ready | error
   const on = readOn();
   const fromUrl = new URLSearchParams(location.search).has('watch');
-  let lastDrawn = ''; // ids on the map at the last apply(), for the date clock
 
   // ---------------------------------------------------------------- data
   async function load() {
@@ -77,8 +58,8 @@ export function createWatch({ button, menu, map }) {
     layer.update();
   }
   const active = () => sets.filter((s) => on.has(s.id));
-  // switched on AND current (confirmed, reviewed, within review_by): only these are drawn / fitted / in the legend (#51)
-  const drawn = () => active().filter(isCurrent);
+  // switched on AND within its review date: only these are drawn / fitted / in the legend (#51)
+  const drawn = () => active().filter((s) => !needsReview(s));
   const tpeLinked = () => new Set((state.data.flights?.routes || []).map((r) => r.iata));
   const city = (r) => (isEn() ? r.city_en : r.city_zh) || r.iata;
   const hubName = (s) => (isEn() ? s.hub_en : s.hub_zh) || s.hub.iata;
@@ -95,15 +76,6 @@ export function createWatch({ button, menu, map }) {
     if (s.review_by) parts.push(esc(t('watch_review_by', { d: s.review_by })));
     return `<span class="wt-src wt-osrc">${parts.join(' · ')}</span>`;
   }
-  /** Confirmation level, owner and review (who, when) as data, on every set (#51). */
-  function metaLine(s) {
-    const st = s.status === 'confirmed' || s.status === 'historical' ? s.status : 'unconfirmed';
-    const owner = (isEn() ? s.owner_en || s.owner_zh : s.owner_zh || s.owner_en) || '';
-    const rev = String(s.reviewed_by || '').trim();
-    return `<span class="wt-src wt-meta" data-status="${esc(st)}">${esc(t('watch_status_label'))}<b>${esc(t(`watch_status_${st}`))}</b>`
-      + ` · ${esc(t('watch_owner'))}${esc(owner || t('watch_owner_none'))}`
-      + ` · ${esc(t('watch_reviewed'))}${esc(rev && s.reviewed_on ? t('watch_reviewed_by', { who: rev, d: s.reviewed_on }) : t('watch_reviewed_none'))}</span>`;
-  }
 
   // ---------------------------------------------------------------- menu card
   function routeSourceLine(s) {
@@ -113,13 +85,10 @@ export function createWatch({ button, menu, map }) {
       ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`
       : esc(name)} · ${esc(s.as_of)}</span>`;
   }
-  /** Not current (unconfirmed, historical, unreviewed, past review_by): why, then the sources; no switch-on and no
-   *  route details (#51). */
-  function reviewNotice(s, why) {
-    const note = why === 'expired' ? (s.review_by ? t('watch_review_note', { d: s.review_by }) : t('watch_review_note_none'))
-      : t(`watch_note_${why}`);
-    return `<p class="wt-review-note" id="wt-rv-${esc(s.id)}" role="note">${esc(note)}</p>
-      <div class="wt-foot">${metaLine(s)}${outbreakLine(s)}${routeSourceLine(s)}</div>`;
+  /** Past review_by: the notice and the sources, no switch-on and no route details (#51). */
+  function reviewNotice(s) {
+    return `<p class="wt-review-note" id="wt-rv-${esc(s.id)}" role="note">${esc(s.review_by ? t('watch_review_note', { d: s.review_by }) : t('watch_review_note_none'))}</p>
+      <div class="wt-foot">${outbreakLine(s)}${routeSourceLine(s)}</div>`;
   }
 
   function setDetails(s) {
@@ -147,9 +116,7 @@ export function createWatch({ button, menu, map }) {
       <ol class="wt-top">${top.map((r) => `<li><span>${esc(city(r))} <i class="mono">${esc(r.iata)}</i></span><b class="mono">${esc(t('watch_per_month', { n: fmtNum(r.monthly) }))}</b></li>`).join('')}</ol>
       ${idle.length ? `<p class="wt-label">${esc(t('watch_idle'))}</p>
       <ul class="wt-chips wt-chips-idle">${idle.map((r) => `<li><span>${esc(city(r))}</span><b class="mono">${esc(r.iata)}</b></li>`).join('')}</ul>` : ''}
-      <p class="wt-disc" role="note">${esc(t('watch_disclaimer'))}</p>
       <div class="wt-foot">
-        ${metaLine(s)}
         ${outbreakLine(s)}
         <button type="button" class="wt-fit" data-fit="${esc(s.id)}">${esc(t('watch_fit'))}</button>
         ${routeSourceLine(s)}
@@ -165,28 +132,21 @@ export function createWatch({ button, menu, map }) {
       return;
     }
     if (!sets.length) { body.innerHTML = `<p class="wt-empty">${esc(t('watch_none'))}</p>`; return; }
-    const why = new Map(sets.map((s) => [s.id, standing(s)]));
-    const card = (s) => {
-      const w = why.get(s.id);
-      const stale = w !== 'current';
+    body.innerHTML = sets.map((s) => {
+      const stale = needsReview(s);
       const isOn = on.has(s.id) && !stale;
       const id = esc(s.id);
-      return `<section class="wt-set${isOn ? ' is-on' : ''}${stale ? ' is-review' : ''}" data-standing="${esc(w)}">
+      return `<section class="wt-set${isOn ? ' is-on' : ''}${stale ? ' is-review' : ''}">
         <div class="wt-row">
           <button type="button" class="switch wt-switch" role="switch" aria-checked="${isOn}" data-set="${id}" aria-labelledby="wt-name-${id}"${stale ? ` disabled aria-describedby="wt-rv-${id}"` : ''}><i aria-hidden="true"></i></button>
           <label id="wt-name-${id}" class="wt-name"${stale ? '' : ` data-set="${id}"`}>
             <b>${esc(hubName(s))} <span class="mono">${esc(s.hub.iata)}</span></b>
-            <span class="wt-reason${stale ? ' is-stale' : ''}">${stale ? `<em class="wt-review">${esc(t(w === 'expired' ? 'watch_review_tag' : `watch_tag_${w}`))}</em> ` : ''}${esc(reason(s))}</span>
+            <span class="wt-reason${stale ? ' is-stale' : ''}">${stale ? `<em class="wt-review">${esc(t('watch_review_tag'))}</em> ` : ''}${esc(reason(s))}</span>
           </label>
         </div>
-        ${stale ? reviewNotice(s, w) : isOn ? setDetails(s) : `<p class="wt-hint">${esc(t('watch_hint', { n: s.totals.destinations, m: fmtNum(s.totals.monthly) }))}</p>`}
+        ${stale ? reviewNotice(s) : isOn ? setDetails(s) : `<p class="wt-hint">${esc(t('watch_hint', { n: s.totals.destinations, m: fmtNum(s.totals.monthly) }))}</p>`}
       </section>`;
-    };
-    // current outbreaks first; the rest under their own heading, never presented as the current situation (#51)
-    const cur = sets.filter((s) => why.get(s.id) === 'current');
-    const past = sets.filter((s) => why.get(s.id) !== 'current');
-    body.innerHTML = (cur.length ? cur.map(card).join('') : `<p class="wt-empty" data-testid="watch-no-current">${esc(t('watch_no_current'))}</p>`)
-      + (past.length ? `<p class="wt-label wt-past-h">${esc(t('watch_past_heading'))}</p>${past.map(card).join('')}` : '');
+    }).join('');
   }
 
   function placeMenu() {
@@ -214,12 +174,11 @@ export function createWatch({ button, menu, map }) {
     layer.update();
     renderMenu();
     if (fit && any) fitTo(fit === true ? drawn() : drawn().filter((s) => s.id === fit));
-    lastDrawn = drawn().map((s) => s.id).join(',');
     emit('watch:change', status === 'ready' ? drawn().map((s) => s.id) : [...on]);
   }
   function toggle(id) {
     const s = sets.find((x) => x.id === id);
-    if (s && !isCurrent(s)) return; // not current (unconfirmed / historical / unreviewed / past review_by): never drawn (#51)
+    if (s && needsReview(s)) return; // past review_by: cannot be switched on (#51)
     if (on.has(id)) on.delete(id); else on.add(id);
     apply({ fit: on.has(id) ? id : null }); // zoom to the city just switched on
   }
@@ -361,33 +320,15 @@ export function createWatch({ button, menu, map }) {
     await load();
     if (fromUrl) storageSet(KEY, JSON.stringify([...on]));
     apply({ fit: true });
-    // a ?watch= link to a set that is not current: show the notice instead of the network (#51)
-    if (fromUrl && active().some((s) => !isCurrent(s))) openMenu(true);
+    // a ?watch= link to a set past its review date: show the notice instead of the network (#51)
+    if (fromUrl && active().some((s) => needsReview(s))) openMenu(true);
   }
-
-  // ---------------------------------------------------------------- date clock (#51)
-  // Every minute and at the next Taipei midnight: a set whose review lapses (or that is no longer current) leaves the
-  // map, the legend and the menu button's dot while the page stays open; the menu re-renders with the notice.
-  let lastDay = '';
-  function recheckDates() {
-    if (status !== 'ready') return;
-    const day = todayTaipei().toISOString().slice(0, 10);
-    if (drawn().map((s) => s.id).join(',') !== lastDrawn) apply(); else if (day !== lastDay) renderMenu();
-    lastDay = day;
-  }
-  function msToTaipeiMidnight(now = Date.now()) {
-    const dayMs = 86400000;
-    return dayMs - ((now + 8 * 3600000) % dayMs); // Asia/Taipei has no DST
-  }
-  (function scheduleMidnight() { setTimeout(() => { recheckDates(); scheduleMidnight(); }, msToTaipeiMidnight() + 1000); }());
-  setInterval(recheckDates, 60_000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheckDates(); });
 
   return {
     init,
     refresh: () => { renderMenu(); layer.update(); },
     /** Sets on the map, for the legend: [{ name, reason }]. */
     legendItems: () => drawn().map((s) => ({ name: hubName(s), reason: shortReason(s) })),
-    debug: { sets: () => sets, on: () => [...on], toggle, drawn: () => drawn().map((s) => s.id), recheck: () => recheckDates() },
+    debug: { sets: () => sets, on: () => [...on], toggle },
   };
 }

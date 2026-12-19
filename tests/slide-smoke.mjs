@@ -16,10 +16,10 @@ const PAGE_URL = new URL(process.argv[2] || 'http://localhost:8080/slide.html').
 const SITE = new URL('./', PAGE_URL).href;
 const SHOTS_DIR = path.resolve(process.env.SHOTS_DIR || path.join('tests', 'shots'));
 // The checks below use the Ebola alert posters by name. Those carry an end date (`until`, #63), so the pages are served
-// a copy of the manifest with a far end date: the suite keeps working after the posters expire. Real dates are still tested
+// a copy of the manifest without it: the suite keeps working after the posters expire. Real dates are still tested
 // with dates set below (report-en until 2020, report-zh from 2099).
 const MANIFEST = JSON.parse(readFileSync(new URL('../web/slides/slides.json', import.meta.url), 'utf8'));
-for (const s of MANIFEST.slides) if (s.id.startsWith('ebola-')) s.until = '2999-12-31'; // a measure keeps an end date (#63)
+for (const s of MANIFEST.slides) if (s.id.startsWith('ebola-')) delete s.until;
 // + posters dropped in web/slides/auto/ (auto/index.json, python -m pipeline.slides_auto), shown after the manifest's
 const AUTO = (() => { try { return JSON.parse(readFileSync(new URL('../web/slides/auto/index.json', import.meta.url), 'utf8')).slides || []; } catch { return []; } })();
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
@@ -308,162 +308,6 @@ async function run(browser) {
       // the aborted slides.json requests are expected here
       for (let i = consoleErrors.length - 1; i >= 0; i--) if (consoleErrors[i].includes('ERR_FAILED') && consoleErrors[i].includes(`slide=${id}`)) consoleErrors.splice(i, 1);
     }
-  }
-
-  // ------------------------------------------------------------ #63: temporary measure fields, dates on the poster,
-  // synthetic 2/26 (shown all day, Taipei), 2/27 (gone: playlist, ?only=, ?slide=, print, downloads), playing + offline,
-  // and an approved extension (new bulletin moves until) picked up by an open, paused screen without reload.
-  {
-    const REAL = JSON.parse(readFileSync(new URL('../web/slides/slides.json', import.meta.url), 'utf8'));
-    const ids = REAL.slides.filter((s) => s.measure).map((s) => s.id);
-    const UNTIL = REAL.slides.find((s) => s.id === 'ebola-drc-zh')?.until;
-    const measureOn = (page, id) => page.evaluate((x) => {
-      const m = document.querySelector(`.slide[data-id="${x}"] [data-testid="measure"]`);
-      return m && { until: m.querySelector('.al-until')?.textContent || '', issued: m.querySelector('.al-issued')?.textContent || '',
-        src: m.querySelector('.al-src')?.textContent || '', qr: !!m.querySelector('.al-qr svg rect, .al-qr svg path'),
-        qrSize: Math.round(m.querySelector('.al-qr')?.getBoundingClientRect().width || 0) };
-    }, id);
-    await check('measure posters carry bulletin link, checker fields and a Taiwan-time end date; the poster shows the date, link text and QR (zh + en, #63)', async () => {
-      assert(ids.join() === 'ebola-drc-zh,ebola-drc-en', `measure slides ${ids}`);
-      for (const id of ids) {
-        const m = REAL.slides.find((s) => s.id === id).measure;
-        assert(/^https:\/\/www\.cdc\.gov\.tw\/Bulletin\//.test(m.bulletin_url) && ['bulletin_date', 'verified_by', 'verified_on'].every((k) => k in m), `${id} measure ${JSON.stringify(m)}`);
-      }
-      const out = [];
-      for (const vp of [PORTRAIT, LANDSCAPE]) {
-        const { context, page } = await newPage(browser, { viewport: vp, manifest: REAL });
-        await page.clock.install({ time: new Date(`${UNTIL}T12:00:00+08:00`) });
-        await load(page, { play: 0 });
-        const zh = await measureOn(page, 'ebola-drc-zh');
-        const en = await measureOn(page, 'ebola-drc-en');
-        await page.screenshot({ path: path.join(SHOTS_DIR, `slide-measure-${vp.width}x${vp.height}.png`) });
-        await context.close();
-        assert(zh && zh.until === `本措施至 ${UNTIL} 止（臺灣時間）` && /^公告原文：www\.cdc\.gov\.tw\/Bulletin\/Detail\//.test(zh.src) && zh.qr, `zh ${JSON.stringify(zh)}`);
-        assert(en && en.until === `This measure applies until ${UNTIL} (Taiwan time)` && /^Official notice: www\.cdc\.gov\.tw\/Bulletin\//.test(en.src) && en.qr, `en ${JSON.stringify(en)}`);
-        out.push(`${vp.width}x${vp.height} QR ${zh.qrSize}px`);
-      }
-      // a filled-in bulletin date is printed too, and the longest version still fits its panel in both orientations
-      const m2 = structuredClone(REAL);
-      for (const s of m2.slides) if (s.measure) Object.assign(s.measure, { bulletin_date: '2026-11-24' });
-      for (const vp of [PORTRAIT, LANDSCAPE]) {
-        const { context, page } = await newPage(browser, { viewport: vp, manifest: m2 });
-        await load(page, { play: 0, still: 1 });
-        const zh = await measureOn(page, 'ebola-drc-zh');
-        const en = await measureOn(page, 'ebola-drc-en');
-        const fit = await page.evaluate(() => [...document.querySelectorAll('.slide.t-alert')].map((sl) => {
-          const rule = sl.querySelector('.al-rule');
-          const box = rule.getBoundingClientRect();
-          const kids = [...rule.children].map((k) => k.getBoundingClientRect());
-          return { id: sl.dataset.id, over: rule.scrollHeight - rule.clientHeight, inside: kids.every((k) => k.top >= box.top - 1 && k.bottom <= box.bottom + 1) };
-        }));
-        await context.close();
-        assert(zh.issued === '依疾管署 2026-11-24 公告' && en.issued === 'Per Taiwan CDC notice of 2026-11-24', `issued ${zh.issued} / ${en.issued}`);
-        assert(fit.length === 2 && fit.every((f) => f.over <= 1 && f.inside), `${vp.width}x${vp.height} rule panel overflows ${JSON.stringify(fit)}`);
-      }
-      return out.join(' · ');
-    });
-
-    await check(`synthetic ${UNTIL}: shown from 00:00:30 to 23:59:30 Taipei; next day gone also while playing and offline (#63)`, async () => {
-      const out = [];
-      for (const t of ['00:00:30', '23:59:30']) {
-        const { context, page } = await newPage(browser, { manifest: REAL });
-        await page.clock.install({ time: new Date(`${UNTIL}T${t}+08:00`) });
-        await load(page, { interval: 3 });
-        const pl = await playlist(page);
-        await context.close();
-        assert(ids.every((id) => pl.includes(id)), `${t}: playlist ${pl}`);
-        out.push(`${t} shown`);
-      }
-      // playing + offline across midnight
-      const { context, page } = await newPage(browser, { manifest: REAL });
-      await page.clock.install({ time: new Date(`${UNTIL}T23:58:00+08:00`) });
-      await load(page, { interval: 3 });
-      await page.unroute('**/slides/slides.json*');
-      await page.route('**/slides/slides.json*', (route) => route.abort());
-      await page.clock.fastForward('03:00');
-      await page.waitForFunction((xs) => !xs.some((x) => document.getElementById('stage').dataset.playlist.split(',').includes(x)), ids, { timeout: 4000 });
-      const st = await page.$$eval('[data-testid="slide-list"] li', (els) => els.filter((e) => e.dataset.id.startsWith('ebola')).map((e) => e.dataset.status));
-      await context.close();
-      assert(st.every((x) => x === 'expired'), `list ${st}`);
-      out.push('playing + offline: gone at 00:01');
-      return out.join(' · ');
-    });
-
-    const NEXT = new Date(new Date(`${UNTIL}T00:00:30+08:00`).getTime() + 86400000);
-    await check('day after the end date: no ?only= / ?slide= deep link, print page or PNG download shows the expired measure (#63)', async () => {
-      const out = [];
-      {
-        const { context, page } = await newPage(browser, { manifest: REAL });
-        await page.clock.install({ time: NEXT });
-        await load(page, { only: 'ebola-drc-zh', play: 0 });
-        const r = await page.evaluate(() => ({ pl: document.getElementById('stage').dataset.playlist, msg: !document.querySelector('.stage-msg').hidden, slides: document.querySelectorAll('.slide').length }));
-        await context.close();
-        assert(r.pl === '' && r.msg && r.slides === 0, `?only= ${JSON.stringify(r)}`);
-        out.push('?only= → empty screen');
-      }
-      {
-        const { context, page } = await newPage(browser, { manifest: REAL });
-        await page.clock.install({ time: NEXT });
-        await load(page, { slide: 'ebola-drc-en', play: 0, orient: 'portrait' });
-        const cur = await current(page);
-        await page.emulateMedia({ media: 'print' });
-        const printed = await page.$$eval('.slide', (els) => els.map((e) => e.dataset.id));
-        await page.emulateMedia({ media: 'screen' });
-        await page.waitForFunction(() => document.querySelector('[data-testid="downloads"]').children.length > 0);
-        const dl = await page.$$eval('[data-testid="downloads"] a[href$=".png"]', (as) => as.map((a) => a.getAttribute('href')));
-        await context.close();
-        assert(cur && !cur.startsWith('ebola'), `?slide= opened ${cur}`);
-        assert(printed.length && !printed.some((x) => x.startsWith('ebola')), `printed ${printed}`);
-        assert(!dl.some((x) => /ebola/.test(x)), `downloads ${dl.filter((x) => /ebola/.test(x))}`);
-        out.push(`?slide= → ${cur}; print ${printed.length} pages, none expired; ${dl.length} PNG links, none expired`);
-      }
-      // a screen left open over midnight on the poster also drops its PNG links and does not print it
-      {
-        const { context, page } = await newPage(browser, { manifest: REAL });
-        await page.clock.install({ time: new Date(`${UNTIL}T23:59:00+08:00`) });
-        await load(page, { slide: 'ebola-drc-zh', play: 0 });
-        await page.waitForFunction(() => document.querySelector('[data-testid="downloads"]').children.length > 0);
-        const before = await page.$$eval('[data-testid="downloads"] a[href*="ebola"]', (as) => as.length);
-        await page.clock.fastForward('02:00');
-        await page.waitForFunction(() => !document.getElementById('stage').dataset.playlist.includes('ebola'), null, { timeout: 4000 });
-        await page.waitForFunction(() => !document.querySelector('[data-testid="downloads"] a[href*="ebola"]'), null, { timeout: 4000 });
-        await page.emulateMedia({ media: 'print' });
-        const printed = await page.$$eval('.slide', (els) => els.map((e) => e.dataset.id));
-        await context.close();
-        assert(!printed.some((x) => x.startsWith('ebola')), `printed after midnight ${printed}`);
-        out.push(`open screen: ${before} → 0 PNG links after midnight`);
-      }
-      return out.join(' · ');
-    });
-
-    await check('approved extension: a new bulletin moves until; an open, paused screen shows the poster again without reload; a moved until without a bulletin link is not shown (#63)', async () => {
-      const { context, page } = await newPage(browser, { manifest: REAL });
-      await page.clock.install({ time: new Date(NEXT.getTime() + 60_000) });
-      await load(page, { play: 0, lang: 'zh' });
-      assert(!(await playlist(page)).includes('ebola-drc-zh'), 'expired poster shown');
-      await page.evaluate(() => { window.__marker = 1; });
-      // not approved: until moved but the bulletin link removed → never shown
-      const bad = structuredClone(REAL);
-      for (const s of bad.slides) if (s.measure) { s.until = '2027-05-27'; delete s.measure.bulletin_url; }
-      await page.unroute('**/slides/slides.json*');
-      await page.route('**/slides/slides.json*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(bad) }));
-      await page.clock.fastForward('05:00'); // the 5-minute manifest refresh
-      await page.waitForTimeout(300);
-      assert(!(await playlist(page)).includes('ebola-drc-zh'), 'shown without a bulletin link');
-      // approved: new bulletin (link + date + checker) and the new end date
-      const ext = structuredClone(REAL);
-      for (const s of ext.slides) if (s.measure) { s.until = '2027-05-27'; Object.assign(s.measure, { bulletin_date: '2027-02-25', verified_by: 'Test Checker', verified_on: '2027-02-25' }); }
-      await page.unroute('**/slides/slides.json*');
-      await page.route('**/slides/slides.json*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(ext) }));
-      await page.clock.fastForward('05:00');
-      await page.waitForFunction(() => document.getElementById('stage').dataset.playlist.includes('ebola-drc-zh'), null, { timeout: 6000 });
-      const m = await measureOn(page, 'ebola-drc-zh');
-      const still = await page.evaluate(() => ({ marker: window.__marker === 1, paused: document.body.classList.contains('paused') }));
-      await context.close();
-      assert(still.marker && still.paused, `reloaded or resumed ${JSON.stringify(still)}`);
-      assert(m.until === '本措施至 2027-05-27 止（臺灣時間）' && m.issued === '依疾管署 2027-02-25 公告', `poster ${JSON.stringify(m)}`);
-      return `back with ${m.until} · ${m.issued}`;
-    });
   }
 
   // ------------------------------------------------------------ auto-publish folder (web/slides/auto/ -> auto/index.json)

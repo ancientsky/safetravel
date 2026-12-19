@@ -1,6 +1,6 @@
 // Spotlight carousel: periodically flies the map to a (weighted) random advisory country.
 import {
-  state, on, emit, levelOf, alertsOf, groupAlerts, isBackgroundRow,
+  state, on, emit, levelOf, alertsOf, groupAlerts,
 } from './state.js';
 import {
   t, countryName, countryAltName, diseaseName, badge, fmtDay, pick, isEn,
@@ -58,9 +58,9 @@ export function createSpotlight({ root, map, panel }) {
   let history = [];
   let timer = 0;
 
-  // only countries with a targeted advisory (not just a notice listed for nearly every place) are worth a spotlight
+  // only countries with a targeted advisory (not just the global background one) are worth a spotlight
   const candidates = () => Object.entries(state.data.alerts?.countries || {})
-    .filter(([c, v]) => map.has(c) && levelOf(c) > 0 && (v.alerts || []).some((a) => !isBackgroundRow(a)))
+    .filter(([c, v]) => map.has(c) && levelOf(c) > 0 && (v.alerts || []).some((a) => !a.global))
     .map(([c]) => c);
 
   function choose() {
@@ -181,10 +181,7 @@ export function createSpotlight({ root, map, panel }) {
       if (ov) {
         const txt = clean(isEn() ? ov.en || ov.zh : ov.zh || ov.en);
         const isAi = ov.ai === true || (ov.ai !== false && (state.data.meta?.counts?.ai_translated ?? 0) > 0);
-        // #55: a withheld overview says it is being updated (the latest CDC notice follows)
-        const chip = ov.pending === true ? `<span class="chip chip-ai-mini chip-pending" data-testid="spot-ov-pending">${esc(t('spot_ov_pending'))}</span>`
-          : isAi ? '<span class="chip chip-ai-mini">AI</span>' : '';
-        ai = `<span class="spot-ai${isAi && ov.pending !== true ? '' : ' is-auto'}">${chip}<span class="spot-text">${esc(truncate(txt, 110))}</span></span>`;
+        ai = `<span class="spot-ai${isAi ? '' : ' is-auto'}">${isAi ? '<span class="chip chip-ai-mini">AI</span>' : ''}<span class="spot-text">${esc(truncate(txt, 110))}</span></span>`;
       }
     } else if (state.epidemicsStatus === 'loading') {
       recent = `<span class="skeleton skeleton-sm spot-skeleton" aria-busy="true"><span></span><span></span><span></span><em>${esc(t('loading_digests'))}</em></span>`;

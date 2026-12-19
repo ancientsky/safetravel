@@ -45,28 +45,14 @@ artifact; the intranet mirror computes the same hash. The committed file says `"
 the page reloads at a harmless moment: `index.html` via `refresh.js` (spotlight boundary or 60 s; activity defers it by at most 2 min),
 `slide.html` at the next poster change (paused: 60 s idle), `trip.html` after 5 minutes without input, `arrivals.html`
 after 60 s without input. Hidden tabs do
-not poll; `?refreshEvery=<s>` shortens the poll for tests. Pages that show data pass `onData` (apply new data in place
-instead of reloading) and `onStatus({ok, applied, manual, gen, at})`, and call `checkNow()` from their "更新 / Update"
-button (m.html, arrivals.html data line).
-
-**Polling rule (#60, `js/poll.js`).** Every repeating fetch goes through `poller(fn, ms)`: the normal wait is
-`early(ms)` (80–100 % of the interval, drawn anew each time, so screens switched on together drift apart and data is
-never asked for later than promised); `fn` returning false or throwing counts as a failure and the next wait is
-`backoff(n, ms)` = ms × 2ⁿ, at most 30 min, jittered ±20 % (`jittered`); a success returns to the normal interval;
-two calls never overlap; `.now()` runs at once (tab visible again, Update button), `.stop()` ends it. Users:
-autoreload.js (5 min), refresh.js, arrivals.js (`POLL_MS` 60 s), m.js, board.js (`retryLevels`, 60 s), slide.js
-(`REFRESH_MS`) and source-stamp.js (5 min). A pending code reload also waits a random part of the interval (up to
-1 min at 5 min). Tests: `node --test tests/poll.test.mjs` (unit, not in CI), `node tests/backoff-smoke.mjs URL`.
+not poll; `?refreshEvery=<s>` shortens the poll for tests.
 
 **Half-updated browser cache.** Pages are build-free ES modules with fixed URLs and GitHub Pages lets browsers keep each
 file 10 minutes, so right after a deploy a browser can combine a new module with an old cached one; a missing export then
 stops the whole module graph (blank page). Two guards: `js/boot-guard.js` (classic script in every page's `<head>`) waits
 for `load` + 1.5 s and, if the entry module never set `<html data-booted>` (its first statement after the imports),
 re-fetches every same-site script / stylesheet the page used with `cache: 'reload'` and reloads — at most twice per tab
-session (`sessionStorage safetravel.recover`). The re-download has an 8 s deadline (`DEADLINE_MS`); a first load that
-has neither started nor finished after 20 s (`BOOT_DEADLINE_MS`, one hung request holds back `load`) shows the same
-bilingual notice without reloading and removes it if the page starts after all. The notice is a labelled alert dialog
-that takes focus (`tests/bootguard-smoke.mjs`). And every code-update reload (`refresh.js`, `autoreload.js`) goes through
+session (`sessionStorage safetravel.recover`). And every code-update reload (`refresh.js`, `autoreload.js`) goes through
 the same re-fetch first (`freshReload`), so kiosks never mix versions. New pages: include the guard and set the mark.
 
 **Framed by another website.** GitHub Pages cannot send `X-Frame-Options` or `frame-ancestors`, and a `<meta>` CSP
@@ -74,8 +60,7 @@ cannot carry `frame-ancestors` (the intranet mirror's nginx sends both headers).
 checks first whether the page sits in a frame whose top page is another origin; if so it replaces itself with
 `framed.html` (static, no script: a bilingual notice and a link that opens the site in a new tab) before any page
 code draws. Same-origin frames are allowed, like `frame-ancestors 'self'`; the host name `localhost` is exempt for
-development preview panes. The pages' own CSP allows `frame-src 'self'` only, for the no-JavaScript brief
-(`data/static-brief.html`) that every page's `<noscript>` shows in an `<iframe>`; the site frames nothing else.
+development preview panes. The pages' own CSP has no `frame-src`, so the site never frames anything itself.
 
 ## Data sources
 
@@ -86,8 +71,7 @@ development preview panes. The pages' own CSP allows `frame-src 'self'` only, fo
    - One row = one announcement. **Current state = latest row per key (alert_disease, ISO3166, areaDetail)**; if that latest row is `解除` the advisory is lifted → drop it.
    - `嚴重特殊傳染性肺炎` (COVID-19, 248 rows of level 3 from 2020-03-21, never individually lifted) was superseded when CDC renamed it `新冠併發重症` and reset everything to level 1 on 2023-11-01 (some 2020 rows, e.g. 巴勒斯坦地區, have no 2023 counterpart). **Drop every `嚴重特殊傳染性肺炎` row entirely**; only `新冠併發重症` rows count.
    - Key for "latest row wins" = (disease, resolved ISO alpha-2 — or `areaDesc` when there is none —, `areaDetail`).
-   - Worldwide scope is **declared, never inferred** (#62). A (disease, level) listed for ≥ 150 places is only a candidate in `alerts.json` `global[]` (`status: "unconfirmed"`, with a `basis`; currently `新冠併發重症` L1, 244 places); its rows stay ordinary national rows. Only a declaration in `data/manual/global_scope.json` (CDC source URL, quoted text, `verified_by`, `verified_at` not in the future, optional `exclude`) makes it `confirmed`, and only then do the listed countries' rows carry `global: true`. There is none now, so the trip card lists 新冠併發重症 as the country's own notice and its 「另有全球性建議」 note does not appear. The board's three disease chips and the spotlight still leave such a notice out (`state.isBackgroundRow`: a row with `global: true`, or a nationwide row whose disease + level is in `alerts.json` `global[]`, confirmed or candidate): a notice listed for ≥ 150 places is the same for every flight, so it takes no chip. That is display priority, not scope; the row counts towards the country's level everywhere. Either way it is **never extended to a country CDC does not list** (Palestine, Åland, Jersey, Guernsey, Isle of Man, St Helena, Svalbard and uninhabited territories get no row). Rows CDC prints with a neighbour's code are mapped by name first (`territories.json` `_name_fix`: 法屬聖巴瑟米 → BL, 法屬聖馬丁 → MF, not GP).
-   - **Precedence** (`export.resolve_alerts`): a row whose `effective` is in the future waits until that time; then the latest `effective` wins; on an equal timestamp a later download (`first_seen`) wins, then CDC's CSV order. The level never decides. `python -m pipeline alerts-report [--iso] [--disease] [--conflicts] [--out]` prints the chosen row and its basis per key.
+   - Diseases that apply to ≥ 150 countries at the same level (currently only `新冠併發重症` L1) are **global** advisories: grouped once in `global` and flagged `global: true` on each listed country's row (counting toward map colouring / `max_level` there), but **never extended to a country CDC does not list** (#62: Palestine, Åland, Jersey, Guernsey, Isle of Man, St Helena, Svalbard and uninhabited territories get no row). Rows CDC prints with a neighbour's code are mapped by name first (`territories.json` `_name_fix`: 法屬聖巴瑟米 → BL, 法屬聖馬丁 → MF, not GP).
    - `ISO3166` can be `NA` (Namibia) → **never let a CSV reader turn it into null** (`keep_default_na=False`). Empty `ISO3166` = territory without code → map via `data/manual/territories.json`, else list under `unmapped`. `SMLL` = Somaliland → unmapped.
    - `areaDetail`/`ISO3166_2` give sub-national scope (e.g. 中國大陸 / 北京市 / CN-11). A country's level = max over its rows, including sub-national ones.
 
@@ -190,17 +174,11 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   diseases first inside level 2 and level 1; `fitChips()` hides the third (`.arr-dz-x`) when it wraps, re-run on each
   render and when the list's width changes. Unit test: `tests/disease-routes.test.mjs` (CI, no browser).
 - **Data states on the board and the quick check**: `arrivals.arrivalsStale(data, now)` is the single flight-staleness
-  rule (age from `tdx_updated || generated_at` > `refresh_minutes.day` (`.night` before `refresh_minutes.night_until`
-  o'clock Taipei, default 5; day default 10) × 2 + 5 min, so 25 min by day and 65 at night), used by the board's status / banner and by m.html's home, card and flights tab. `state.levelsKnown()` is
+  rule (age from `tdx_updated || generated_at` > `refresh_minutes.day` (`.night` before 05:00 Taipei; default 10) × 2
+  + 5 min), used by the board's status / banner and by m.html's home, card and flights tab. `state.levelsKnown()` is
   false when alerts.json failed: the board shows `arr_levels_failed` and ignores the L2+ filter, m.html shows
   `m_levels_failed` with the CDC level page (`state.CDC_LEVELS_URL`) and a retry, never "none" or "no risky flights";
-  both retry every minute (board.js through `poller`, backing off up to 30 min). A level file older than 26 h
-  (`util.ALERTS_STALE_HOURS`, `state.levelsState()` → `stale`) is shown with its date and every "none" becomes "none in
-  the old data of …" (`m_levels_stale`, `arr_levels_stale`, `m_no_risky_stale`…); m.html also marks failed outbreak
-  news (`m_news_failed`, with the L2+ filter paused: `m_news_filter_paused`) and failed travel warnings (`m_wl_failed`).
-  Flights on m.html (`flightStamp`) show "航班資料時間 HH:MM（N 分鐘前）" on the officer home, card and flights tab, and,
-  when late, unknown or failed, the airport's own flight page (`arrivals.OFFICIAL_FIDS` / `officialFlightsUrl`, TPE as
-  fallback) and a retry; a failed refresh over kept data adds `m_flights_retry_failed`. `arrivals.isCancelled()` keeps cancelled flights out of arriving / arrived, the L2+ counts
+  both retry every minute. `arrivals.isCancelled()` keeps cancelled flights out of arriving / arrived, the L2+ counts
   and the home's six slots (separate "Cancelled" section, still searchable). `state.warnAreasAbove(iso)` lists MOFA
   areas above the national level (all rated areas when the national level is null). m.html and arrivals.html use
   `autoReload({ data: true })`, keyed on `meta.json` `generated_at`, which only update-data.yml changes; with
@@ -239,37 +217,7 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   `.cps`.
 - **Boot guard** (`js/boot-guard.js`): re-downloading a broken page's code has an 8 s overall deadline; on timeout, after
   two recovery reloads or with session storage blocked it shows a bilingual notice linking the Taiwan CDC site and
-  m.html (no automatic reload). A first load still unfinished after 20 s shows the same notice without reloading. The
-  notice is a labelled alert dialog and takes focus. `<noscript>` on every page shows `data/static-brief.html` in a
-  frame (`frame-src 'self'`), then links `data/static.html` and the CDC site (`tests/nojs-smoke.mjs`).
-- **Data line and CDC stamp** (#48, #56): m.js `renderDataBar()` (`#m-data`, top of `#m-main`) and board.js
-  (`#board-data`, arrivals.html only, after `.board-disc`) show 「疾管署資料 HH:MM · 查詢 HH:MM · 更新」: the CDC download
-  time from `state.levelsTime()` (`meta.json` `sources.alerts.fetched_at`; 「網站資料 HH:MM」 from `alerts.json`
-  `generated_at` only when meta has no `sources.alerts`; 「資料時間不明」 otherwise), the last check, and a button that
-  calls `checkNow()`. Notices: `m_data_applied`, `m_data_current`, and `m_data_check_failed`, which stays until a check
-  succeeds. `js/source-stamp.js` fills every `[data-cdc-stamp]` (top of `#m-main` on m.html, right under the data line;
-  arrivals.html header) from `util.cdcSourceState(meta)`: ok `cdc_stamp_ok`, reused `cdc_stamp_reused` /
-  `cdc_stamp_never`, over 26 h `cdc_stamp_stale`, unknown `cdc_stamp_unknown`; non-ok states get `role="status"` and
-  the warning colour. Both pages use `data-cdc-stamp="warn"`: the element stays `hidden` while the state is ok,
-  because the data line already shows the normal time (one CDC time per page). It re-reads
-  meta.json about every 5 min and follows the language toggle; the map panel shows `cdcStampHtml(meta, {always:false})`
-  (only when not ok). Test: `tests/sourceclock-smoke.mjs`.
-- **Outbreak route watch standing** (#51, `js/watch.js` `standing()`): a set is drawn only when `status` is confirmed,
-  `reviewed_by` is set, `reviewed_on` ≤ today (Taipei) and today ≤ `review_by`; otherwise `unreviewed`, `unconfirmed`,
-  `historical` or `expired`, listed under `watch_past_heading`, switch disabled, never drawn (also not from `?watch=`
-  or localStorage; such a link opens the menu). Re-checked every 60 s, at Taipei midnight and on `visibilitychange`.
-  `pipeline/common.py` `record_day()` (the Taipei day, or the `SAFETRAVEL_NOW` day when later) bounds `reviewed_on`
-  and the slides' `verified_on` in validate.
-- **Multi-country news** (#58, m.html country card only): `excerptOf()` shows `epidemics/<ISO>.json` `excerpt` (verbatim
-  passages, `export.add_country_excerpts`) as `m_news_excerpt` above `m_news_sum_label`, with `m_source_full`; without
-  one, `m_news_multi_tip`. `threadNews()` puts a newer notice on the same disease directly above the older ones
-  (`m_news_update` / `m_news_earlier`); the five-item cut never separates them.
-- **Translation labels** (#53, English only): m.html news, the map panel timeline and the trip card mark each
-  translation `tr_ai_tag` / `card_epi_tr_ai`, or `tr_pending_tag` / `card_epi_tr_pending` when the Chinese is shown,
-  with `tr_source_orig`. A pending AI overview (`ai:false, pending:true`) gets `ov_pending_chip` in the panel and
-  `spot_ov_pending` in the spotlight.
-- **Trip CSV** (#46, `js/trip-csv.js`, pure functions): language-independent research layout
-  `safetravel-trip-csv/2`, see DATA_CONTRACT "Trip CSV"; `node tests/trip-csv.test.mjs` runs before each deploy.
+  m.html (no automatic reload). `<noscript>` on every page links the CDC site.
 
 ## `trip.html` layout
 
@@ -330,30 +278,12 @@ Kiosk page for airport quarantine-station screens; maintenance guide in `docs/SL
   show the final state by switching animations off.
 - The `alert` map uses the vendored d3 (`geoNaturalEarth1`, `geoPath`) + topojson with `web/data/world-110m.json`.
 - `pipeline/published.py` runs last in `export_all` and alone with `python -m pipeline static` (also after `build_geo.py`
-  and the `watch`, `warnings` and `weather` commands): `web/data/sources.json` (the single provenance list: per-source
-  licence, reuse scope, version, attribution and clocks; per-file bytes, sha256, data time, sources, licences, entry
-  rules, degraded sources), `web/data/static.html` (the no-JavaScript page) and `web/data/static-brief.html` (the brief
-  every `<noscript>` frames, with degraded-source notes). A new data file needs an entry in
+  and the `watch`, `warnings` and `weather` commands): `web/data/sources.json` (per-file bytes, sha256, data time,
+  sources, licences) and `web/data/static.html` (the no-JavaScript page). A new data file needs an entry in
   `published.FILES`, or validate fails (#57, #60).
-- `pipeline/factcheck.py` (`risk_notes`, `digest_checks`): numbers and months, polarity (陰性/陽性, 無/未, 解除,
-  increase/decrease), units (14天, 4週, 6個月, 5歲, %, 倍, 劑, 公里, 毫克), contact details (URLs, e-mail, phone numbers digit
-  for digit), obligation / prohibition words (必須/應/須/務必/強制/規定; 禁止/不得/嚴禁/勿/不可/避免) and a count tied to
-  the wrong place; summaries are checked for reversals only. Shared by `import_translations.py`, `gemini` and the
-  exporter. On import a flagged item is blocked (stays pending or keeps its old translation) and the rest of the batch
-  is imported; `--accept <key>` imports it after a person checks it. **Held translations**: a stored translation that
-  fails the checks and has no row in `translation_reviews` (kind `digest` | `warning`, key, text hash, reviewer, time,
-  notes) for that exact text is not published (`export.held_translations`, `mofa.held_translations`): the site shows
-  the Chinese (`ai: false`) and `pending` offers it again with a `held` list of reasons.
-  `python -m pipeline.import_translations review [--accept KEY --reviewer NAME]` lists and records reviews; an edited
-  text needs a new review (#53).
-- **AI overview freshness** (#55): `export.overview_fingerprint` ("v3:" + the exact model payload of the newest 80
-  notices and their `id:content_hash`); a stale overview is published as the CDC fallback with `pending: true`.
-  `pending --only overviews` rewrites only the overview inputs and `overviews/hashes.json`; `import_translations
-  overviews` refuses to import without that file and skips countries changed since.
-- Temporary-measure posters (#63): an active `alert` poster needs `measure {bulletin_url, bulletin_date, verified_by,
-  verified_on}` and `until`; `slide-templates.js measureBox()` draws the end date, bulletin date (when filled in) and
-  the bulletin link with a QR code, and slide.js never shows a measure without `until` or a valid cdc.gov.tw link.
-  Expired posters leave the playlist, `?only=`, `?slide=`, print and the PNG download list (SLIDES.md).
+- `pipeline/factcheck.py`: number / month and polarity checks (陰性/陽性, 無/未, 解除, increase/decrease) shared by
+  `import_translations.py` and `gemini._translate_batch`. A flagged item is blocked (stays pending or keeps its old
+  translation) and the rest of the batch is imported; `--accept <key>` imports it after a person checks it (#53).
 - `pipeline/validate.py` checks `web/slides/slides.json` and `web/slides/auto/index.json` with
   `python -m pipeline.validate web` (stdlib only), run by `deploy-pages.yml` and `slides.yml` — not by the data /
   arrivals deploys, so a poster typo never blocks them.
@@ -366,19 +296,3 @@ Kiosk page for airport quarantine-station screens; maintenance guide in `docs/SL
   python3 (regular files only, names `<id>-portrait.png` / `<id>-landscape.png` / `index.json`, PNG signature and
   size, JSON parses, size and count limits), copies it into a fresh checkout of main, commits with the bot identity
   and pushes. `deploy` then dispatches `deploy-pages.yml` (GITHUB_TOKEN commits do not trigger workflows).
-
-## Tests and drill
-
-- CI (`ci.yml`): `python -m pytest pipeline/tests -q` (including `test_alert_scope`, `test_drill`,
-  `test_news_excerpts`, `test_overview_freshness`, `test_source_clocks`, `test_translation_facts`, `test_watch`,
-  `test_published`) and `bash tests/deploy-scripts.test.sh`. Before each Pages deploy: `malaria-calc.test.mjs`,
-  `disease-routes.test.mjs`, `trip-csv.test.mjs`.
-- Browser smoke tests against a local server (Playwright): `smoke.mjs` (including help.html: both languages, every
-  contents link has its section), `trip-smoke.mjs`, `malaria-smoke.mjs`, `slide-smoke.mjs`, `nojs-smoke.mjs` (every page
-  without JavaScript shows the brief frame and links static.html; a reused CDC snapshot is marked), `backoff-smoke.mjs`,
-  `bootguard-smoke.mjs`, `sourceclock-smoke.mjs`. `node --test tests/poll.test.mjs` is a unit test (not in CI).
-- Capacity and failure drill: `python3 tests/drill/drill.py [--target URL --allow-host HOST] [--kiosks 50] [--peak 300]
-  [--p95-ms 1500] [--quick] [--out DIR]`, scenarios S1–S7 (shared cache, kiosk load, public peak, no stampede, error
-  backoff, safe recovery, degraded source). It refuses github.io / github.com / githubusercontent.com and any host not
-  named in `--allow-host` / `DRILL_ALLOWED_HOSTS`; the approved mirror test host is to be filled in by the maintainer.
-  See [DRILL.md](DRILL.md).

@@ -112,29 +112,6 @@
 
 - `routes`（選填）：旅客實際的轉機路線，每條是機場代碼清單（起點、轉機點…、終點），最多 3 條、每條 2–4 個機場。地圖會畫出每段航程與機場位置（圓點），每條路線一架飛機：先飛到轉機點、停一下、再飛往臺灣，並註明「轉機航線示意」。預設**不顯示城市名稱與機場代碼**，避免把特定城市與疫情連在一起造成標籤化；確有需要時可加 `"route_labels": true` 顯示（依海報語言）。不填 `routes` 時畫一條從該國直接到臺灣的弧線（只適合真的有直飛的情況）。機場座標與中英文城市名在 `web/slides/airports.json`；用到清單裡沒有的機場時，在那裡加一筆（座標可從 `web/data/airports.json` 查），檢查會擋下未登錄的代碼。
 - `country_en`（國名下方的英文全名或縮寫）和國名一樣顯示為紅色。
-- **邊境暫行措施（`measure`，必填）**：仍在播放的 `alert` 海報一律視為邊境暫行措施，必須有 `until`（措施結束日，臺北時間）與
-  `measure` 物件：
-
-  ```json
-  "until": "2027-02-26",
-  "measure": {
-    "bulletin_url": "https://www.cdc.gov.tw/Bulletin/Detail/OCxCVOizQZTsvryygPTnVw?typeId=9",
-    "bulletin_date": "",
-    "verified_by": "",
-    "verified_on": "",
-    "_note": "…"
-  }
-  ```
-
-  - `bulletin_url`：疾管署公告原文，必須是 `https://…cdc.gov.tw` 的連結。
-  - `bulletin_date`：公告日期（YYYY-MM-DD）；`verified_by`：核對公告的人；`verified_on`：核對日（YYYY-MM-DD）。這三欄由維護者
-    打開公告核對後填入，未填前部署檢查會發出警告；目前兩張伊波拉海報的這三欄仍是空白，待維護者填入。
-  - 海報下方的措施框顯示「本措施至 {until} 止（臺灣時間）」、填了公告日期時再加「依疾管署 {bulletin_date} 公告」，以及
-    「公告原文：」連結與 QR code（英文海報：“This measure applies until … (Taiwan time)”、“Per Taiwan CDC notice of …”、
-    “Official notice: ”）；牆面螢幕、列印與 PNG 都看得到。
-  - 沒有 `until` 或公告連結無效的措施海報，輪播程式一律不顯示。到期的海報不會出現在播放清單、`?only=`、`?slide=`、列印與
-    PNG 下載清單中。
-  - 延長措施時：確認新公告後，改 `until`，並更新 `bulletin_url`、`bulletin_date`、`verified_by`、`verified_on`。
 
 #### `symptoms`：症狀提醒（吉祥物＋症狀圖示）
 
@@ -199,9 +176,7 @@ python -m http.server -d web 8080         # 預覽 http://localhost:8080/slide.h
 
 檢查會擋下：未知樣板、缺欄位或多打錯的欄位名稱、重複 `id`、日期格式（YYYY-MM-DD）或不存在的日期、`from` 晚於 `until`、圖片路徑不在 `web/slides/assets/` 或檔案不存在、`hl` 不是 true/false、看起來像 HTML 的文字。以底線開頭的欄位（例如 `"_comment"`）會被忽略，可以拿來寫備註。所有 Pages 部署流程都會執行這個檢查，打錯字不會讓輪播壞掉上線。
 
-暫行措施（`measure`）會**擋下**：仍在播放的 `alert` 海報沒有 `measure`、`measure` 缺欄位或有不認得的欄位、沒有 `until`、`bulletin_url` 不是 `https://…cdc.gov.tw`、日期格式錯誤、`verified_on` 晚於今天（臺北日期）或早於 `bulletin_date`、填了 `verified_on` 卻沒有 `verified_by`、`bulletin_date` 晚於 `until`。
-
-另外會**警告**（不擋部署）：仍在播放的措施海報 `bulletin_date`、`verified_by` 或 `verified_on` 還是空白。邊境暫行措施有期限，到期未續就自動停播；例如伊波拉警示海報設為 `"until": "2027-02-26"`（疾管署公告的延長日期）。
+另外會**警告**（不擋部署）：仍在播放的 `alert` 樣板海報沒有 `until`。邊境暫行措施有期限，警示海報一定要設下架日，到期未續就自動停播；例如伊波拉警示海報設為 `"until": "2027-02-26"`（疾管署公告的延長日期），延長時改這個日期即可。
 
 ## 3. 播放設定
 
@@ -259,7 +234,6 @@ CHROMIUM_PATH=/opt/pw-browsers/chromium node scripts/export-slides.mjs http://lo
 | `slides[].from` / `until` | YYYY-MM-DD | 臺北時間，含當天；可只寫其中一個 |
 | `slides[].duration` | 2–600 | 這張停留秒數 |
 | `slides[].alt` | 字串 | 替代文字（`image` 必填） |
-| `slides[].measure` | 物件 | 邊境暫行措施：`bulletin_url`、`bulletin_date`、`verified_by`、`verified_on`（`alert` 必填，見 2-2） |
 | 文字欄位 | 字串或片段陣列 | `[{ "t": "文字" }, { "t": "重點", "hl": true }]`，`\n` 換行 |
 | 雙語欄位 | `{ "zh": …, "en": … }` | `intro`、`note`、`sign`、`germs` 的 `headline`／`message` |
 | 圖片欄位 | `slides/assets/<檔名>` | png、webp、jpg、svg、gif、avif |
@@ -272,7 +246,7 @@ CHROMIUM_PATH=/opt/pw-browsers/chromium node scripts/export-slides.mjs http://lo
 
 `web/slide.html` is an auto-advancing, data-driven carousel of Taiwan CDC health-education posters for airport quarantine-station screens: live HTML text, short entrance animations (≤ ~1.5 s) then calm idle motion, portrait 1080×1920 by default plus a separate landscape 1920×1080 layout, scaled to fit any screen.
 
-- **Playlist**: `web/slides/slides.json`. Retire a poster with `"active": false` or an `until` date (Asia/Taipei, inclusive); schedule one with `from`. An active `alert` poster is a temporary border measure: it needs `until` (end of the measure, Asia/Taipei) and `measure {bulletin_url, bulletin_date, verified_by, verified_on}`. Validation fails without them, on a `bulletin_url` that is not https on cdc.gov.tw, on bad dates, on a `verified_on` in the future or before `bulletin_date`, on `verified_on` without `verified_by`, and on a `bulletin_date` after `until`; it warns while `bulletin_date`, `verified_by` or `verified_on` are empty (both Ebola posters: to be filled in by the maintainer). The poster's measure box shows the end date, the bulletin date once filled in, and the bulletin link with a QR code; slide.js never shows a measure without `until` or a valid bulletin link, and an expired poster leaves the playlist, `?only=`, `?slide=`, printing and the PNG download list. The Ebola alert runs until 2027-02-26. Open screens re-read the file every 5 minutes and re-check dates on every slide change, and also every 60 s and at Asia/Taipei midnight, playing or paused, including when slides.json cannot be fetched.
+- **Playlist**: `web/slides/slides.json`. Retire a poster with `"active": false` or an `until` date (Asia/Taipei, inclusive); schedule one with `from`. An active `alert` poster without `until` gets a validation warning (temporary border measures expire; the Ebola alert runs until 2027-02-26). Open screens re-read the file every 5 minutes and re-check dates on every slide change, and also every 60 s and at Asia/Taipei midnight, playing or paused, including when slides.json cannot be fetched.
 - **Auto-publish folder**: drop an image into `web/slides/auto/` (GitHub web: Add file → Upload files) and it plays after the manifest's posters, ordered by file name; delete it to retire it, prefix `_` to pause it. Settings ride in the file name, words separated by `_` or spaces: `上架YYYY-MM-DD`/`fromYYYY-MM-DD`, `下架YYYY-MM-DD`/`untilYYYY-MM-DD`, `10秒`/`10s`, `直式`/`橫式` (portrait/landscape versions of one poster), `中文`/`英文`/`雙語` (zh/en/bi), `加頁尾`/`brand`; a leading number only orders. `python -m pipeline.slides_auto` writes `web/slides/auto/index.json` (generated; run by the export workflow, which fails on a bad name, and by the Pages deploy with `--lenient`, which skips the bad file).
 - **Alert routes**: `"routes": [["FIH", "CDG", "TPE"], ["FIH", "AUH", "TPE"]]` draws real connecting itineraries (1–3 routes of 2–4 airports, shown as dots, one plane per route pausing at the hub; city names and codes only with `"route_labels": true`, off by default so places are not stigmatised); airports come from `web/slides/airports.json` (add missing ones there). Without `routes` a single arc country → Taiwan is drawn. `country_en` (the line under the country name) is shown in the same red as the country.
 - **Add a poster**: quickest is the `image` template (`src_landscape` optional) — drop the file into `web/slides/assets/` and add `{ "id", "template": "image", "active", "lang", "src": "slides/assets/<file>", "alt" }` (shown whole with a slow Ken Burns zoom). Or use a template — `alert`, `symptoms`, `report`, `germs` — with the fields in section 2 (highlights are segment arrays `[{"t": "…", "hl": true}]`, never HTML).

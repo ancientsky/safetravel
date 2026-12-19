@@ -22,15 +22,9 @@
 // session, so a real bug can never cause a reload loop. The re-download has an overall deadline (one hung request
 // must not leave a blank page forever); when it runs out, or the page still does not start after two tries, a plain
 // notice with links to the Taiwan CDC website and the quick-check page takes the page's place instead.
-// A request that hangs during the first load holds back the load event itself (#60): BOOT_DEADLINE_MS after this
-// script runs, a page that has neither started nor finished loading shows the same notice — without reloading (a
-// reload would wait on the same request) — and the notice removes itself if the page starts after all.
-// The notice is a labelled alert dialog: focus moves to its heading, the page behind it is hidden from screen readers,
-// and every link and the Reload button work by keyboard.
 (function () {
   var KEY = 'safetravel.recover';
   var DEADLINE_MS = 8000;
-  var BOOT_DEADLINE_MS = 20000;
   function sameSite(u) {
     try { return !!u && new URL(u).origin === location.origin && u.indexOf('/data/') < 0; } catch (e) { return false; }
   }
@@ -70,31 +64,19 @@
     for (var k in props || {}) e[k] = props[k];
     return e;
   }
-  var hidden = [];
-  function removeFallback() {
-    var box = document.getElementById('boot-fallback');
-    if (!box) return;
-    box.remove();
-    hidden.forEach(function (n) { n.removeAttribute('aria-hidden'); });
-    hidden = [];
-    document.documentElement.style.overflow = '';
-  }
-  function showFallback(reason) {
+  function showFallback() {
     if (document.getElementById('boot-fallback') || !document.body) return;
     var box = el('div', '', { id: 'boot-fallback' });
     box.setAttribute('role', 'alert');
-    box.setAttribute('aria-labelledby', 'boot-fallback-title');
     box.setAttribute('data-testid', 'boot-fallback');
-    box.setAttribute('data-reason', reason || 'failed');
     Object.assign(box.style, {
-      position: 'fixed', visibility: 'visible', top: '0', right: '0', bottom: '0', left: '0', zIndex: '2147483647', overflow: 'auto', padding: '32px 20px',
+      position: 'fixed', top: '0', right: '0', bottom: '0', left: '0', zIndex: '2147483647', overflow: 'auto', padding: '32px 20px',
       background: 'var(--bg, #050a07)', color: 'var(--fg, #dcffe9)', font: '17px/1.6 system-ui, sans-serif',
     });
     var inner = el('div');
     Object.assign(inner.style, { maxWidth: '560px', margin: '0 auto' });
-    var title = el('h1', '頁面暫時無法載入', { lang: 'zh-Hant', id: 'boot-fallback-title', tabIndex: -1 });
     inner.append(
-      title,
+      el('h1', '頁面暫時無法載入', { lang: 'zh-Hant' }),
       el('p', 'This page could not load right now.', { lang: 'en' }),
       el('p', '請改用以下官方或精簡頁面，或稍後再重新整理。', { lang: 'zh-Hant' }),
       el('p', 'Please use the links below, or reload later.', { lang: 'en' }));
@@ -112,45 +94,17 @@
     again.addEventListener('click', function () { location.reload(); }); // only when someone asks: never a loop
     inner.append(list, again);
     box.append(inner);
-    // the body may still be hidden while the English strings load (.i18n-pending): the notice shows regardless
-    // the page behind the notice is out of reach for screen readers until the notice goes away
-    for (var i = 0; i < document.body.children.length; i++) {
-      var c = document.body.children[i];
-      if (!c.hasAttribute('aria-hidden') && c.tagName !== 'SCRIPT') { c.setAttribute('aria-hidden', 'true'); hidden.push(c); }
-    }
     document.body.append(box);
     document.documentElement.style.overflow = 'hidden';
-    var focusTitle = function () {
-      if (document.activeElement === title || !title.isConnected) return;
-      try { title.focus({ preventScroll: true }); } catch (e) { /* old browser */ }
-    };
-    focusTitle();
-    setTimeout(focusTitle, 50); // the page may still be parsing (a hung first load): try once more
   }
   /** Re-download, then reload; with `fallback`, a missed deadline shows the notice instead of reloading. */
   function freshReload(fallback) {
     return refetch().then(function (done) {
-      if (!done && fallback === true) showFallback('deadline');
+      if (!done && fallback === true) showFallback();
       else location.reload();
     });
   }
   window.safetravelFreshReload = function () { return freshReload(false); }; // js/autoreload.js: new site code
-  // a request that never ends keeps the load event from firing: an overall deadline for the first load
-  var bootTimer = setTimeout(function () {
-    if (window.safetravelFramed || document.documentElement.hasAttribute('data-booted') || document.readyState === 'complete') return;
-    var show = function () { showFallback('timeout'); };
-    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
-  }, BOOT_DEADLINE_MS);
-  // the page started after all (a slow network): the notice goes away by itself
-  if (typeof MutationObserver === 'function') {
-    var mo = new MutationObserver(function () {
-      if (!document.documentElement.hasAttribute('data-booted')) return;
-      clearTimeout(bootTimer);
-      if (document.getElementById('boot-fallback') && document.getElementById('boot-fallback').getAttribute('data-reason') === 'timeout') removeFallback();
-      mo.disconnect();
-    });
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-booted'] });
-  }
   window.addEventListener('load', function () {
     if (window.safetravelFramed) return; // on its way to framed.html
     setTimeout(function () {
@@ -160,8 +114,8 @@
         if (n) { try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
         return;
       }
-      if (n >= 2) { showFallback('tries'); return; } // tried twice already: no more reloads, show the way out
-      try { sessionStorage.setItem(KEY, String(n + 1)); } catch (e) { showFallback('storage'); return; } // no storage: no safe loop guard
+      if (n >= 2) { showFallback(); return; } // tried twice already: no more reloads, show the way out
+      try { sessionStorage.setItem(KEY, String(n + 1)); } catch (e) { showFallback(); return; } // no storage: no safe loop guard
       freshReload(true);
     }, 1500);
   });

@@ -2,7 +2,7 @@
 <html lang="zh-Hant" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>入境航班看板 · SafeTravel TW</title>
   <meta name="description" content="桃園等臺灣機場國際入境客機看板：出發地的疾管署旅遊疫情建議等級、登機門、檢疫站與行李轉盤。Inbound flights board for Taiwan airport quarantine stations.">
@@ -15,10 +15,8 @@
   <script src="js/lang-boot.js"></script>
   <script src="js/boot-guard.js"></script>
   <link rel="stylesheet" href="styles.css">
-  <noscript><link rel="stylesheet" href="noscript.css"></noscript>
   <script src="vendor/d3.min.js" defer></script>
   <script type="module" src="js/board.js"></script>
-  <script type="module" src="js/source-stamp.js"></script>
   <script type="module" src="js/osk.js"></script>
 </head>
 <body class="board-page">
@@ -37,7 +35,6 @@
       </span>
     </a>
     <p class="board-disc" data-testid="board-disclaimer" data-i18n="board_disclaimer">資料來源：疾管署、外交部、交通部 TDX・以各機關最新公告為準</p>
-    <p class="board-disc cdc-stamp" data-cdc-stamp="warn" hidden></p>
     <div class="hud-right">
       <div id="clock" class="clock" role="timer" aria-live="off">
         <span class="clock-label mono" data-i18n="clock_label">台北時間</span>
@@ -88,8 +85,6 @@
     </div>
     <div class="arr-body" tabindex="-1"></div>
   </aside>
-  <noscript><div class="noscript" data-testid="noscript"><p>本頁需要啟用 JavaScript。This page needs JavaScript.</p>
-    <iframe class="noscript-brief" src="data/static-brief.html" title="旅遊疫情基本警示與資料日期（不需 JavaScript） Basic travel health warnings and data date, no JavaScript needed" width="100%" height="380"></iframe>
-    <p><a href="data/static.html">精簡版：等級與警示清單（不需 JavaScript）Basic page: levels and warnings, no JavaScript needed</a><br><a href="https://www.cdc.gov.tw/">疾管署網站 Taiwan CDC: www.cdc.gov.tw</a></p></div></noscript>
+  <noscript><p class="noscript">本頁需要啟用 JavaScript。This page needs JavaScript.<br><a href="data/static.html">精簡版：等級與警示清單（不需 JavaScript）Basic page: levels and warnings, no JavaScript needed</a><br><a href="https://www.cdc.gov.tw/">疾管署網站 Taiwan CDC: www.cdc.gov.tw</a></p></noscript>
 </body>
 </html>

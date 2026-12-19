@@ -93,7 +93,7 @@ Measured on this repo (Oct 2026): scheduled runs start **4.5–8.5 h late** (`17
   "endpoint": "https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/Arrival",
   "tdx_updated": "2026-10-14T18:39:58+08:00",
   "window": { "from": "2026-10-14T16:40:00+08:00", "to": "2026-10-14T22:40:00+08:00" },
-  "refresh_minutes": { "day": 10, "night": 30, "night_until": 5 },
+  "refresh_minutes": { "day": 10, "night": 30 },
   "quota": { "month": "2026-10", "calls_month": 1234, "cap_month": 4200, "day": "2026-10-14", "calls_day": 57 },
   "airports": {
     "TPE": { "name_zh": "桃園", "name_en": "Taoyuan", "lat": 25.0777, "lon": 121.233, "flights": 41,

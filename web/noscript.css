@@ -1,9 +1,0 @@
-/* Loaded only with JavaScript off (<noscript> in each page's <head>, #60): the notice covers the page's empty
-   skeleton, so the first thing a reader sees is the basic warnings (data/static-brief.html, in a frame), the data
-   date and the official links. Uses the page theme's tokens. */
-.noscript { position: fixed; inset: 0; z-index: 2147483000; overflow: auto; box-sizing: border-box; margin: 0; padding: 16px;
-  background: var(--bg); color: var(--fg); text-align: left; font-size: 16px; line-height: 1.5; }
-.noscript p { max-width: 640px; margin: 0 auto 12px; }
-.noscript a { color: var(--accent); }
-.noscript-brief { display: block; box-sizing: border-box; width: 100%; max-width: 640px; height: 62vh; min-height: 300px;
-  margin: 0 auto 12px; border: 1px solid var(--border); border-radius: 8px; }

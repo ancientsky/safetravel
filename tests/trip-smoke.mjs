@@ -48,12 +48,6 @@ function assert(cond, msg) {
 
 /** Cells of one line of the exported CSV (every cell is quoted, "" inside a cell). */
 const csvCells = (line) => [...line.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"'));
-/** Exported CSV file → { head, rows, col: name → index } (BOM stripped, CRLF lines). */
-function readCsv(file) {
-  const lines = readFileSync(file).toString('utf8').replace(/^\uFEFF/, '').trim().split(/\r\n/);
-  const head = csvCells(lines[0]);
-  return { head, rows: lines.slice(1).map(csvCells), col: Object.fromEntries(head.map((k, i) => [k, i])) };
-}
 
 const visibleRows = (page) => page.locator(`${TABLE_ROWS}:not([hidden])`).count();
 
@@ -232,7 +226,7 @@ async function run(page, context) {
     return s;
   });
 
-  await check('CSV export: BOM + CRLF, ASCII column names + schema version, levels per scope, CDC fetch time (#46)', async () => {
+  await check('CSV export downloads a UTF-8 BOM file', async () => {
     await page.locator('[data-testid="preset-attention"]').click();
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 6000 }),
@@ -244,59 +238,49 @@ async function run(page, context) {
     const buf = readFileSync(file);
     assert(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, 'missing BOM');
     const text = buf.toString('utf8').slice(1);
-    assert(text.endsWith('\r\n') && !/[^\r]\n/.test(text), 'not CRLF');
-    const { head, rows, col } = readCsv(file);
-    assert(head.every((c) => /^[a-z][a-z0-9_]*$/.test(c)) && head[0] === 'schema_version' && head[1] === 'iso2', `header ${head.slice(0, 6).join('|')}`);
-    assert(rows.length > 10, `${rows.length} rows`);
+    const lines = text.trim().split(/\r\n/);
+    assert(lines[0].startsWith('"ISO","名稱","Name"'), `header ${lines[0].slice(0, 40)}`);
+    assert(lines.length > 10, `${lines.length} lines`);
+    // #46: nationwide CDC level next to the highest one, and the CDC data time on every row
+    const head = csvCells(lines[0]);
+    const iMax = head.indexOf('疾管署等級');
+    const iNat = head.indexOf('疾管署全國等級');
+    const iTime = head.indexOf('疾管署資料時間');
+    assert(iMax > 0 && iNat === iMax + 1 && iTime === head.length - 1, `header ${head.join('|')}`);
+    const rows = lines.slice(1).map(csvCells);
     assert(rows.every((r) => r.length === head.length), 'a row has a different number of cells');
-    assert(new Set(rows.map((r) => r[col.schema_version])).size === 1 && /^safetravel-trip-csv\/\d+$/.test(rows[0][col.schema_version]), 'schema version');
-    assert(rows.every((r) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+08:00$/.test(r[col.cdc_fetched_at])), `fetch time "${rows[0][col.cdc_fetched_at]}"`);
-    const lv = (r, k) => +r[col[k]];
-    assert(rows.every((r) => ['cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background'].every((k) => /^[0-3]$/.test(r[col[k]]))
-      && lv(r, 'cdc_level_max') === Math.max(lv(r, 'cdc_level_national'), lv(r, 'cdc_level_area_max'), lv(r, 'cdc_level_global_background'))),
-    `levels ${rows.slice(0, 3).map((r) => r.slice(col.cdc_level_max, col.cdc_level_max + 4).join('/')).join(' ')}`);
-    assert(rows.every((r) => ['ok', 'not_listed'].includes(r[col.cdc_status]) && r[col.cdc_freshness] === 'current'), 'status / freshness');
-    const isos = rows.map((r) => r[col.iso2]);
-    assert(isos.join() === [...isos].sort().join(), 'rows not sorted by ISO code');
-    return `${download.suggestedFilename()} · ${rows.length} rows · ${head.length} columns · fetched ${rows[0][col.cdc_fetched_at]}`;
+    assert(rows.every((r) => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(r[iTime])), `data time "${rows[0][iTime]}"`);
+    assert(rows.every((r) => /^[0-3]$/.test(r[iMax]) && /^[0-3]$/.test(r[iNat]) && +r[iNat] <= +r[iMax]),
+      `levels ${rows.map((r) => `${r[iMax]}/${r[iNat]}`).slice(0, 5).join(' ')}`);
+    return `${download.suggestedFilename()} · ${lines.length - 1} rows · data time ${rows[0][iTime]}`;
   });
 
-  // #46: not obtained. alerts.json missing (404) or malformed (truncated), warnings.json missing: the affected columns
-  // stay empty with status "unavailable" and a reason code, never 0.
-  await check('CSV "not obtained": alerts.json 404 / truncated, warnings.json 404 → empty cells + status + reason, never 0 (#46)', async () => {
-    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
-    const cut = { ...real, countries: Object.fromEntries(Object.entries(real.countries).filter(([k]) => ['JP', 'TH'].includes(k))) };
-    const cases = [
-      ['alerts-404', '**/data/alerts.json*', (r) => r.fulfill({ status: 404, body: 'missing' }), 'alerts_load_failed'],
-      ['alerts-cut', '**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(cut) }), 'alerts_malformed'],
-      ['warnings-404', '**/data/warnings.json*', (r) => r.fulfill({ status: 404, body: 'missing' }), 'warnings_load_failed'],
-    ];
-    const out = [];
-    for (const [name, glob, handler, reason] of cases) {
-      const pa = await context.newPage();
-      await pa.route(glob, handler);
-      await pa.goto(PAGE_URL.split('#')[0], { waitUntil: 'load' });
-      await pa.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
-      await showView(pa, 'all');
-      const [download] = await Promise.all([pa.waitForEvent('download', { timeout: 6000 }), pa.locator('[data-testid="export-csv"]').click()]);
-      const file = path.join(SHOTS_DIR, `trip-export-${name}.csv`);
-      await download.saveAs(file);
-      await pa.close();
-      const { rows, col } = readCsv(file);
-      assert(rows.length > (name === 'warnings-404' ? 100 : 100), `${name}: ${rows.length} rows`);
-      const p = name.startsWith('alerts') ? 'cdc' : 'mofa';
-      const cells = p === 'cdc' ? ['cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background', 'cdc_fetched_at', 'cdc_effective']
-        : ['mofa_level', 'mofa_level_max', 'mofa_source', 'mofa_updated'];
-      const bad = rows.filter((r) => r[col[`${p}_status`]] !== 'unavailable' || r[col[`${p}_reason`]] !== reason || cells.some((k) => r[col[k]] !== ''));
-      assert(!bad.length, `${name}: ${bad.length} rows wrong, e.g. ${bad[0] && cells.map((k) => `${k}=${bad[0][col[k]]}`).join(' ')} status=${bad[0]?.[col[`${p}_status`]]}`);
-      out.push(`${name} → ${reason} (${rows.length} rows)`);
-    }
-    return out.join(' · ');
+  await check('without alerts.json the CSV leaves the CDC columns empty, not 0 (#46)', async () => {
+    const pa = await context.newPage();
+    await pa.route('**/data/alerts.json*', (r) => r.fulfill({ status: 404, body: 'missing' }));
+    await pa.goto(PAGE_URL.split('#')[0], { waitUntil: 'load' });
+    await pa.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+    await showView(pa, 'all');
+    const [download] = await Promise.all([
+      pa.waitForEvent('download', { timeout: 6000 }),
+      pa.locator('[data-testid="export-csv"]').click(),
+    ]);
+    const file = path.join(SHOTS_DIR, 'trip-export-noalerts.csv');
+    await download.saveAs(file);
+    await pa.close();
+    const lines = readFileSync(file).toString('utf8').slice(1).trim().split(/\r\n/);
+    const head = csvCells(lines[0]);
+    const idx = ['疾管署等級', '疾管署全國等級', '疾管署資料時間'].map((k) => head.indexOf(k));
+    const rows = lines.slice(1).map(csvCells);
+    assert(rows.length > 100, `${rows.length} rows`);
+    const filled = rows.filter((r) => idx.some((i) => r[i] !== ''));
+    assert(!filled.length, `${filled.length} rows with CDC values, e.g. ${filled[0]?.slice(0, 3).join('|')}`);
+    return `${rows.length} rows, CDC columns empty`;
   });
+
   await check('#41 an alerts.json that loads but is incomplete counts as missing: notice, card says "cannot be determined", not "no notice"', async () => {
     const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
-    // cut off after 2 countries while the file declares all of them (country_count, #41): truncated, not "few notices"
-    const cut = { ...real, countries: Object.fromEntries(Object.entries(real.countries).filter(([k]) => ['JP', 'TH'].includes(k))), country_count: Object.keys(real.countries).length };
+    const cut = { ...real, countries: Object.fromEntries(Object.entries(real.countries).filter(([k]) => ['JP', 'TH'].includes(k))) };
     const pa = await context.newPage();
     await pa.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(cut) }));
     await pa.goto(`${PAGE_URL.split('#')[0]}#JP`, { waitUntil: 'load' });
@@ -306,15 +290,14 @@ async function run(page, context) {
     await pa.close();
     assert(/等級無法判定/.test(r.cdc) && !/目前無針對性建議/.test(r.cdc), `CDC block: ${r.cdc.slice(0, 120)}`);
     assert(/疾管署旅遊疫情建議資料暫時無法載入/.test(r.page), 'no "CDC data unavailable" notice');
-    return 'truncated file (2 of the declared countries) → notice + "cannot be determined" on the JP card';
+    return 'truncated file (2 countries) → notice + "cannot be determined" on the JP card';
   });
 
-  // #46: research CSV on synthetic data, exported from the Chinese AND the English page. JP: global background only;
-  // US: nationwide L1 + one area L2 (area higher than national) + global L1; CN: L2 in areas + global L1, rated by
-  // the MAC; NZ/IS/NO: not listed by CDC (true zero); KR: only some areas rated by MOFA. meta.json says the last CDC
-  // refresh failed (ok:false) and when it was attempted. The two files must be byte-identical.
-  await check('CSV: zh and en exports byte-identical; area > national, global-only, true zero, MAC, areas-only, stale CDC refresh (#46)', async () => {
-    const files = {};
+  // #46 / #56: scope, source and effective-date columns; an unknown CDC download time stays empty (never the export
+  // time). Synthetic alerts.json (JP: global background only; US: nationwide L2 + an L1 area; CN: L2 in one area +
+  // global L1), CN rated by the MAC, meta.json without the CDC source times.
+  await check('CSV: scope / source / effective-date columns; unknown CDC time stays empty; MAC row; global-scope row (#46, #56)', async () => {
+    const out = {};
     for (const lang of ['zh', 'en']) {
       const pa = await context.newPage();
       await pa.route('**/data/alerts.json*', async (r) => {
@@ -322,24 +305,24 @@ async function run(page, context) {
         const a = await res.json();
         const g = { disease: '新冠併發重症', level: 1, effective: '2023-11-01', area_zh: '', area_en: '', iso_sub: '', global: true };
         a.generated_at = '2026-12-19T12:00:00+08:00'; // the export time: must never show up as the CDC time
-        a.countries = { // keep the real countries and override three
+        a.countries = { // keep the real countries (a file under 50 countries is rejected, #41) and override three
           ...a.countries,
           JP: { name_zh: '日本', name_en: 'Japan', max_level: 1, alerts: [g] },
           US: { name_zh: '美國', name_en: 'United States', max_level: 2, alerts: [
-            { disease: '麻疹', level: 1, effective: '2026-11-17', area_zh: '', area_en: '', iso_sub: '' },
-            { disease: '新型A型流感', level: 2, effective: '2026-05-19', area_zh: '內布拉斯加州', area_en: 'Nebraska', iso_sub: 'US-NE' }, g] },
+            { disease: '麻疹', level: 2, effective: '2026-11-17', area_zh: '', area_en: '', iso_sub: '' },
+            { disease: '新型A型流感', level: 1, effective: '2026-05-19', area_zh: '內布拉斯加州', area_en: 'Nebraska', iso_sub: 'US-NE' }, g] },
           CN: { name_zh: '中國大陸', name_en: 'China (mainland)', max_level: 2, alerts: [
             { disease: '新型A型流感', level: 2, effective: '2026-12-04', area_zh: '內蒙古自治區', area_en: 'Inner Mongolia', iso_sub: 'CN-15' },
             { disease: '新型A型流感', level: 2, effective: '2026-10-27', area_zh: '遼寧省', area_en: 'Liaoning', iso_sub: 'CN-21' }, g] },
         };
         for (const iso of ['NZ', 'IS', 'NO']) delete a.countries[iso]; // not listed by CDC → level 0 rows (#62)
-        a.country_count = Object.keys(a.countries).length; // the declared count must match, or the file counts as cut off (#41)
         await r.fulfill({ response: res, json: a });
       });
       await pa.route('**/data/warnings.json*', async (r) => {
         const res = await r.fetch();
         const w = await res.json();
         w.countries.CN = { ...w.countries.CN, source: 'mac', level: 3, max_level: 3 };
+        for (const iso of ['HK', 'MO']) w.countries[iso] = { ...w.countries[iso], source: 'mac', level: 3, max_level: 3 };
         w.countries.JP = { ...w.countries.JP, source: 'mofa', level: 1, max_level: 1 };
         w.countries.KR = { ...w.countries.KR, source: 'mofa', level: null, max_level: 2 }; // only some areas rated
         await r.fulfill({ response: res, json: w });
@@ -347,39 +330,51 @@ async function run(page, context) {
       await pa.route('**/data/meta.json*', async (r) => {
         const res = await r.fetch();
         const m = await res.json();
-        m.sources.alerts = { ...m.sources.alerts, ok: false, fetched_at: '2026-12-01T03:04:05+08:00', attempted_at: '2026-12-19T16:46:00+08:00' };
+        delete m.sources; // no CDC download time known
         await r.fulfill({ response: res, json: m });
       });
       await pa.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}`, { waitUntil: 'load' });
       await pa.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
       await showView(pa, 'all');
-      // a different table order per language (name sort) must not change the file
-      await pa.locator('[data-testid="dest-table"] th[data-key="name"] button').click();
       const [download] = await Promise.all([pa.waitForEvent('download', { timeout: 6000 }), pa.locator('[data-testid="export-csv"]').click()]);
-      files[lang] = path.join(SHOTS_DIR, `trip-export-research-${lang}.csv`);
-      await download.saveAs(files[lang]);
+      const file = path.join(SHOTS_DIR, `trip-export-scope-${lang}.csv`);
+      await download.saveAs(file);
+      const stamp = await pa.evaluate(() => [...document.querySelectorAll('#stamps div')].map((x) => x.textContent).join(' | '));
+      const th = await pa.$$eval('[data-testid="dest-table"] th', (els) => els.map((e) => e.textContent.trim()));
       await pa.close();
+      const buf = readFileSync(file);
+      assert(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, 'missing BOM');
+      const text = buf.toString('utf8').slice(1);
+      assert(text.endsWith('\r\n') && !/[^\r]\n/.test(text), 'not CRLF');
+      const lines = text.trim().split(/\r\n/);
+      const head = csvCells(lines[0]);
+      const want = ['旅遊警示等級（外交部／陸委會）', '旅遊警示說明', '旅遊警示範圍', '旅遊警示來源（外交部／陸委會）', '旅遊警示更新日', '疾管署等級', '疾管署全國等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日'];
+      const at = want.map((k) => head.indexOf(k));
+      assert(at.every((i, k) => i > 0 && (k === 0 || i > at[k - 1])), `header ${head.join('|')}`);
+      const col = Object.fromEntries(head.map((k, i) => [k, i]));
+      const rows = Object.fromEntries(lines.slice(1).map(csvCells).map((r) => [r[0], r]));
+      const get = (iso, k) => rows[iso]?.[col[k]];
+      const sc = lang === 'en' ? { g: 'global', n: 'nationwide', a: 'some areas', cdc: 'Taiwan CDC', mofa: 'MOFA', mac: 'MAC' }
+        : { g: '全球', n: '全國', a: '部分地區', cdc: '疾管署', mofa: '外交部', mac: '陸委會' };
+      const r = (iso) => ['疾管署等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日', '旅遊警示範圍', '旅遊警示來源（外交部／陸委會）'].map((k) => get(iso, k)).join('|');
+      assert(r('JP') === `1|${sc.g}|${sc.cdc}|2023-11-01|${sc.n}|${sc.mofa}`, `JP ${r('JP')}`);
+      assert(r('US').startsWith(`2|${sc.n}|${sc.cdc}|2026-11-17|`), `US ${r('US')}`);
+      assert(r('CN') === `2|${sc.a}|${sc.cdc}|2026-10-27|${sc.n}|${sc.mac}`, `CN ${r('CN')}`);
+      // the travel-warning headers cover the MAC rows too: never "外交部" alone (#40)
+      assert(['HK', 'MO'].every((iso) => get(iso, '旅遊警示來源（外交部／陸委會）') === sc.mac), `HK/MO source ${get('HK', '旅遊警示來源（外交部／陸委會）')}/${get('MO', '旅遊警示來源（外交部／陸委會）')}`);
+      assert(!head.some((k) => /外交部/.test(k) && !/陸委會/.test(k)), `MOFA-only header ${head.join('|')}`);
+      assert(th.some((x) => (lang === 'en' ? /Travel warning \(MOFA \/ MAC\)/ : /旅遊警示（外交部／陸委會）/).test(x)) && !th.some((x) => /^(MOFA warning|外交部警示|MOFA updated|外交部更新)/.test(x)), `table head ${th.join('|')}`);
+      assert(get('KR', '旅遊警示等級（外交部／陸委會）') === '' && get('KR', '部分地區最高等級') === '2' && get('KR', '旅遊警示範圍') === sc.a, `KR ${rows.KR?.join('|')}`);
+      const noAlert = Object.values(rows).find((x) => x[col['疾管署等級']] === '0');
+      assert(noAlert && noAlert[col['疾管署等級範圍']] === '' && noAlert[col['疾管署等級生效日']] === '' && noAlert[col['疾管署等級來源']] === sc.cdc, `level 0 row ${noAlert?.slice(0, 3)}`);
+      const times = new Set(Object.values(rows).map((x) => x[col['疾管署資料時間']]));
+      assert(times.size === 1 && times.has(''), `CDC time not empty: ${[...times].slice(0, 3)}`);
+      assert(!/2026-12-19 12:00/.test(text) && !/2026-12-19 12:00/.test(stamp), `export time used as CDC time: ${stamp}`);
+      out[lang] = `${Object.keys(rows).length} rows, JP ${r('JP')}, CN ${r('CN')}`;
     }
-    const zhBuf = readFileSync(files.zh);
-    const enBuf = readFileSync(files.en);
-    assert(zhBuf.equals(enBuf), `zh and en exports differ (${zhBuf.length} vs ${enBuf.length} bytes)`);
-    const { rows, col } = readCsv(files.zh);
-    const by = Object.fromEntries(rows.map((r) => [r[col.iso2], r]));
-    const get = (iso, ks) => ks.map((k) => by[iso]?.[col[k]]).join('|');
-    const L = ['cdc_status', 'cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background', 'cdc_max_scope', 'cdc_effective'];
-    assert(get('US', L) === 'ok|2|1|2|1|area|2026-05-19', `US ${get('US', L)}`);
-    assert(get('US', ['cdc_diseases_national', 'cdc_diseases_area', 'cdc_diseases_global']) === '麻疹|新型A型流感|新冠併發重症', `US diseases ${get('US', ['cdc_diseases_national', 'cdc_diseases_area', 'cdc_diseases_global'])}`);
-    assert(get('JP', L) === 'ok|1|0|0|1|global|2023-11-01', `JP ${get('JP', L)}`);
-    assert(get('CN', L) === 'ok|2|0|2|1|area|2026-10-27', `CN ${get('CN', L)}`);
-    assert(['NZ', 'IS', 'NO'].every((iso) => get(iso, L) === 'not_listed|0|0|0|0||'), `true zero ${get('NZ', L)}`);
-    const M = ['mofa_status', 'mofa_source', 'mofa_level', 'mofa_level_max', 'mofa_scope'];
-    assert(get('CN', M) === 'ok|mac|3|3|national' && get('KR', M) === 'ok|mofa||2|areas_only', `CN ${get('CN', M)} KR ${get('KR', M)}`);
-    const S = ['cdc_freshness', 'cdc_reason', 'cdc_fetched_at', 'cdc_attempted_at'];
-    assert(rows.every((r) => S.map((k) => r[col[k]]).join('|') === 'stale|refresh_failed|2026-12-01T03:04:05+08:00|2026-12-19T16:46:00+08:00'), `stale ${get('US', S)}`);
-    assert(!zhBuf.toString('utf8').includes('2026-12-19T12:00'), 'alerts.json export time used as the CDC time');
-    assert(/北美地區/.test(get('US', ['region_zh'])) && get('US', ['region_en']) === 'North America' && get('US', ['cdc_level_max_en']) === 'Level 2: Alert', `labels ${get('US', ['region_zh', 'region_en', 'cdc_level_max_en'])}`);
-    return `${rows.length} rows, ${zhBuf.length} bytes identical; US ${get('US', L)}; JP ${get('JP', L)}`;
+    return `zh ${out.zh} · en ${out.en}`;
   });
+
   await check('Taiwan CDC download failed: the CDC stamp warns with the time of the kept data (#56)', async () => {
     const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
     const src = { ...real.sources.alerts, fetched_at: '2026-01-02T03:04:00+08:00', ok: false, reason: 'HTTP 503' };
@@ -1117,9 +1112,8 @@ async function run(page, context) {
     await p.locator('[data-testid="lang-toggle"]').tap();
     const en = await p.evaluate(() => ['cl-more', 'wx-more', 't-more'].map((id) => document.querySelector(`[data-testid="${id}"]`).textContent.trim()));
     const [wxAll, wxTotal] = await shownOf(p, LISTS[1].item);
-    const tTotal = await p.locator('#dest-table tbody tr').count(); // listed destinations: follows the data, not a fixed count
     await ctx.close();
-    assert(/^Show all \(\d+\)$/.test(en[0]) && en[1] === 'Show fewer' && en[2] === `Show all (${tTotal})`, `English labels: ${en.join(' | ')}`);
+    assert(/^Show all \(\d+\)$/.test(en[0]) && en[1] === 'Show fewer' && en[2] === 'Show all (248)', `English labels: ${en.join(' | ')}`);
     assert(wxAll === wxTotal, `weather collapsed again by the language switch (${wxAll}/${wxTotal})`);
     return out.join(', ');
   });

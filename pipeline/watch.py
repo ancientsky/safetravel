@@ -2,8 +2,8 @@
 
     python -m pipeline watch            (also runs at the end of `python -m pipeline export`)
 
-Input:  data/manual/watch/<id>.json (hub, titles, reason, route source, outbreak source + review date, confirmation
-        status, owner, reviewer + review day, country map, coordinate overrides)
+Input:  data/manual/watch/<id>.json (hub, titles, reason, route source, outbreak source + review date, country map,
+        coordinate overrides)
         + the routes CSV it names (Country, City_Airport|City, IATA|Code, Monthly_Flights|Flights_Per_Month[, City_zh]);
         optional "notes" {IATA: {zh, en}} flag destinations (e.g. a reported exported case).
 Output: web/data/watch.json (contract in docs/DATA_CONTRACT.md). Coordinates come from web/data/airports.json,
@@ -23,14 +23,10 @@ WATCH_DIR = C.ROOT / "data" / "manual" / "watch"
 COLS = {"iata": ("IATA", "Code"), "city": ("City_Airport", "City"), "monthly": ("Monthly_Flights", "Flights_Per_Month"),
         "country": ("Country",), "city_zh": ("City_zh",)}
 TEXT_KEYS = ("title_zh", "title_en", "reason_zh", "reason_en", "source_zh", "source_en", "hub_zh", "hub_en",
-             "outbreak_source_zh", "outbreak_source_en", "owner_zh", "owner_en", "reviewed_by")
+             "outbreak_source_zh", "outbreak_source_en")
 # where the outbreak itself is verified (separate from the route list source) and when the reason must be re-checked;
 # both YYYY-MM-DD (Asia/Taipei calendar days). After review_by the page tags the reason "needs review".
-DATE_KEYS = ("outbreak_as_of", "review_by", "reviewed_on")
-# how far the outbreak itself is confirmed (#51). Only a "confirmed" set with a named reviewer and a review date
-# (reviewed_by + reviewed_on, on or before today, review_by not passed) is drawn as a current outbreak; an
-# "unconfirmed" (e.g. media reports WHO could not verify) or "historical" set stays listed but is never drawn.
-STATUSES = ("confirmed", "unconfirmed", "historical")
+DATE_KEYS = ("outbreak_as_of", "review_by")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -88,15 +84,9 @@ def build_set(spec: dict, base: Path, airports: dict) -> dict:
         days[k] = v
     if not days["review_by"]:
         C.log.warning("watch %s: no review_by date", spec["id"])
-    status = str(spec.get("status") or "").strip().lower()
-    if status not in STATUSES:
-        C.log.warning("watch %s: status %r is not one of %s (exported as unconfirmed)", spec["id"], status, "/".join(STATUSES))
-        status = "unconfirmed"
-    if status == "confirmed" and not (C.nfkc(spec.get("reviewed_by", "")).strip() and days["reviewed_on"]):
-        C.log.warning("watch %s: confirmed but not reviewed (reviewed_by + reviewed_on): not drawn as current", spec["id"])
     doc = {"id": spec["id"], **{k: C.nfkc(spec.get(k, "")) for k in TEXT_KEYS}, "as_of": spec.get("as_of", ""),
            **({"source_url": url} if url.startswith("https://") else {}),
-           **({"outbreak_url": ourl} if ourl.startswith("https://") else {}), **days, "status": status,
+           **({"outbreak_url": ourl} if ourl.startswith("https://") else {}), **days,
            "hub": {"iata": hub, "country": spec.get("hub_country") or ap.get("country", ""),
                    "lat": round(float(hlat), 4), "lon": round(float(hlon), 4)},
            "routes": routes,

@@ -231,7 +231,6 @@ button { font: inherit; color: inherit; }
 :root[data-theme="dark"] .f-stamp.is-stale { color: var(--lvl2); }
 .f-head { margin: 14px 0 6px; font-size: .9em; color: var(--fg-dim); }
 .f-stamp + .f-list { margin-top: 6px; }
-.m-cdc-stamp { margin: 0 0 6px; } /* under the data bar: only while CDC data is reused, old or of unknown time (#56) */
 
 /* news */
 .n-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
@@ -305,25 +304,3 @@ button { font: inherit; color: inherit; }
 [data-view-h]:focus { outline: none; }
 /* cities / airports still loading or unavailable in the search results (#47) */
 .m-results .r-wait { font-style: italic; }
-/* data status line at the top of the views: CDC data time, last check, update button, notice that stays (#48) */
-.m-data { margin: 2px 0 4px; font-size: .75em; line-height: 1.3; color: var(--fg-mute); }
-.m-data p { margin: 0; }
-.m-data-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
-.m-data-btn { padding: 4px 2px; min-height: 24px; min-width: 44px; }
-.m-data-btn[aria-disabled="true"] { color: var(--fg-mute); cursor: default; text-decoration: none; }
-.m-data-note { margin-top: 2px !important; color: var(--fg); }
-.m-data-note.is-stale { color: #a85400; font-weight: 700; }
-:root[data-theme="dark"] .m-data-note.is-stale { color: var(--lvl2); }
-.m-stale { margin-bottom: 8px; }
-.f-stamp a, .f-stamp .m-link-btn { white-space: nowrap; }
-/* multi-country news on a country card: this country's paragraph from the CDC text first (#58) */
-.n-excerpt { margin: 6px 0; padding: 8px 10px; border-left: 3px solid var(--link); background: var(--card-2); border-radius: 0 8px 8px 0; }
-.n-excerpt b { display: block; font-size: .8em; color: var(--fg-dim); margin-bottom: 2px; }
-.n-sum-label { display: block; font-size: .8em; color: var(--fg-mute); }
-.n-update { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: .8em; font-weight: 700; background: var(--link); color: var(--card); }
-.n-earlier { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: .8em; border: 1px solid var(--fg-mute); color: var(--fg-dim); }
-.n-item.is-earlier { border-left: 3px solid var(--fg-mute); padding-left: 8px; }
-.m-toast { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 30; max-width: min(92vw, 520px);
-  padding: 10px 14px; border-radius: 12px; background: var(--fg); color: var(--bg); font-size: .9em; box-shadow: 0 4px 18px rgb(0 0 0 / .25); }
-.m-toast.is-stale { background: #a85400; color: #fff; }
-.m-toast[hidden] { display: none; }

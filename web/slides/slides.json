@@ -18,13 +18,7 @@
       "active": true,
       "from": "2026-10-01",
       "until": "2027-02-26",
-      "measure": {
-        "bulletin_url": "https://www.cdc.gov.tw/Bulletin/Detail/OCxCVOizQZTsvryygPTnVw?typeId=9",
-        "bulletin_date": "",
-        "verified_by": "",
-        "verified_on": "",
-        "_note": "Temporary border measure (#63). The bulletin above extends it to 2027-02-26 (= until, Asia/Taipei). Fill in the bulletin's date, who checked it and when. Before until: re-check; only when a new bulletin extends the measure, move until and replace bulletin_url / bulletin_date / verified_by / verified_on."
-      },
+      "_comment": "Temporary border measure: Taiwan CDC bulletin https://www.cdc.gov.tw/Bulletin/Detail/OCxCVOizQZTsvryygPTnVw?typeId=9 extends it to 2027-02-26. Re-check the bulletin before that date; only move 'until' when a new bulletin extends the measure.",
       "kicker": "請注意",
       "category": "國際疫情",
       "disease": "伊波拉",
@@ -108,13 +102,7 @@
       "active": true,
       "from": "2026-10-01",
       "until": "2027-02-26",
-      "measure": {
-        "bulletin_url": "https://www.cdc.gov.tw/Bulletin/Detail/OCxCVOizQZTsvryygPTnVw?typeId=9",
-        "bulletin_date": "",
-        "verified_by": "",
-        "verified_on": "",
-        "_note": "Temporary border measure (#63). The bulletin above extends it to 2027-02-26 (= until, Asia/Taipei). Fill in the bulletin's date, who checked it and when. Before until: re-check; only when a new bulletin extends the measure, move until and replace bulletin_url / bulletin_date / verified_by / verified_on."
-      },
+      "_comment": "Temporary border measure: Taiwan CDC bulletin https://www.cdc.gov.tw/Bulletin/Detail/OCxCVOizQZTsvryygPTnVw?typeId=9 extends it to 2027-02-26. Re-check the bulletin before that date; only move 'until' when a new bulletin extends the measure.",
       "kicker": "Attention",
       "category": "International epidemic",
       "disease": "Ebola",

@@ -64,8 +64,4 @@ export default {
   dl_pdf_print: 'PDF：按「列印／存成 PDF」，目的地選「另存為 PDF」，每張海報一頁（依目前的直式／橫式）。',
   // short source line at the bottom of the screen (not in exports / print) (#61)
   disclaimer_short: 'SafeTravel TW・海報來源：疾管署・以各機關最新公告為準',
-  // #63: temporary border measure on the poster itself (poster language, not the panel's)
-  poster_measure_until: '本措施至 {date} 止（臺灣時間）',
-  poster_measure_bulletin: '依疾管署 {date} 公告',
-  poster_measure_source: '公告原文：',
 };

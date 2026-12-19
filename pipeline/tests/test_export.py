@@ -39,15 +39,12 @@ def test_business_rules(loaded):
     cn = al["CN"]
     assert cn["max_level"] == 2 and any(a["iso_sub"].startswith("CN-") for a in cn["alerts"])
     assert [k for k, v in al.items() if v["max_level"] == 3] == ["CD"]
-    # COVID: the old name never appears; the new one is listed for >= 150 places, but without a verified CDC
-    # declaration of worldwide scope it is only an "unconfirmed" candidate and its rows stay national rows (#62)
+    # COVID: the old name never appears; the new one is grouped as a global advisory but only on the rows CDC lists
     everything = json.dumps(out["alerts"], ensure_ascii=False)
     assert "嚴重特殊傳染性肺炎" not in everything
     assert [g["disease"] for g in out["alerts"]["global"]] == ["新冠併發重症"]
     assert out["alerts"]["global"][0]["applied_to_all"] is False
-    assert out["alerts"]["global"][0]["status"] == "unconfirmed"
-    assert any(a["disease"] == "新冠併發重症" and not a.get("global") for a in al["JP"]["alerts"])
-    assert out["alerts"]["country_count"] == len(al)
+    assert any(a["disease"] == "新冠併發重症" and a.get("global") for a in al["JP"]["alerts"])
     assert "PS" not in al or not any(a.get("global") for a in al["PS"]["alerts"])  # CDC lists no COVID row for PS
     assert "TW" not in al and "AQ" not in al
     assert al["JP"]["max_level"] >= 1
@@ -107,7 +104,7 @@ def test_overview_and_translation_used_when_present(loaded):
     db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="Sum", description_en="Desc", model="m")
     iso = row["isos"].split(",")[0]
     rs = export.rows_by_country(export.epidemic_rows(loaded, C.window_start()))[iso]
-    db.put_overview(loaded, iso, export.overview_fingerprint(rs, db.get_translations(loaded), iso), "概況", "Overview", 1, "m")
+    db.put_overview(loaded, iso, export.overview_fingerprint(rs, db.get_translations(loaded)), "概況", "Overview", 1, "m")
     out = _export(loaded)
     it = next(i for i in out["epidemics"]["items"] if i["id"] == row["id"])
     assert it["ai"] and it["headline_en"] == "H" and it["summary_en"] == "Sum"
@@ -149,8 +146,7 @@ def test_full_text_split_and_validation(loaded):
         assert multi["id"] in det[c]
     for i in e["items"]:
         for k in (i["countries"] or ["_global"]):
-            assert set(det[k][i["id"]]) - {"excerpt"} == {"zh", "en"}  # excerpt: multi-country items only (#58)
-            assert "excerpt" not in det[k][i["id"]] or len(i["countries"]) > 1
+            assert set(det[k][i["id"]]) == {"zh", "en"}
             assert i["has_full"] == bool(det[k][i["id"]]["zh"] or det[k][i["id"]]["en"])
     assert validate.validate_dir(C.web_data()) == []
 
