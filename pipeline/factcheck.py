@@ -576,6 +576,7 @@ def added_number_notes(src, text, src_zh: bool = True, text_zh: bool = False, ro
         for ch, v in (("百", "100"), ("千", "1000"), ("萬", "10000")):
             if re.search(rf"(?<![\d〇零一二兩三四五六七八九十]){ch}(?![\d〇零一二兩三四五六七八九十])", z):
                 st.add(v)
+        st.update(m.group(1) for m in re.finditer(r"(?<!\d)(1[01]\d)\s*年", raw))  # 民國114年 named as "ROC year 114"
         zn = _zh_numbers(unicodedata.normalize("NFKC", raw))
         for m in re.finditer(r"(?:增加|上升|增|升高|成長)\s*(\d+(?:\.\d+)?)\s*倍", zn):
             st.add(_canon(str(round(float(m.group(1)) * 100, 1))))
@@ -630,7 +631,7 @@ def decimal_notes(src, text, text_zh: bool = False) -> list[str]:
 
 
 # qualifiers: "more than / at least" (GE) against "up to / nearly / fewer than" (LE)
-_GE_ZH_PRE = r"(?:逾|超過|超越|多於|高於|大於|至少|不少於|不低於|突破|破)\s*$"
+_GE_ZH_PRE = r"(?<![不未])(?:逾|超過|超越|多於|高於|大於|至少|不少於|不低於|突破|破)\s*$"
 _LE_ZH_PRE = r"(?:近|將近|接近|不到|未滿|不足|少於|低於|小於|最多|至多|不超過|未達|未超過)\s*$"
 _GE_ZH_POST = r"^\s*(?:[例人名位家起件天日週周個月年歲倍%]|萬|千)?\s*(?:以上|餘|多(?=[例人名位家起件萬千]|$))"
 _LE_ZH_POST = r"^\s*(?:[例人名位家起件天日週周個月年歲倍%]|萬|千)?\s*(?:以下|未滿)"
@@ -831,7 +832,7 @@ def _zh_dates(z: str) -> tuple[str, list[tuple[int, int]]]:
     z = re.sub(r"(?<![\d.個])\d{1,2}(?=\s*月)", " ", z)
     z = re.sub(r"(?<=日)(?:\s*[、,，及和]\s*\d{1,2}(?![\d.例人名件起國]))+", " ", z)  # 6月7日、14: more days of that month
     z = re.sub(r"(?<![\d.月])\d{1,2}\s*[-–‒—~～至到]\s*\d{1,2}\s*日(?!內|以內|以上|前|後|間|期間|起|齡)", " ", z)  # 20-21日
-    z = re.sub(r"(?<![\d.月])\d{1,2}\s*日(?!內|以內|以上|前|後|間|期間|起|齡)", " ", z)  # 16日 (day of the month named before)
+    z = re.sub(r"(?<![\d.])(?<!\d月)\d{1,2}\s*日(?!內|以內|以上|前|後|間|期間|起|齡)", " ", z)  # 16日, 同月24日 (month named before)
     return z, dates
 
 

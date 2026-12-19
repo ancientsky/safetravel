@@ -105,6 +105,10 @@ TRANSLATION = [
     ("93例確定病例死亡 → 93 of them confirmed", "死亡656例(其中93例確定病例死亡)。", "656 deaths (93 of them confirmed cases).", False),
     ("5千8百餘例 → over 5,800", "累計5千8百餘例死亡。", "More than 5,800 deaths.", False),
     ("101 ,214 (a stray space) → 101,214", "2024年累計101 ,214例病例。", "101,214 cases in 2024.", False),
+    ("同月24日 is a date", "12月21日遭襲,巴國軍機於同月24日晚間空襲。", "Attacked on 21 December; on the evening of 24 December the military struck.", False),
+    ("民國114年 named as ROC year 114", "自114年3月1日起調整。", "From 1 March 2025 (ROC Year 114), it changed.", False),
+    ("不超過90天 → up to 90 days", "可免簽證入境不超過90天。", "Visa-free entry for up to 90 days.", False),
+    ("不超過90天 → more than 90 days", "可免簽證入境不超過90天。", "Visa-free entry for more than 90 days.", True),
     ("1例新生兒死亡 → one newborn death", "通報1例新生兒死亡,今年迄今無其他死亡。", "One newborn death was reported; there have been no other deaths this year.", False),
 ]
 
