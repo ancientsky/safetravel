@@ -6,6 +6,8 @@
 - web/data/static-brief.html (#60): the short version of static.html (data date, reused-data warnings, CDC level 3,
   MOFA red, official links) that every page's <noscript> shows in place, in a frame, so a reader without JavaScript
   sees the basic warnings and the data date without following a link.
+- web/data/sources.html (#57 r4): the same list as a readable page in both languages (no script); every download
+  on the site (trip CSV, poster PNGs, malaria calendar), help.html, README and the no-JavaScript pages link here.
 - web/data/sources.json (#57): every published data file with its size, sha256, data time, sources, licences and
   how far it may be passed on, where one file mixes sources the rule that tells each entry's origin, and per source
   its upstream version, the attribution it requires and its download clocks (#56: reused snapshots are marked); the
@@ -25,10 +27,11 @@ from pathlib import Path
 from . import common as C
 
 SOURCES_FILE = "sources.json"
+SOURCES_PAGE = "sources.html"  # the readable form of sources.json (#57 r4): the one link next to every download
 STATIC_FILE = "static.html"
 BRIEF_FILE = "static-brief.html"
 # files under web/data that are not data, or not committed (arrivals.json: published straight to Pages every ~10 min)
-NOT_LISTED = {SOURCES_FILE, "arrivals.json"}
+NOT_LISTED = {SOURCES_FILE, SOURCES_PAGE, "arrivals.json"}
 
 CDC_LEVELS_URL = "https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09"  # web/js/state.js
 CDC_HOME = "https://www.cdc.gov.tw/"
@@ -152,6 +155,23 @@ ENTRIES = {
 }
 _OURS = {"zh": "條目全部來自第一個來源；*_en、summary_*、ai:true 的文字與名稱翻譯為本站整理（AI 非官方）",
          "en": "Every entry comes from the first source; *_en, summary_* and text marked ai:true are this site's translations (AI, unofficial)"}
+
+# Files people download from the pages (#57 r4): what they carry and under which licences. Listed in sources.json
+# "downloads" and on sources.html; each page links the list next to its download button (tests: test_published).
+DOWNLOADS = [
+    {"id": "trip-csv", "page": "trip.html", "file": "safetravel-destinations-<date>.csv",
+     "sources": ["cdc", "mofa", "mac", "safetravel"], "licences": ["ogdl", "unknown"],
+     "note_zh": "出國前查詢「匯出 CSV」：目前篩選的目的地；疾管署等級來自 alerts.json，外交部與陸委會燈號來自 warnings.json（欄位見 docs/DATA_CONTRACT.md）；陸委會授權待查核。",
+     "note_en": "Pre-trip check \"Export CSV\": the destinations currently shown; Taiwan CDC levels from alerts.json, MOFA and MAC ratings from warnings.json (columns in docs/DATA_CONTRACT.md); the MAC licence is to be confirmed."},
+    {"id": "poster-png", "page": "slide.html", "file": "slides/export/<poster>-portrait.png / -landscape.png",
+     "sources": ["cdc", "world-atlas", "safetravel"], "licences": ["unknown", "public-domain"],
+     "note_zh": "衛教海報 PNG：內容為疾管署衛教海報，由本站重新排版；轉載範圍待查核（請洽疾管署）。伊波拉海報的地圖輪廓 Made with Natural Earth。圖檔內附海報版本、有效期限與本清單網址；海報更新或到期後舊圖檔不再提供。",
+     "note_en": "Health poster PNGs: Taiwan CDC health posters laid out again by this site; reuse scope to be confirmed (ask Taiwan CDC). The Ebola poster's map outlines: Made with Natural Earth. Each image carries its poster version, end date and the address of this list; once a poster is updated or expires its old images are no longer offered."},
+    {"id": "malaria-ics", "page": "malaria.html", "file": "malaria-<drug>-<date>.ics",
+     "sources": ["cdc", "safetravel"], "licences": ["ogdl"],
+     "note_zh": "瘧疾預防用藥試算的提醒行事曆：在您的瀏覽器中依您的行程產生；用藥建議來自疾管署（malaria.json），試算與提醒為本站整理、非官方。",
+     "note_en": "Malaria prophylaxis calculator reminder calendar: made in your browser from your trip; the advice comes from Taiwan CDC (malaria.json), the calculation and reminders are this site's own and unofficial."},
+]
 
 # published file (relative to web/data) -> sources it carries; a directory key ends in "/"
 FILES = {
@@ -317,7 +337,96 @@ def build_sources(d: Path) -> dict:
                                else {"fetched_at": None}))
                     for k, v in SOURCES.items()},
         "files": files,
+        "downloads": DOWNLOADS,
     }
+
+
+# ------------------------------------------------------------------ sources.html (#57 r4)
+def build_sources_page(src: dict) -> str:
+    """The readable form of sources.json, both languages, no script: per source its licence, version, required credit
+    and reuse scope; per published file its sources and licences; the files people download from the pages. Built from
+    the sources.json document itself, so the two never disagree."""
+    gen = src.get("generated_at") or ""
+    lic, srcs = src.get("licences") or {}, src.get("sources") or {}
+
+    def lic_name(k, zh):
+        x = lic.get(k) or {}
+        name = escape(x.get("name_zh" if zh else "name_en") or k)
+        return f'<a href="{escape(x["url"])}" rel="noopener">{name}</a>' if x.get("url") else name
+
+    def src_name(k, zh):
+        x = srcs.get(k) or {}
+        return escape(x.get("name_zh" if zh else "name_en") or k)
+
+    def block(lang):
+        zh = lang == "zh"
+        t = (lambda a, b: a if zh else b)
+        L = "zh" if zh else "en"
+        rows = []
+        for k, x in srcs.items():
+            when = _fmt_time(x.get("fetched_at")) if x.get("fetched_at") else t("—", "—")
+            flag = f' <b class="degraded">{t("（最近一次更新失敗，沿用舊資料）", " (latest update failed; older data reused)")}</b>' if x.get("degraded") else ""
+            rows.append(
+                f'<tr data-source="{escape(k)}"><th scope="row"><a href="{escape(x.get("url") or "")}" rel="noopener">{src_name(k, zh)}</a></th>'
+                f'<td>{lic_name(x.get("licence"), zh)}</td><td>{escape((x.get("version") or {}).get(L, ""))}</td>'
+                f'<td>{escape((x.get("attribution") or {}).get(L, ""))}</td><td>{escape((x.get("redistribution") or {}).get(L, ""))}</td>'
+                f'<td>{when}{flag}</td></tr>')
+        files = []
+        for f in src.get("files") or []:
+            names = "、".join(src_name(k, zh) for k in f.get("sources") or []) if zh else ", ".join(src_name(k, zh) for k in f.get("sources") or [])
+            lics = (t("、", ", ")).join(lic_name(k, zh) for k in f.get("licences") or [])
+            rule = escape((f.get("entries") or {}).get("rule_zh" if zh else "rule_en", ""))
+            note = escape(f.get("note_zh" if zh else "note_en", ""))
+            files.append(f'<tr><th scope="row"><code>{escape(f.get("path", ""))}</code></th><td>{names}</td><td>{lics}</td>'
+                         f'<td>{escape(_fmt_time(f["data_time"])) if f.get("data_time") else "—"}</td><td>{rule}{" " if rule and note else ""}{note}</td></tr>')
+        dls = []
+        for d in src.get("downloads") or []:
+            names = (t("、", ", ")).join(src_name(k, zh) for k in d.get("sources") or [])
+            lics = (t("、", ", ")).join(lic_name(k, zh) for k in d.get("licences") or [])
+            dls.append(f'<tr data-download="{escape(d.get("id", ""))}"><th scope="row"><a href="../{escape(d.get("page", ""))}">{escape(d.get("page", ""))}</a><br>'
+                       f'<code>{escape(d.get("file", ""))}</code></th><td>{names}</td><td>{lics}</td><td>{escape(d.get("note_zh" if zh else "note_en", ""))}</td></tr>')
+        return f"""
+  <main class="help" lang="{'zh-Hant' if zh else 'en'}" data-testid="sources-{lang}">
+    <h1>{t('資料來源與授權清單', 'Sources and licences')}</h1>
+    <p class="lede">{escape(src.get('about_zh' if zh else 'about_en') or '')}</p>
+    <p class="note">{t('清單時間：', 'List time: ')}<time datetime="{escape(gen)}">{_fmt_time(gen)}</time>{t('（台北時間）', ' (Taipei)')} ·
+      {t('機器可讀版', 'Machine-readable')}: <a href="{SOURCES_FILE}" data-testid="sources-json"><code>data/{SOURCES_FILE}</code></a> ·
+      <a href="../help.html">{t('使用說明', 'Help')}</a></p>
+    <h2>{t('來源', 'Sources')}</h2>
+    <div class="tbl"><table>
+      <thead><tr><th scope="col">{t('來源', 'Source')}</th><th scope="col">{t('授權', 'Licence')}</th><th scope="col">{t('版本', 'Version')}</th><th scope="col">{t('必要署名', 'Required credit')}</th><th scope="col">{t('可轉載範圍', 'Reuse')}</th><th scope="col">{t('最近成功下載', 'Last download')}</th></tr></thead>
+      <tbody>{''.join(rows)}</tbody></table></div>
+    <h2>{t('下載檔', 'Downloads')}</h2>
+    <div class="tbl"><table>
+      <thead><tr><th scope="col">{t('頁面與檔名', 'Page and file')}</th><th scope="col">{t('來源', 'Sources')}</th><th scope="col">{t('授權', 'Licences')}</th><th scope="col">{t('說明', 'Notes')}</th></tr></thead>
+      <tbody>{''.join(dls)}</tbody></table></div>
+    <h2>{t('發布的資料檔', 'Published data files')}</h2>
+    <p class="note">{t('每個檔案的大小與 SHA-256 見機器可讀版。', 'Sizes and SHA-256 of every file are in the machine-readable list.')}</p>
+    <div class="tbl"><table>
+      <thead><tr><th scope="col">{t('檔案', 'File')}</th><th scope="col">{t('來源', 'Sources')}</th><th scope="col">{t('授權', 'Licences')}</th><th scope="col">{t('資料時間', 'Data time')}</th><th scope="col">{t('條目來源', 'Origin of entries')}</th></tr></thead>
+      <tbody>{''.join(files)}</tbody></table></div>
+  </main>"""
+
+    return f"""<!doctype html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="safetravel-data-time" content="{escape(gen)}">
+  <title>資料來源與授權清單 · Sources and licences · SafeTravel TW</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../m.css">
+  <link rel="stylesheet" href="../help.css">
+</head>
+<!-- Generated by pipeline/published.py from sources.json with every export (#57). Do not edit by hand. -->
+<body class="help-page static-page sources-page">
+{block('zh')}
+{block('en')}
+</body>
+</html>
+"""
 
 
 # ------------------------------------------------------------------ static.html
@@ -467,7 +576,7 @@ def build_static(d: Path) -> str:
       <h2>{t('完整網站', 'Full site')}</h2>
       <p>{t('啟用 JavaScript 後可使用：', 'With JavaScript on:')} <a href="../">{t('情報板（地圖）', 'Map dashboard')}</a> ·
          <a href="../trip.html">{t('出國前查詢', 'Pre-trip check')}</a> · <a href="../m.html">{t('快查', 'Quick check')}</a> ·
-         <a href="../help.html">{t('使用說明', 'Help')}</a> · <a href="{SOURCES_FILE}">{t('資料來源與授權清單', 'Sources and licences')}</a> ·
+         <a href="../help.html">{t('使用說明', 'Help')}</a> · <a href="{SOURCES_PAGE}">{t('資料來源與授權清單', 'Sources and licences')}</a> ·
          <a href="{CDC_HOME}" rel="noopener">{t('疾管署網站', 'Taiwan CDC website')}</a></p>
     </section>
   </main>"""
@@ -546,7 +655,7 @@ def build_brief(d: Path) -> str:
     <p><a href="{CDC_LEVELS_URL}" rel="noopener">疾管署國際旅遊疫情建議（官方） <span lang="en">Taiwan CDC travel health notices (official)</span></a><br>
        <a href="{BOCA_URL}" rel="noopener">外交部國外旅遊警示（官方） <span lang="en">MOFA travel warnings (official)</span></a><br>
        <a href="static.html">精簡版（不需 JavaScript） <span lang="en">Basic page, no JavaScript needed</span></a> ·
-       <a href="{SOURCES_FILE}">資料來源與授權 <span lang="en">Sources and licences</span></a></p>
+       <a href="{SOURCES_PAGE}">資料來源與授權清單 <span lang="en">Sources and licences</span></a></p>
   </main>
 </body>
 </html>
@@ -558,4 +667,6 @@ def write(d: Path | None = None) -> None:
     d = Path(d or C.web_data())
     (d / STATIC_FILE).write_text(build_static(d), encoding="utf-8")
     (d / BRIEF_FILE).write_text(build_brief(d), encoding="utf-8")
-    C.write_json(d / SOURCES_FILE, build_sources(d))
+    src = build_sources(d)
+    C.write_json(d / SOURCES_FILE, src)
+    (d / SOURCES_PAGE).write_text(build_sources_page(src), encoding="utf-8")

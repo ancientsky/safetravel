@@ -31,7 +31,10 @@ function record(name, ok, detail = '') {
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${name}${detail ? ` — ${detail}` : ''}`);
 }
 
+// ONLY=<regex> (env) runs just the checks whose name matches (some checks rely on earlier ones; skipped = not recorded)
+const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 async function check(name, fn) {
+  if (ONLY && !ONLY.test(name)) return true;
   try {
     const detail = await fn();
     record(name, true, typeof detail === 'string' ? detail : '');
@@ -1621,6 +1624,67 @@ async function run(page, context) {
     assert(plain === 'help.html', `no ?lang=: help link ${plain}`);
     assert(/^http.*\/trip\.html\?lang=en$/.test(solo), `standalone malaria back link ${solo}`);
     return `${out.join(' ')}; plain ${plain}; standalone → ${solo.replace(/^.*\//, '')}`;
+  });
+
+  await check('#57 r4: Export CSV has the "Sources and licences" link next to it (zh + en, 320 and 390 px phones) and the list opens', async () => {
+    const out = [];
+    for (const [w, h] of [[390, 844], [320, 640]]) {
+      for (const lang of ['zh', 'en']) {
+        const ctx = await context.browser().newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+        const p = await ctx.newPage();
+        p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+        await p.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?view=all${lang === 'en' ? '&lang=en' : ''}`, { waitUntil: 'load' });
+        await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+        const r = await p.evaluate(() => {
+          const btn = document.querySelector('[data-testid="export-csv"]');
+          const a = document.querySelector('[data-testid="csv-sources"]');
+          if (!btn || !a) return null;
+          const b = btn.getBoundingClientRect(); const l = a.getBoundingClientRect();
+          return { href: a.getAttribute('href'), text: a.textContent.trim(), same: btn.parentElement === a.parentElement,
+            visible: l.width > 0 && l.height > 0, near: Math.abs(l.top - b.bottom) < 120 || Math.abs(l.top - b.top) < 10,
+            inside: l.right <= document.documentElement.clientWidth + 1, scrollX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 };
+        });
+        await ctx.close();
+        assert(r && r.href === 'data/sources.html' && r.same && r.visible && r.near && r.inside && !r.scrollX, `${w} ${lang}: ${JSON.stringify(r)}`);
+        assert(lang === 'zh' ? r.text === '資料來源與授權清單' : r.text === 'Sources and licences', `${w} ${lang}: "${r.text}"`);
+        out.push(`${w} ${lang}`);
+      }
+    }
+    const ps = await context.newPage();
+    const resp = await ps.goto(new URL('data/sources.html', PAGE_URL).href, { waitUntil: 'load' });
+    const ok = resp && resp.ok() && await ps.locator('[data-download="trip-csv"]').count() === 2;
+    await ps.close();
+    assert(ok, 'data/sources.html does not list the trip CSV in both languages');
+    return `${out.join(', ')}; sources.html lists the CSV`;
+  });
+
+  await check('#57 r4: the malaria calculator\'s calendar download has the "Sources and licences" link next to it (zh + en, 390 px)', async () => {
+    const out = [];
+    for (const lang of ['zh-Hant', 'en']) {
+      const ctx = await context.browser().newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      const p = await ctx.newPage();
+      p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+      await p.addInitScript((l) => { try { localStorage.setItem('safetravel.lang', l); } catch { /* */ } }, lang);
+      await p.goto(new URL('malaria.html', PAGE_URL).href, { waitUntil: 'load' });
+      await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await p.selectOption('[data-testid="leg-country"] >> nth=-1', 'KE');
+      await p.fill('[data-testid="leg-arrive"] >> nth=-1', '2026-12-10');
+      await p.fill('[data-testid="leg-depart"] >> nth=-1', '2026-12-20');
+      await p.locator('[data-testid="leg"]').last().locator('[data-testid="visit-yes"]').check();
+      await p.fill('[data-testid="age"]', '35');
+      await p.fill('[data-testid="weight"]', '70');
+      await p.waitForSelector('[data-testid="ics-dox"]', { timeout: 8000 });
+      const r = await p.evaluate(() => {
+        const btn = document.querySelector('[data-testid="ics-dox"]');
+        const a = document.querySelector('[data-testid="ics-sources-dox"]');
+        return a && { href: a.getAttribute('href'), text: a.textContent.trim(), same: btn.closest('.ml-calb') === a.closest('.ml-calb') };
+      });
+      await ctx.close();
+      assert(r && r.href === 'data/sources.html' && r.same, `${lang}: ${JSON.stringify(r)}`);
+      assert(r.text === (lang === 'en' ? 'Sources and licences' : '資料來源與授權清單'), `${lang}: "${r.text}"`);
+      out.push(`${lang}: ${r.text}`);
+    }
+    return out.join(' · ');
   });
 
   await check('no console errors during the run', async () => {

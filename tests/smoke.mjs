@@ -3982,6 +3982,32 @@ async function run(browser) {
     return `${withCand.length} chips, none for ${[...names].join('、')}; ${without.filter((c) => names.has(c)).length} once the entry is removed`;
   });
 
+  // #57 r4: the readable sources and licences list, and the help page's link to it, at phone widths in both languages
+  await check('#57 r4 sources list: help links data/sources.html; the list shows every source, the downloads and the files, no script, fits 320 / 390 px (zh + en)', async () => {
+    const src = JSON.parse(readFileSync(new URL('../web/data/sources.json', import.meta.url), 'utf8'));
+    const out = [];
+    for (const [w, h] of [[390, 844], [320, 640]]) {
+      const ctx = await page.context().browser().newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, javaScriptEnabled: true });
+      const ph = await ctx.newPage();
+      await ph.goto(new URL('help.html', BASE_URL).href, { waitUntil: 'load' });
+      const links = await ph.$$eval('a[data-sources-link]', (as) => as.map((a) => `${a.getAttribute('href')}|${a.textContent.trim()}`));
+      assert(links.includes('data/sources.html|資料來源與授權清單') && links.includes('data/sources.html|Sources and licences'), `${w}: help links ${links}`);
+      await ph.goto(new URL('data/sources.html', BASE_URL).href, { waitUntil: 'load' });
+      const r = await ph.evaluate(() => ({
+        scripts: document.scripts.length, h1: [...document.querySelectorAll('h1')].map((x) => x.textContent),
+        sources: document.querySelectorAll('[data-source]').length, downloads: [...new Set([...document.querySelectorAll('[data-download]')].map((x) => x.dataset.download))],
+        json: document.querySelector('[data-testid="sources-json"]')?.getAttribute('href'),
+        scrollX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+      }));
+      await ctx.close();
+      assert(r.scripts === 0 && r.h1.join('|') === '資料來源與授權清單|Sources and licences', `${w}: ${JSON.stringify(r)}`);
+      assert(r.sources === Object.keys(src.sources).length * 2 && r.downloads.join() === 'trip-csv,poster-png,malaria-ics' && r.json === 'sources.json', `${w}: ${JSON.stringify(r)}`);
+      assert(!r.scrollX, `${w}: the page scrolls sideways`);
+      out.push(`${w}px ok`);
+    }
+    return `${out.join(', ')}; ${Object.keys(src.sources).length} sources, 3 downloads`;
+  });
+
   record('no console errors (incl. weather overlay)', consoleErrors.length === 0,
     consoleErrors.length === 0 ? '' : `${consoleErrors.length} error(s)`);
 

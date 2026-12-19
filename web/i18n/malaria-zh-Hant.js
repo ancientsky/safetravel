@@ -224,4 +224,6 @@ export default {
   tip_nodata: '疾管署未提供此地處方箋，無法加入',
   // #74: shortcut under the draft notice when opened from a destination card
   jump_trip: '填寫行程',
+  // #57 r4: next to every download, the one sources and licences list
+  sources_link: '資料來源與授權清單',
 };

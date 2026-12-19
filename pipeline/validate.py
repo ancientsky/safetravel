@@ -1054,7 +1054,7 @@ def check_published(v: V, d: Path, meta: dict) -> None:
     except ValueError as e:
         v.err(w, f"cannot parse: {e}")
         return
-    if not v.keys(w, src, ["generated_at", "about_zh", "about_en", "licences", "sources", "files"], ["degraded"]):
+    if not v.keys(w, src, ["generated_at", "about_zh", "about_en", "licences", "sources", "files"], ["degraded", "downloads"]):
         return
     if src["generated_at"] != gen:
         v.err(w, f"generated_at {src['generated_at']!r} is not meta.json's {gen!r} (rebuild: python -m pipeline static)")
@@ -1133,6 +1133,25 @@ def check_published(v: V, d: Path, meta: dict) -> None:
             continue
         if n not in listed:
             v.err(w, f"data/{n}{'/' if p.is_dir() else ''} is published but not listed (rebuild: python -m pipeline static)")
+    # #57 r4: the files people download from the pages, and the readable list every download links to
+    for i, x in enumerate(src.get("downloads") or []):
+        dw = f"{w}.downloads[{i}]"
+        if not v.keys(dw, x, ["id", "page", "file", "sources", "licences", "note_zh", "note_en"]):
+            continue
+        if not x["sources"] or any(k not in srcs for k in x["sources"]):
+            v.err(dw, f"{x['id']}: sources {x['sources']!r} must be listed in sources")
+        if not x["licences"] or any(k not in lic for k in x["licences"]) or "apache-2.0" in x["licences"]:
+            v.err(dw, f"{x['id']}: licences {x['licences']!r} must be data licences listed in licences")
+    if "downloads" in src:
+        sp = d / P.SOURCES_PAGE
+        if not sp.is_file():
+            v.err(P.SOURCES_PAGE, "missing (python -m pipeline static)")
+        else:
+            html = sp.read_text(encoding="utf-8")
+            if html != P.build_sources_page(src):
+                v.err(P.SOURCES_PAGE, "does not match sources.json (rebuild: python -m pipeline static)")
+            if re.search(r"<script\b|\sstyle\s*=|\son[a-z]+\s*=", html, re.I):
+                v.err(P.SOURCES_PAGE, "must work without JavaScript: no script, inline style or event handler")
 
 
 def validate_dir(d: Path) -> list[str]:

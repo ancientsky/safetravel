@@ -224,4 +224,6 @@ export default {
   tip_nodata: 'No CDC travel prescription; cannot be added',
   // #74: shortcut under the draft notice when opened from a destination card
   jump_trip: 'Fill in your trip',
+  // #57 r4: next to every download, the one sources and licences list
+  sources_link: 'Sources and licences',
 };

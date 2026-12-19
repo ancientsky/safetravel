@@ -190,13 +190,20 @@ the repository's Apache-2.0 licence is never applied to third-party data. `valid
 file is missing from the list, its size or sha256 differs, or it has no source or licence — a new kind of data file
 needs an entry in `published.FILES`.
 
+`downloads[]` (#57 r4) lists the files people download from the pages, each `{id, page, file, sources, licences,
+note_zh, note_en}`: `trip-csv` (trip.html Export CSV), `poster-png` (slide.html PNGs), `malaria-ics` (malaria.html
+calendar file). `sources.html` is the same document as a readable page (both languages, no script), generated from
+it by `published.build_sources_page` with every export; validate fails when it differs from sources.json. Every
+download control on the site, help.html, README and the no-JavaScript pages link `data/sources.html`
+(`pipeline/tests/test_published.py` `test_every_download_control_links_the_sources_list`).
+
 ## `static.html` (no-JavaScript page, #60)
 
 Also written by `published.py`, in `web/data/` (so the data-commit guard and the version hash treat it as data). Both
 languages, `../m.css` + `../help.css`, a CSP without `script-src`, no script, inline style or event handler. It lists
 the data time and CDC / MOFA fetch times, CDC level 3 and 2 destinations with diseases (and area), worldwide entries of
 level 2+, MOFA red and orange (marked "some areas" or "MAC"), links to each notice, the official sources, the full site
-and `sources.json`. `<meta name="safetravel-data-time">` must equal `meta.json` `generated_at` (checked by validate).
+and the sources list (`sources.html`). `<meta name="safetravel-data-time">` must equal `meta.json` `generated_at` (checked by validate).
 The `<noscript>` of index, trip, arrivals, m and help link it.
 
 ## `static-brief.html` (no-JavaScript brief, #60)

@@ -461,4 +461,6 @@ export default {
   card_epi_tr_ai: 'AI translation · Chinese original prevails',
   card_epi_tr_pending: 'Translation pending · Chinese original shown',
   card_epi_link_orig: 'Taiwan CDC original (Chinese)',
+  // #57 r4: next to every download, the one sources and licences list
+  sources_link: 'Sources and licences',
 };

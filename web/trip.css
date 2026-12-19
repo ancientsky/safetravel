@@ -893,6 +893,8 @@ button.chg:hover { background: var(--surface-2); border-color: var(--border); }
 
 /* ---------- table ---------- */
 .t-tools { display: flex; gap: 8px; }
+/* #57: the sources and licences list next to Export CSV */
+.t-tools .t-src { align-self: center; font-size: .85rem; white-space: nowrap; }
 .filters { display: grid; gap: 10px; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .f-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
 .f-field { display: grid; gap: 4px; min-width: 0; }
@@ -991,7 +993,8 @@ button.chg:hover { background: var(--surface-2); border-color: var(--border); }
   .f-input { width: 100%; }
   .chg-list { max-height: none; }
   .f-row .f-field:first-child { flex: 1 1 100%; }
-  .t-tools { width: 100%; }
+  .t-tools { width: 100%; flex-wrap: wrap; }
+  .t-tools .t-src { flex-basis: 100%; }
   .t-tools .btn { flex: 1; }
 }
 

@@ -461,4 +461,6 @@ export default {
   card_epi_tr_ai: 'AI 翻譯 · 以中文原文為準',
   card_epi_tr_pending: '譯文待確認 · 顯示中文原文',
   card_epi_link_orig: '疾管署原文',
+  // #57 r4: next to every download, the one sources and licences list
+  sources_link: '資料來源與授權清單',
 };
