@@ -46,9 +46,11 @@ HTTP_TIMEOUT=${HTTP_TIMEOUT:-60}
 WARN_AFTER_MIN=${WARN_AFTER_MIN:-30}      # --check: last successful sync older than this -> WARNING
 CRIT_AFTER_MIN=${CRIT_AFTER_MIN:-120}     #                                                 -> CRITICAL
 DATA_WARN_HOURS=${DATA_WARN_HOURS:-26}    # --check: data/meta.json older than this -> WARNING (upstream stalled)
-ARR_WARN_MIN=${ARR_WARN_MIN:-60}          # --check: data/arrivals.json older than this, missing or unreadable -> WARNING
-                                          #          (0 = do not check; e.g. a mirror without the arrivals board)
+ARR_WARN_MIN=${ARR_WARN_MIN:-auto}        # --check: data/arrivals.json out of date -> WARNING. auto: the board's own rule
+                                          #   (older than 2 x its refresh_minutes day/night + 5 min, web/js/arrivals.js);
+                                          #   a number of minutes overrides it; 0 = do not check (no arrivals board)
 ARR_MIN_FLIGHTS=${ARR_MIN_FLIGHTS:-1}     # --check: fewer flights than this in arrivals.json (its window is 6 h) -> WARNING
+VERSION_WARN_MIN=${VERSION_WARN_MIN:-30}  # --check: serving another commit than the public site for this long -> WARNING
 
 REPO=$BASE/repo            # sparse, shallow git checkout (web/ only)
 RELEASES=$BASE/releases    # one directory per published version, unchanged files hard-linked
@@ -63,11 +65,22 @@ warn() { echo "safetravel-sync: WARNING: $*" >&2; }
 COMMIT=""
 RELEASE_NAME=""
 
-# status.json (also served read-only by nginx at /safetravel/_mirror/status.json) — written atomically.
+PUBLISHED=""   # the commit SITE_URL/version.json named at this run (set by sync_repo), for the version check
+
+# status.json (also served read-only by nginx at /safetravel/_mirror/status.json) — written atomically. Besides the
+# result of this run it carries `health`: one entry per source (sync, data, cdc, flights, arrivals, version), the
+# same evaluation --check prints (#49), and `provenance`: the per-file source and licence list (#57).
 write_status() { # write_status <ok|error> <message>
-  python3 - "$STATE/status.json" "$1" "$2" "$COMMIT" "$LIVE" "$REPO_URL" "$SITE_URL" <<'PY' || true
+  local h
+  write_status_file "$1" "$2" '' || true
+  # health last: it reads the status just written (published_commit) and the release being served
+  h=$(health_json 2>/dev/null || echo '{}')
+  write_status_file "$1" "$2" "$h" || true
+}
+write_status_file() { # write_status_file <ok|error> <message> <health json or empty>
+  python3 - "$STATE/status.json" "$1" "$2" "$COMMIT" "$LIVE" "$REPO_URL" "$SITE_URL" "$PUBLISHED" "$3" <<'PY'
 import json, os, sys, time
-path, result, msg, commit, live, repo, site = sys.argv[1:8]
+path, result, msg, commit, live, repo, site, published, health = sys.argv[1:10]
 now = time.strftime('%Y-%m-%dT%H:%M:%S%z')
 try:
     with open(path, encoding='utf-8') as f:
@@ -85,9 +98,19 @@ if result == 'ok':
     st['last_success'] = now
 if commit:
     st['commit'] = commit
+if published:
+    if st.get('published_commit') != published:   # first time this public version is seen
+        st['published_seen_at'] = now
+    st['published_commit'] = published
 st['release'] = os.path.basename(os.path.realpath(live)) if os.path.exists(live) else None
 st['data_generated_at'] = generated_at('data/meta.json')
 st['arrivals_generated_at'] = generated_at('data/arrivals.json')
+st['provenance'] = 'data/sources.json'   # served at /safetravel/data/sources.json: sources, versions, licences (#57)
+if health:
+    try:
+        st['health'] = json.loads(health)
+    except ValueError:
+        st['health'] = {}
 tmp = path + '.tmp'
 with open(tmp, 'w', encoding='utf-8') as f:
     json.dump(st, f, ensure_ascii=False, indent=2)
@@ -152,6 +175,7 @@ sync_repo() {
   local want=$BRANCH
   if [ "$FOLLOW" = published ]; then
     want=$(published_commit)
+    PUBLISHED=$want
     [ -n "$want" ] || fail "cannot read the published version ($SITE_URL/version.json); still serving the current release"
   fi
   if [ -d "$REPO/.git" ]; then
@@ -403,46 +427,147 @@ v = json.load(open(sys.argv[1], encoding="utf-8"))["generated_at"]
 print(int(datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()))' "$1" 2>/dev/null || true
 }
 
+# health_json: one status per source, as JSON on stdout (#49). Used by --check and written into status.json.
+#   sync      the last successful sync (WARN_AFTER_MIN / CRIT_AFTER_MIN)
+#   data      data/meta.json generated_at: the last data update GitHub published (DATA_WARN_HOURS)
+#   cdc       meta.json sources.alerts / epidemics: a reused CDC snapshot (latest update failed) is a WARNING (#56)
+#   flights   meta.json sources.flights: the route map's TDX snapshot (static fallback or failed update: WARNING)
+#   arrivals  data/arrivals.json: missing, unreadable, structurally unusable, or out of date by the board's own rule
+#             (2 x refresh_minutes day/night + 5 min, web/js/arrivals.js arrivalsStale) unless ARR_WARN_MIN overrides
+#   version   the commit served (version.json of the live release) against the one the public site published
+#             (status.json published_commit, recorded by the sync): different for VERSION_WARN_MIN or longer -> WARNING
+# SAFETRAVEL_CHECK_NOW (Unix seconds) replaces the clock (tests).
+health_json() {
+  local now arr_bad="" last=""
+  now=${SAFETRAVEL_CHECK_NOW:-$(date +%s)}
+  [ -f "$STATE/last_success" ] && last=$(python3 -c 'import os, sys; print(int(os.path.getmtime(sys.argv[1])))' "$STATE/last_success")
+  if [ -f "$LIVE/data/arrivals.json" ]; then arr_bad=$(arrivals_problem "$LIVE/data/arrivals.json" "$ARR_MIN_FLIGHTS"); fi
+  python3 - "$LIVE" "$STATE/status.json" "$now" "$last" "$arr_bad" "$WARN_AFTER_MIN" "$CRIT_AFTER_MIN" "$DATA_WARN_HOURS" \
+    "$ARR_WARN_MIN" "$VERSION_WARN_MIN" <<'PY'
+import datetime, json, os, sys
+live, status_path, now, last, arr_bad, warn_min, crit_min, data_h, arr_warn, ver_min = sys.argv[1:11]
+now = int(now)
+TPE = datetime.timezone(datetime.timedelta(hours=8))
+def load(p):
+    try:
+        with open(p, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return None
+def epoch(v):
+    try:
+        return int(datetime.datetime.fromisoformat(str(v).replace('Z', '+00:00')).timestamp())
+    except (TypeError, ValueError):
+        return None
+def num(v, d):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return d
+def mdhm(v):
+    e = epoch(v)
+    if e is None:
+        return 'unknown time'
+    t = datetime.datetime.fromtimestamp(e, TPE)
+    return '%d/%d %02d:%02d' % (t.month, t.day, t.hour, t.minute)
+H = {}
+def put(k, code, detail):
+    H[k] = {'status': ('OK', 'WARNING', 'CRITICAL')[code], 'detail': detail}
+# sync
+if not last:
+    put('sync', 2, 'never synced successfully')
+else:
+    age = (now - int(last)) // 60
+    code = 2 if age >= num(crit_min, 120) else 1 if age >= num(warn_min, 30) else 0
+    put('sync', code, ('last successful sync %d min ago' if code else 'synced %d min ago') % age)
+meta = load(os.path.join(live, 'data/meta.json'))
+g = epoch((meta or {}).get('generated_at')) if isinstance(meta, dict) else None
+if g is None:
+    put('data', 1, 'data/meta.json unreadable')
+else:
+    hours = (now - g) // 3600
+    put('data', 1 if hours >= num(data_h, 26) else 0, 'data %d h old%s' % (hours, ' (upstream update stalled?)' if hours >= num(data_h, 26) else ''))
+srcs = (meta or {}).get('sources') or {} if isinstance(meta, dict) else {}
+# cdc: alerts + epidemics, the levels and notices every page shows
+bad = [(k, s) for k, s in ((k, srcs.get(k)) for k in ('alerts', 'epidemics')) if isinstance(s, dict) and (s.get('ok') is False or s.get('degraded') is True)]
+if not srcs:
+    put('cdc', 1, 'no source state in data/meta.json')
+elif bad:
+    k, s = bad[0]
+    put('cdc', 1, 'Taiwan CDC %s: reusing the snapshot downloaded %s (latest update failed: %s)'
+        % ('/'.join(x for x, _ in bad), mdhm(s.get('fetched_at')) if s.get('fetched_at') else 'never', s.get('error') or s.get('reason') or 'unknown'))
+else:
+    put('cdc', 0, 'Taiwan CDC downloaded %s' % mdhm((srcs.get('alerts') or {}).get('fetched_at')))
+f = srcs.get('flights') if isinstance(srcs.get('flights'), dict) else None
+if f is None:
+    put('flights', 1, 'no flights state in data/meta.json')
+elif f.get('ok') is False or f.get('degraded') is True:
+    put('flights', 1, 'route map flights from %s (latest update failed: %s)' % (f.get('date') or 'unknown day', f.get('error') or f.get('reason') or 'unknown'))
+else:
+    put('flights', 0, 'route map flights %s' % (f.get('date') or ''))
+# arrivals: the board's own freshness rule
+if arr_warn.strip() == '0':
+    put('arrivals', 0, 'not checked (ARR_WARN_MIN=0)')
+else:
+    a = load(os.path.join(live, 'data/arrivals.json'))
+    if not isinstance(a, dict):
+        put('arrivals', 1, 'data/arrivals.json missing or unreadable (check the airport\'s own flight information)')
+    else:
+        t = epoch(a.get('tdx_updated')) or epoch(a.get('generated_at'))
+        if t is None:
+            put('arrivals', 1, 'arrivals.json has no readable data time (check the airport\'s own flight information)')
+        else:
+            age = max(0, (now - t) // 60)
+            hour = datetime.datetime.fromtimestamp(now, TPE).hour
+            rm = a.get('refresh_minutes') if isinstance(a.get('refresh_minutes'), dict) else {}
+            every = num(rm.get('night' if hour < 5 else 'day'), 10) or 10
+            limit = num(arr_warn, 0) if arr_warn.strip() not in ('', 'auto') else every * 2 + 5
+            parts, code = ['arrivals %d min old (limit %d min%s)' % (age, limit, '' if arr_warn.strip() not in ('', 'auto') else ', %s cadence %d min' % ('night' if hour < 5 else 'day', every))], 0
+            if age > limit:
+                code = 1
+                parts.append('(arrivals board stale: check the airport\'s own flight information)')
+            if arr_bad:
+                code = 1
+                parts.append('(arrivals.json %s: check the airport\'s own flight information)' % arr_bad)
+            put('arrivals', code, ' '.join(parts))
+# version: what the mirror serves against what the public site publishes
+st = load(status_path) or {}
+v = load(os.path.join(live, 'version.json')) or {}
+served, public = str(v.get('commit') or st.get('commit') or ''), str(st.get('published_commit') or '')
+if not public:
+    put('version', 0, 'serving %s (public version not recorded yet)' % (served[:7] or 'unknown'))
+elif served == public:
+    put('version', 0, 'serving %s, same as the public site' % served[:7])
+else:
+    since = epoch(st.get('published_seen_at'))
+    mins = (now - since) // 60 if since else None
+    late = mins is None or mins >= num(ver_min, 30)
+    put('version', 1 if late else 0, 'serving %s, public site at %s%s' % (served[:7] or 'unknown', public[:7],
+        ' for %d min' % mins if mins is not None else '') + (' (mirror behind: run a sync, see the journal)' if late else ' (catching up)'))
+code = max({'OK': 0, 'WARNING': 1, 'CRITICAL': 2}[x['status']] for x in H.values())
+print(json.dumps({'status': ('OK', 'WARNING', 'CRITICAL')[code], 'checked_at': datetime.datetime.fromtimestamp(now, TPE).isoformat(), 'sources': H}, ensure_ascii=False))
+PY
+}
+
 do_check() {
   trap - ERR
-  local now age code=0 msg=() gen_s hours arr_s arr_min arr_bad
-  now=$(date +%s)
+  local h
   if [ ! -f "$STATE/last_success" ]; then
     echo "CRITICAL - SafeTravel mirror has never synced successfully"; exit 2
   fi
-  age=$(( (now - $(python3 -c 'import os, sys; print(int(os.path.getmtime(sys.argv[1])))' "$STATE/last_success")) / 60 ))
-  if   [ "$age" -ge "$CRIT_AFTER_MIN" ]; then code=2; msg+=("last successful sync ${age} min ago")
-  elif [ "$age" -ge "$WARN_AFTER_MIN" ]; then code=1; msg+=("last successful sync ${age} min ago")
-  else msg+=("synced ${age} min ago"); fi
-  # generated_at is ISO 8601 with an offset ("2026-11-03T11:54:19+08:00"): parsed in python3, not with "date -d"
-  gen_s=$(generated_epoch "$LIVE/data/meta.json")
-  if [ -n "$gen_s" ]; then
-    hours=$(( (now - gen_s) / 3600 ))
-    msg+=("data ${hours} h old")
-    if [ "$hours" -ge "$DATA_WARN_HOURS" ] && [ "$code" -lt 1 ]; then code=1; msg+=("(upstream update stalled?)"); fi
-  else
-    [ "$code" -lt 1 ] && code=1; msg+=("data/meta.json unreadable")
-  fi
-  # the arrivals snapshot has its own clock: a failed download keeps the previous copy (fetch_arrivals) and the sync
-  # still succeeds, and a stalled GitHub workflow serves an old file. The quarantine board is only "live" while fresh.
-  if [ "$ARR_WARN_MIN" -gt 0 ] 2>/dev/null; then
-    arr_s=$(generated_epoch "$LIVE/data/arrivals.json")
-    if [ -n "$arr_s" ]; then
-      arr_min=$(( (now - arr_s) / 60 ))
-      [ "$arr_min" -ge 0 ] || arr_min=0
-      msg+=("arrivals ${arr_min} min old")
-      if [ "$arr_min" -ge "$ARR_WARN_MIN" ]; then [ "$code" -lt 1 ] && code=1; msg+=("(arrivals board stale: check the airport's own flight information)"); fi
-      # a fresh time stamp on a file whose flight content is unusable is no better than an old file
-      arr_bad=$(arrivals_problem "$LIVE/data/arrivals.json" "$ARR_MIN_FLIGHTS")
-      if [ -n "$arr_bad" ]; then [ "$code" -lt 1 ] && code=1; msg+=("(arrivals.json $arr_bad: check the airport's own flight information)"); fi
-    else
-      [ "$code" -lt 1 ] && code=1; msg+=("data/arrivals.json missing or unreadable")
-    fi
-  fi
-  msg+=("release $(basename "$(readlink -f "$LIVE" 2>/dev/null)")")
-  local label=OK; [ "$code" = 1 ] && label=WARNING; [ "$code" = 2 ] && label=CRITICAL
-  echo "$label - SafeTravel mirror: ${msg[*]}"
-  exit "$code"
+  h=$(health_json) || { echo "UNKNOWN - SafeTravel mirror: health check failed"; exit 3; }
+  # first line: the overall state and every source that is not OK (or all, when everything is); then one line per source
+  python3 - "$h" "$(basename "$(readlink -f "$LIVE" 2>/dev/null)")" <<'PY'
+import json, sys
+h, rel = json.loads(sys.argv[1]), sys.argv[2]
+src = h['sources']
+bad = [k for k, v in src.items() if v['status'] != 'OK']
+show = bad or list(src)
+print('%s - SafeTravel mirror: %s; release %s' % (h['status'], '; '.join('%s %s: %s' % (k, src[k]['status'], src[k]['detail']) for k in show), rel))
+for k, v in src.items():
+    print('  %-8s %-8s %s' % (k, v['status'], v['detail']))
+sys.exit({'OK': 0, 'WARNING': 1, 'CRITICAL': 2}[h['status']])
+PY
 }
 
 # ------------------------------------------------------------------ --selftest: is this host fit to run the mirror?
@@ -482,7 +607,10 @@ do_selftest() {
   [ "$(find "$RELEASES" -mindepth 1 -maxdepth 1 -type d | wc -l)" = 3 ] && [ -d "$RELEASES/20260101T000000Z-x" ] && [ -d "$RELEASES/20260105T000000Z-x" ] \
     && ok "pruning keeps the newest releases and the live one" || no "pruning left: $n"
   # status file and the monitoring probe (dates are parsed in python3)
-  mkdir -p "$LIVE/data"; printf '{"generated_at": "%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" > "$LIVE/data/meta.json"
+  mkdir -p "$LIVE/data"
+  v=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)
+  printf '{"generated_at": "%s", "sources": {"alerts": {"fetched_at": "%s", "ok": true}, "epidemics": {"fetched_at": "%s", "ok": true}, "flights": {"date": "%s", "ok": true}}}\n' \
+    "$v" "$v" "$v" "${v:0:10}" > "$LIVE/data/meta.json"
   python3 - "$LIVE/data/arrivals.json" <<'PY'
 import datetime, json, sys
 now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
@@ -494,7 +622,7 @@ json.dump({'generated_at': iso(now), 'window': {'from': iso(now - datetime.timed
 PY
   write_status ok selftest; touch "$STATE/last_success"
   json_ok "$STATE/status.json" last_success && ok "status.json written and readable" || no "status.json"
-  v=$( ( do_check ) 2>&1 ); case "$v" in OK\ -*|WARNING\ -*data*h\ old*) ok "--check answers: ${v:0:80}" ;; *) no "--check answered: $v" ;; esac
+  v=$( ( do_check ) 2>&1 | head -n 1 ); case "$v" in OK\ -*|WARNING\ -*) ok "--check answers: ${v:0:80}" ;; *) no "--check answered: $v" ;; esac
   # the two places this host must reach (TCP 443): a firewall or proxy problem shows here
   if git ls-remote --heads "$REPO_URL" "$BRANCH" 2>"$TMP/git.err" | grep -q "refs/heads/$BRANCH"; then ok "network: $REPO_URL (git)"
   else no "network: cannot read $REPO_URL — $(head -n 1 "$TMP/git.err")"; fi
