@@ -58,14 +58,21 @@ def record_fetch(conn, name: str, st: dict, attempted: str) -> None:
     """Source state after one download attempt (#56). Every attempt sets attempted_at. Only a success moves
     fetched_at (the last *successful* download) and, when the content differed from the previous file, changed_at; a
     failure keeps both, so the previous snapshot is published as it was and marked as reused (ok=0 + reason)."""
+    hold = {}
+    if "hold" in st:  # CDC CSVs (#56 rollback hold): set, restarted or cleared whenever content arrived
+        h = st["hold"] or {}
+        hold = {"hold_since": h.get("since"), "hold_sha256": h.get("sha256"), "hold_attempts": h.get("attempts")}
+    if st.get("accepted_rollback_at"):
+        hold["accepted_rollback_at"] = st["accepted_rollback_at"]
     if st.get("ok"):
         fields = {"url": st["url"], "fetched_at": st.get("fetched_at") or attempted, "attempted_at": attempted,
-                  "ok": 1, "reason": None}
+                  "ok": 1, "reason": None, **hold}
         if st.get("changed"):  # a source that does not say whether its content changed leaves changed_at unknown
             fields["changed_at"] = fields["fetched_at"]
         db.set_source_state(conn, name, **fields)
     else:
-        db.set_source_state(conn, name, url=st.get("url"), attempted_at=attempted, ok=0, reason=st.get("reason") or "unknown")
+        db.set_source_state(conn, name, url=st.get("url"), attempted_at=attempted, ok=0, reason=st.get("reason") or "unknown",
+                            **hold)
 
 
 def do_fetch(conn, only: str | None = None) -> dict:
@@ -74,7 +81,12 @@ def do_fetch(conn, only: str | None = None) -> dict:
     attempted = C.iso_ts()
     if only in (None, "cdc"):
         try:
-            out["cdc"] = fetch.fetch_cdc()
+            holds = {}
+            for n in ("alerts", "epidemics"):
+                st = db.get_source_state(conn, n)
+                if st.get("hold_sha256"):
+                    holds[n] = {"since": st.get("hold_since"), "sha256": st["hold_sha256"], "attempts": st.get("hold_attempts")}
+            out["cdc"] = fetch.fetch_cdc(holds=holds)
         except Exception as e:  # network/parser bug must never break the data update
             C.log.exception("CDC fetch crashed")
             reason = f"crash: {type(e).__name__}: {e}"
@@ -182,6 +194,8 @@ def cmd_validate(args) -> int:
         print("VIOLATION:", e)
     for w in validate.alert_order_warnings():
         print("WARNING:", w)
+    for w in validate.rollback_warnings(C.load_json(C.web_data() / "meta.json", {})):
+        print("WARNING:", w)
     print("validate:", "FAILED" if errs else "ok", f"({len(errs)} violations)")
     return 1 if errs else 0
 
@@ -260,7 +274,13 @@ def cmd_alerts_report(args) -> int:
         rep = [r for r in rep if r["basis"] != "only_row" and r["basis"] != "later_effective" or r["not_yet_effective"]
                or r["ambiguous"]]
     decl, problems = export.global_declarations()
+    conn = db.connect()
+    accepted = {n: db.get_source_state(conn, n).get("accepted_rollback_at") for n in ("alerts", "epidemics")}
+    for n, at in accepted.items():
+        if at and at == db.get_source_state(conn, n).get("fetched_at"):
+            print(f"WARNING: {n}: the published file is an older copy accepted at {at} as CDC's withdrawal", file=sys.stderr)
     body = json.dumps({"generated_at": C.iso_ts(), "global_declarations": len(decl), "global_problems": problems,
+                       "accepted_rollback_at": accepted,
                        "keys": rep}, ensure_ascii=False, indent=1)
     if args.out:
         Path(args.out).write_text(body + "\n", encoding="utf-8")

@@ -60,7 +60,8 @@ def test_revoke_then_restore_by_withdrawing_the_lift(feed):
     assert feed.load(("DE", 0, T), ("DE", 2, T)).level() == 0
     assert feed.load(("DE", 2, T)).level() == 2
     rep = feed.report()
-    assert rep["basis"] == "same_effective_still_listed" and rep["ambiguous"] is False
+    # the withdrawn lift no longer decides at all (#56): only the L2 row is live; the lift stays visible in the report
+    assert rep["basis"] == "only_row" and rep["ambiguous"] is False and len(rep["withdrawn"]) == 1
 
 
 def test_revoke_then_restore_by_printing_the_level_again(feed):
@@ -77,7 +78,7 @@ def test_restore_then_revoke_again(feed):
     assert feed.load(("DE", 0, T), ("DE", 2, T)).level() == 0
     assert feed.load(("DE", 2, T)).level() == 2
     assert feed.load(("DE", 0, T), ("DE", 2, T)).level() == 0   # the lift comes back: it is newer again
-    assert feed.report()["basis"] in ("same_effective_later_download", "same_effective_still_listed")
+    assert feed.report()["basis"] == "same_effective_later_download"
 
 
 def test_unchanged_file_keeps_the_judgement_and_the_database(feed, conn):
@@ -104,9 +105,9 @@ def test_same_day_date_only_stamps(feed):
     the downloads decide (not the hour CDC happened to print on one of them)."""
     feed.load(("DE", 2, "2025-03-05"))
     assert feed.load(("DE", 0, "2025-03-05T10:00:00+08:00"), ("DE", 2, "2025-03-05")).level() == 0
-    assert feed.load(("DE", 2, "2025-03-05")).level() == 2
+    assert feed.load(("DE", 2, "2025-03-05"), ("DE", 0, "2025-03-05T10:00:00+08:00"), ("DE", 2, "2025-03-05")).level() == 2
     rep = feed.report()
-    assert rep["date_only_tie"] is True and rep["basis"] == "same_effective_still_listed"
+    assert rep["date_only_tie"] is True and rep["basis"] == "same_effective_later_download"
     # date-only and midnight with an offset are the same instant
     feed.load(("ES", 2, "2025-03-05T00:00:00+08:00"))
     assert feed.load(("ES", 0, "2025-03-05"), ("ES", 2, "2025-03-05T00:00:00+08:00")).level("ES") == 0

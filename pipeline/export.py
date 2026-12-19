@@ -125,6 +125,11 @@ def version_key(r, eff: datetime, latest: int | None) -> tuple:
     return (eff, listed, r["since_load"] or 0, r["first_seen"] or "", -pos)
 
 
+def withdrawn(r, latest: int | None) -> bool:
+    """An alerts_raw row listed by an earlier tracked file that the latest loaded file no longer lists (#56)."""
+    return latest is not None and r["last_load"] is not None and r["last_load"] != latest
+
+
 def _basis(win, lose, ew, el, latest) -> str:
     """Why row `win` replaced row `lose` of the same key (version_key)."""
     kw, kl = version_key(win, ew, latest), version_key(lose, el, latest)
@@ -165,8 +170,12 @@ def resolve_alerts(conn, now: datetime | None = None) -> list[dict]:
         eff = _eff_keys(k["rows"])
         rows = sorted(k["rows"], key=lambda r: version_key(r, eff[r["id"]], latest), reverse=True)
         k["rows"] = rows
-        k["future"] = [r for r in rows if _ts(r["effective"]) > now]
-        cur = [r for r in rows if _ts(r["effective"]) <= now]
+        # a row an earlier tracked file listed and the latest one no longer does was withdrawn by CDC (#56): it stays
+        # in alerts_raw and in alerts-report but never decides (rows not tracked yet, last_load NULL, still count)
+        k["withdrawn"] = [r for r in rows if withdrawn(r, latest)]
+        live = [r for r in rows if not withdrawn(r, latest)]
+        k["future"] = [r for r in live if _ts(r["effective"]) > now]
+        cur = [r for r in live if _ts(r["effective"]) <= now]
         if not cur:
             continue  # nothing in effect yet: the key appears once its first row takes effect
         k["chosen"] = cur[0]
@@ -211,7 +220,8 @@ def alerts_report(conn, now: datetime | None = None) -> list[dict]:
                     "level": C.LEVEL_OF[k["chosen"]["severity_level"]], "effective": k["chosen"]["effective"],
                     "basis": k["basis"], "ambiguous": k["ambiguous"], "date_only_tie": k["date_only_tie"],
                     "chosen_id": k["chosen"]["id"], "rows": [raw(r) for r in k["rows"]],
-                    "not_yet_effective": [r["id"] for r in k["future"]]})
+                    "not_yet_effective": [r["id"] for r in k["future"]],
+                    "withdrawn": [r["id"] for r in k["withdrawn"]]})
     out.sort(key=lambda x: (x["disease"], x["area"], x["area_detail"]))
     return out
 
@@ -365,7 +375,7 @@ def _neg(datestr: str) -> str:
 
 # --------------------------------------------------------------- epidemics
 def epidemic_rows(conn, start: date):
-    rows = conn.execute("SELECT * FROM epidemics").fetchall()
+    rows = conn.execute("SELECT * FROM epidemics WHERE withdrawn_at IS NULL").fetchall()  # withdrawn by CDC: #56
     out = [r for r in rows if _day(r["effective"]) >= start.isoformat()]
     out.sort(key=lambda r: (_ts(r["effective"]), r["id"]), reverse=True)
     return out
@@ -916,6 +926,11 @@ def source_clock(st: dict, default_url: str, period: dict | None = None) -> dict
     info = {"url": st.get("url") or default_url, "fetched_at": fetched, "attempted_at": attempted, "ok": ok}
     if st.get("changed_at"):
         info["changed_at"] = st["changed_at"]
+    if st.get("hold_sha256"):  # an older copy of the file is being held back (#56 rollback hold)
+        info["rollback_hold"] = {"since": st.get("hold_since"), "sha256": st["hold_sha256"],
+                                 "attempts": int(st.get("hold_attempts") or 0)}
+    if st.get("accepted_rollback_at"):  # the last time such a copy was accepted as CDC's withdrawal
+        info["accepted_rollback_at"] = st["accepted_rollback_at"]
     if period and period.get("from") and period.get("to"):
         info["period"] = {"from": period["from"], "to": period["to"]}
     if not ok:

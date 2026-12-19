@@ -53,7 +53,8 @@ class V:
             self.err(where, f"{label} {str(v)[:40]!r} has the wrong format")
 
 
-CLOCK_KEYS = ["ok", "reason", "attempted_at", "changed_at", "period", "error", "degraded"]
+CLOCK_KEYS = ["ok", "reason", "attempted_at", "changed_at", "period", "error", "degraded", "rollback_hold",
+              "accepted_rollback_at"]  # last two: #56 rollback hold
 
 
 def _check_clock(v: V, w: str, k: str, s: dict, gen) -> None:
@@ -75,6 +76,16 @@ def _check_clock(v: V, w: str, k: str, s: dict, gen) -> None:
             v.err(w, f"{k}.ok=false requires an error code")
         if s.get("ok") is True and "error" in s:
             v.err(w, f"{k}.error only when ok is false")
+    if s.get("accepted_rollback_at") is not None:
+        v.pat(w, s["accepted_rollback_at"], TS, f"{k}.accepted_rollback_at")
+    h = s.get("rollback_hold")
+    if h is not None:
+        if not (isinstance(h, dict) and set(h) == {"since", "sha256", "attempts"} and TS.match(str(h.get("since") or ""))
+                and re.fullmatch(r"[0-9a-f]{64}", str(h.get("sha256"))) and isinstance(h.get("attempts"), int)
+                and h["attempts"] >= 1):
+            v.err(w, f"{k}.rollback_hold must be {{since, sha256, attempts >= 1}}")
+        elif s.get("ok") is not False or s.get("error") != "rolled_back":
+            v.err(w, f"{k}.rollback_hold only while the latest attempt was held back (ok false, error rolled_back)")
     p = s.get("period")
     if p is not None and not (isinstance(p, dict) and DATE.match(str(p.get("from", ""))) and DATE.match(str(p.get("to", "")))
                               and p["from"] <= p["to"]):
@@ -1177,6 +1188,17 @@ def check_published(v: V, d: Path, meta: dict) -> None:
                 v.err(P.SOURCES_PAGE, "does not match sources.json (rebuild: python -m pipeline static)")
             if re.search(r"<script\b|\sstyle\s*=|\son[a-z]+\s*=", html, re.I):
                 v.err(P.SOURCES_PAGE, "must work without JavaScript: no script, inline style or event handler")
+
+
+def rollback_warnings(meta) -> list[str]:
+    """#56: a CDC source whose published snapshot is an older copy accepted as CDC's withdrawal (accepted_rollback_at
+    equal to its fetched_at, i.e. until the next download). Reported once per such snapshot, never a violation."""
+    out = []
+    for k, s in ((meta or {}).get("sources") or {}).items():
+        if isinstance(s, dict) and s.get("accepted_rollback_at") and s.get("accepted_rollback_at") == s.get("fetched_at"):
+            out.append(f"Taiwan CDC {k}: an older file served on every attempt for 24 h or more was accepted at "
+                       f"{s['accepted_rollback_at']} as CDC's withdrawal of its newer rows; check the CDC site")
+    return out
 
 
 def alert_order_warnings(conn=None) -> list[str]:

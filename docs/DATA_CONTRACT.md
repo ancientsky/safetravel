@@ -40,9 +40,16 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
   failed (or no download ever succeeded); `error` (a short code: `crash`, `shrunk`, `rejected`, `rolled_back`,
   `download_failed`, `not_configured`, `never_fetched`, `fallback`, `old_day`, `failed`, `unknown`) and `reason` (full
   text) are then required. `rolled_back` (#56): CDC answered 200 but the CSV's newest `effective` is older than the
-  snapshot held (an older copy of the file); it is rejected like a failed download, the newer snapshot stays on disk
-  and every output marks it as reused (`SAFETRAVEL_ACCEPT_ROLLBACK=1` accepts it once a maintainer has checked that
-  CDC withdrew those rows). A successful download of unchanged content is current CDC data: `fetched_at` moves,
+  snapshot held (an older copy of the file); it is held back like a failed download, the newer snapshot stays on disk
+  and every output marks it as reused. While held, the source adds `rollback_hold {since, sha256, attempts}` (when
+  the hold began, the sha256 of the held-back file, consecutive downloads that served exactly it). A stale cache copy
+  is transient, a withdrawal keeps being served: when the same content has been served on at least
+  `fetch.ROLLBACK_ACCEPT_ATTEMPTS` (3) consecutive downloads spanning at least `fetch.ROLLBACK_ACCEPT_HOURS` (24 h),
+  it is accepted as CDC's current file (`ok: true`, the snapshot replaced) and `accepted_rollback_at` records when
+  (kept until the next acceptance; `pipeline validate` and `alerts-report` print a WARNING while the published
+  snapshot is that file). A failed download neither counts nor resets the hold; any other content (a different older
+  copy, or a normal file) resets it. A manual run of the Update data workflow with `accept_rollback` ticked
+  (`SAFETRAVEL_ACCEPT_ROLLBACK=1`) accepts it at once. A successful download of unchanged content is current CDC data: `fetched_at` moves,
   `changed_at` stays. `degraded` is true whenever the published snapshot is not a successful download of the latest attempt;
   the top-level `degraded` lists those source ids. `alerts` / `epidemics` add `rows`, `flights` adds `date`.
 - The validator keeps `ok` optional so an older `meta.json` still validates. Pages (`util.cdcSourceState`: hud.js
@@ -112,7 +119,9 @@ Rules:
   restores the level; (2) then the row listed again most recently (`alerts_raw.since_load`: first listed, back after a
   gap, or printed once more than before; rows stored before download tracking use `first_seen`); (3) then CDC's CSV
   order in the latest file (`seen_pos`, top = newer; else the lower `alerts_raw.id`). **The level never decides.** A
-  latest row of 解除 (lifted) drops the key. Each distinct CSV loaded is one `alert_loads` row; loading the same file
+  latest row of 解除 (lifted) drops the key. A row an earlier tracked file listed and the latest file no longer lists
+  was withdrawn by CDC: it stays in `alerts_raw` and in `alerts-report` (`withdrawn`) but never decides (#56); the
+  same holds for an `epidemics` id (`withdrawn_at`), which leaves every export. Each distinct CSV loaded is one `alert_loads` row; loading the same file
   again changes nothing (#62). The reason (`later_effective`, `same_effective_still_listed`,
   `same_effective_later_download`, `same_effective_csv_order`, `same_effective_csv_order_conflict` when those rows
   differ in level, `only_row`) and `ambiguous` (two levels that only the CSV order or a date-only stamp separates; the

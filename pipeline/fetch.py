@@ -3,6 +3,7 @@ files on disk are kept and a status dict explains why. Tests run these against m
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -18,6 +19,12 @@ from . import http
 from . import tdx
 
 MIN_ROW_RATIO = 0.8
+# Rollback hold (#56): an older copy of a CDC CSV (newest `effective` older than the snapshot held) is held back. A stale
+# cache copy is transient; a withdrawal by CDC keeps being served. When exactly the same older content has been served
+# on ROLLBACK_ACCEPT_ATTEMPTS consecutive downloads spanning at least ROLLBACK_ACCEPT_HOURS, it is accepted as CDC's
+# current file. A failed download (no content) neither counts nor resets the hold; any other content resets it.
+ROLLBACK_ACCEPT_HOURS = 24
+ROLLBACK_ACCEPT_ATTEMPTS = 3
 
 
 # ------------------------------------------------------------------- CDC CSV
@@ -103,7 +110,24 @@ def rollback_problem(new: bytes, old: bytes | None) -> str | None:
     return None
 
 
-def fetch_csv(name: str, url: str, dest: Path, expected_cols: list[str], session=None) -> dict:
+def rollback_hold(content: bytes, hold: dict | None, now: datetime) -> tuple[dict, bool]:
+    """Next hold state for an older copy `content` given the stored `hold` ({since, sha256, attempts} or None), and
+    whether it is now accepted as a withdrawal (same sha256 on ROLLBACK_ACCEPT_ATTEMPTS consecutive attempts over at
+    least ROLLBACK_ACCEPT_HOURS)."""
+    sha = hashlib.sha256(content).hexdigest()
+    h = hold or {}
+    if h.get("sha256") == sha and h.get("since"):
+        nxt = {"since": h["since"], "sha256": sha, "attempts": int(h.get("attempts") or 0) + 1}
+    else:
+        nxt = {"since": C.iso_ts(now), "sha256": sha, "attempts": 1}
+    age_h = (now - datetime.fromisoformat(nxt["since"])).total_seconds() / 3600
+    return nxt, nxt["attempts"] >= ROLLBACK_ACCEPT_ATTEMPTS and age_h >= ROLLBACK_ACCEPT_HOURS
+
+
+def fetch_csv(name: str, url: str, dest: Path, expected_cols: list[str], session=None, hold: dict | None = None) -> dict:
+    """Download one CDC CSV. `hold` is the stored rollback hold of this source (see rollback_hold); the status carries
+    "hold" (the new hold, or None to clear it) whenever the download produced content, and "accepted_rollback_at" when
+    an older copy was accepted as CDC's withdrawal."""
     status = {"name": name, "url": url, "ok": False, "changed": False, "rows": None, "reason": None, "fetched_at": None}
     prev_rows = count_rows(dest) if dest.exists() else None
     try:
@@ -119,10 +143,20 @@ def fetch_csv(name: str, url: str, dest: Path, expected_cols: list[str], session
         return status
     old = dest.read_bytes() if dest.exists() else None
     problem = rollback_problem(r.content, old)
+    status["hold"] = None  # content arrived: any hold restarts or ends here
     if problem:
-        status["reason"] = f"rejected download: {problem}"
-        C.log.warning("%s: %s", name, status["reason"])
-        return status
+        nxt, accept = rollback_hold(r.content, hold, C.now())
+        if not accept:
+            status["hold"] = nxt
+            status["reason"] = (f"rejected download: {problem}; held since {nxt['since']}, attempt {nxt['attempts']} "
+                                f"(accepted as a withdrawal after {ROLLBACK_ACCEPT_ATTEMPTS} attempts over "
+                                f"{ROLLBACK_ACCEPT_HOURS} h)")
+            C.log.warning("%s: %s", name, status["reason"])
+            return status
+        status["accepted_rollback_at"] = C.iso_ts()
+        C.log.warning("%s: the same older file (sha256 %s) has been served on %d attempts since %s: accepted as Taiwan "
+                      "CDC's withdrawal of its newer rows; check it on the CDC site", name, nxt["sha256"][:12],
+                      nxt["attempts"], nxt["since"])
     status.update(ok=True, rows=rows, fetched_at=C.iso_ts(), changed=(old != r.content))
     if status["changed"]:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -133,11 +167,12 @@ def fetch_csv(name: str, url: str, dest: Path, expected_cols: list[str], session
     return status
 
 
-def fetch_cdc(session=None) -> dict:
+def fetch_cdc(session=None, holds: dict | None = None) -> dict:
     d = C.raw_dir()
+    holds = holds or {}
     return {
-        "alerts": fetch_csv("alerts", C.ALERTS_URL, d / "TCDCTravelAlertAll.csv", C.ALERT_COLUMNS, session),
-        "epidemics": fetch_csv("epidemics", C.EPID_URL, d / "TCDCIntlEpid.csv", C.EPID_COLUMNS, session),
+        "alerts": fetch_csv("alerts", C.ALERTS_URL, d / "TCDCTravelAlertAll.csv", C.ALERT_COLUMNS, session, holds.get("alerts")),
+        "epidemics": fetch_csv("epidemics", C.EPID_URL, d / "TCDCIntlEpid.csv", C.EPID_COLUMNS, session, holds.get("epidemics")),
     }
 
 
