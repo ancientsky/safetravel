@@ -178,3 +178,139 @@ def test_noscript_brief_page(out_mofa):
     assert "阿富汗" in html and "Afghanistan" in html          # MOFA red
     assert "https://www.cdc.gov.tw/" in html and "https://www.boca.gov.tw/" in html
     assert re.search(r"<h1>.*</h1>.*<h2>", html, re.S)
+
+
+# ------------------------------------------------------------------ #60 r4 / #41 r4: missing or reused data is never "none"
+NONE_PLAIN = ("目前沒有", "None at present")
+
+
+def _set(d, name, doc):
+    (d / name).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+
+def _meta_alerts(d, **rec):
+    m = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    m["sources"]["alerts"] = {"url": "x", "rows": 0, **rec}
+    _set(d, "meta.json", m)
+
+
+def _pages(d):
+    published.write(d)
+    return (d / "static.html").read_text(encoding="utf-8"), (d / "static-brief.html").read_text(encoding="utf-8")
+
+
+REUSED = {"fetched_at": "2026-10-08T09:00:00+08:00", "attempted_at": "2026-10-08T11:50:00+08:00", "ok": False,
+          "error": "download_failed", "reason": "HTTP 503", "degraded": True}
+NEVER = {"fetched_at": None, "attempted_at": "2026-10-08T11:50:00+08:00", "ok": False, "error": "download_failed",
+         "reason": "HTTP 503", "degraded": True}
+FRESH = {"fetched_at": "2026-10-08T11:17:00+08:00", "attempted_at": "2026-10-08T11:17:00+08:00", "ok": True, "degraded": False}
+
+
+def _empty_alerts(d):
+    a = json.loads((d / "alerts.json").read_text(encoding="utf-8"))
+    a["countries"], a["country_count"] = {}, 0
+    _set(d, "alerts.json", a)
+
+
+@pytest.mark.parametrize("case", ["alerts missing", "alerts not an object", "reused empty", "never downloaded empty",
+                                  "no download record, empty"])
+def test_static_pages_say_unknown_not_none_without_cdc_data(out_mofa, case):
+    d = out_mofa
+    if case == "alerts missing":
+        (d / "alerts.json").unlink()
+    elif case == "alerts not an object":
+        (d / "alerts.json").write_text("[]", encoding="utf-8")
+    else:
+        _empty_alerts(d)
+        if case == "reused empty":
+            _meta_alerts(d, **REUSED)
+        elif case == "never downloaded empty":
+            _meta_alerts(d, **NEVER)
+        else:
+            m = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+            del m["sources"]["alerts"]
+            _set(d, "meta.json", m)
+    for html in _pages(d):
+        assert not any(x in html for x in NONE_PLAIN), case          # MOFA lists are full in this fixture
+        assert 'data-unknown="cdc"' in html and "無法判定" in html and "cannot be determined" in html.lower()
+        assert published.CDC_LEVELS_URL in html
+        assert "（0）" not in html.split("外交部")[0]                  # no CDC count of 0 either
+
+
+def test_static_pages_date_a_missing_level_in_reused_cdc_data(out_mofa):
+    d = out_mofa
+    a = json.loads((d / "alerts.json").read_text(encoding="utf-8"))
+    a["countries"] = {k: v for k, v in a["countries"].items() if v["max_level"] != 3}   # no level 3 in the kept data
+    a["country_count"] = len(a["countries"])
+    _set(d, "alerts.json", a)
+    _meta_alerts(d, **REUSED)
+    static, brief = _pages(d)
+    for html in (static, brief):
+        assert not any(x in html for x in NONE_PLAIN)
+        assert "10/8 09:00 的資料中沒有" in html and "None in the data of 10/8 09:00" in html
+        assert 'data-none="cdc"' not in html
+    assert "<b>Thailand</b>" in static                                   # the rest is still listed
+
+
+def test_static_pages_never_downloaded_but_populated_list_rows_and_no_dated_none(out_mofa):
+    d = out_mofa
+    a = json.loads((d / "alerts.json").read_text(encoding="utf-8"))
+    a["countries"] = {k: v for k, v in a["countries"].items() if v["max_level"] != 3}
+    a["country_count"] = len(a["countries"])
+    _set(d, "alerts.json", a)
+    _meta_alerts(d, **NEVER)
+    static, _ = _pages(d)
+    assert not any(x in static for x in NONE_PLAIN) and 'data-unknown="cdc"' in static
+    n2 = sum(1 for c in a["countries"].values() if c["max_level"] == 2)
+    assert n2 and f"疾管署旅遊疫情建議（{n2}）" in static
+
+
+def test_static_pages_say_unknown_not_none_without_mofa_data(out_mofa):
+    d = out_mofa
+    (d / "warnings.json").unlink()
+    for html in _pages(d):
+        assert 'data-unknown="mofa"' in html and 'data-none="mofa"' not in html
+        assert published.BOCA_URL in html
+    w = {"generated_at": "2026-10-08T12:00:00+08:00", "sources": {"mofa": {"fetched_at": "", "ok": False}},
+         "levels": {}, "countries": {}}
+    _set(d, "warnings.json", w)
+    for html in _pages(d):
+        assert 'data-unknown="mofa"' in html and 'data-none="mofa"' not in html
+
+
+def test_static_pages_trusted_empty_is_a_real_none(out_mofa):
+    d = out_mofa
+    _empty_alerts(d)
+    _meta_alerts(d, **FRESH)
+    static, brief = _pages(d)
+    assert 'data-none="cdc"' in static and "目前沒有" in static and "None at present" in static
+    assert 'data-unknown="cdc"' not in static and 'data-unknown="cdc"' not in brief
+
+
+def test_validate_rejects_a_plain_none_from_untrusted_data(out):
+    d = out
+    _empty_alerts(d)
+    _meta_alerts(d, **REUSED)
+    published.write(d)
+    assert not [e for e in validate.validate_dir(d) if "cannot support" in e]
+    for name in (published.STATIC_FILE, published.BRIEF_FILE):    # a page built by older code
+        p = d / name
+        p.write_text(p.read_text(encoding="utf-8").replace('data-unknown="cdc"', 'data-none="cdc"'), encoding="utf-8")
+    errs = validate.validate_dir(d)
+    assert any(e.startswith("static.html:") and "cannot support" in e for e in errs), errs
+    assert any(e.startswith("static-brief.html:") and "cannot support" in e for e in errs), errs
+
+
+def test_export_marks_alerts_json_with_its_download_record(out):
+    a = json.loads((out / "alerts.json").read_text(encoding="utf-8"))
+    m = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    assert a["source"] == {k: m["sources"]["alerts"][k] for k in ("fetched_at", "attempted_at", "ok", "degraded")}
+    a["source"]["ok"] = not a["source"]["ok"]
+    _set(out, "alerts.json", a)
+    assert any("alerts.json: source" in e for e in validate.validate_dir(out))
+
+
+def test_static_pages_survive_a_data_file_that_is_a_list(out_mofa):
+    (out_mofa / "alerts.json").write_text('[{"x": 1}]', encoding="utf-8")
+    static, brief = _pages(out_mofa)
+    assert 'data-unknown="cdc"' in static and 'data-unknown="cdc"' in brief

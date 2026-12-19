@@ -229,15 +229,23 @@ export function alertsShapeOk(a) {
  *  as a confident "none" (#41). Same 26 h as the freshness pill (cdcSourceState): the CDC runs twice a day. */
 export const ALERTS_STALE_HOURS = 26;
 /**
- * How old are the advisory levels on screen (#41, #48)? `at` = the last successful CDC download of the levels
- * (meta.json sources.alerts.fetched_at), or — for a meta.json without that block, or none at all — the time alerts.json
- * was published (generated_at, which is never earlier than the download). `stale`: at least ALERTS_STALE_HOURS old,
- * or no usable time at all (`unknown`). `failed`: meta.json says the latest download attempt failed (sources.alerts.ok).
- * `basis`: 'fetched' | 'published' | 'none'.
+ * How old are the advisory levels on screen (#41, #48), and may an empty answer be trusted (#41 r4)?
+ * The download record is meta.json sources.alerts, or — when meta.json could not be read — alerts.json's own copy of it
+ * (`source`, written with it by the pipeline). `at` = the last successful CDC download of the levels (its `fetched_at`),
+ * or, with no record at all (an older alerts.json and no meta.json), the time alerts.json was published (generated_at,
+ * which is never earlier than the download). `stale`: at least ALERTS_STALE_HOURS old, or no usable time (`unknown`).
+ * `failed`: the latest download attempt failed (ok:false). `reused`: the snapshot is not a successful download of the
+ * latest attempt (ok:false or degraded:true, e.g. a first run that never downloaded). `basis`: 'fetched' | 'published'
+ * | 'none'.
+ * `trusted` is THE rule for "none" / 0 on every page (and in pipeline/published.py for the pages without JavaScript):
+ * the record says the latest download succeeded and is not reused, and that download is under 26 h old. Otherwise
+ * `why` says why not: 'old' (a known download over 26 h ago), 'reused' (the latest update failed, or never
+ * succeeded), 'unverified' (no download record at all).
  */
 export function alertsFreshness(meta, alerts, now = Date.now()) {
-  const s = isObj(meta?.sources?.alerts) ? meta.sources.alerts : null;
+  const s = isObj(meta?.sources?.alerts) ? meta.sources.alerts : isObj(alerts?.source) ? alerts.source : null;
   const failed = s?.ok === false;
+  const reused = failed || s?.degraded === true;
   let at = NaN;
   let basis = 'none';
   if (s && ('fetched_at' in s || typeof s.ok === 'boolean')) {
@@ -247,7 +255,20 @@ export function alertsFreshness(meta, alerts, now = Date.now()) {
     at = typeof alerts?.generated_at === 'string' ? Date.parse(alerts.generated_at) : NaN;
     if (Number.isFinite(at)) basis = 'published';
   }
-  if (!Number.isFinite(at)) return { stale: true, unknown: true, at: NaN, ageH: null, failed, basis };
-  const ageH = Math.max(0, (now - at) / 3.6e6);
-  return { stale: ageH >= ALERTS_STALE_HOURS, unknown: false, at, ageH, failed, basis };
+  const unknown = !Number.isFinite(at);
+  const ageH = unknown ? null : Math.max(0, (now - at) / 3.6e6);
+  const stale = unknown || ageH >= ALERTS_STALE_HOURS;
+  const trusted = basis === 'fetched' && !reused && !stale;
+  const why = trusted ? '' : basis === 'fetched' && stale ? 'old' : reused ? 'reused' : 'unverified';
+  return { stale, unknown, at: unknown ? NaN : at, ageH, failed, reused, basis, trusted, why };
+}
+/**
+ * Can this alerts.json answer "which level is X?" at all (#41)? It must pass alertsShapeOk, and an EMPTY one (no
+ * countries) only counts when alertsFreshness says it is trusted: an empty snapshot the pipeline reused after a failed
+ * or never-successful download, or one with no download record, is no evidence of "no notices" (#41 r4) — the levels
+ * are unknown. A reused snapshot WITH rows is usable: shown with its date, never as a confident "none".
+ */
+export function alertsUsable(meta, alerts, now = Date.now()) {
+  if (!alertsShapeOk(alerts)) return false;
+  return Object.keys(alerts.countries).length > 0 || alertsFreshness(meta, alerts, now).trusted;
 }

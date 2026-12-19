@@ -943,6 +943,10 @@ def _epid_period(epid: dict) -> dict:
     return {"from": epid.get("window_start") or min(days), "to": max(days)} if days else {}
 
 
+# alerts.json "source": the download record of the CDC levels, copied from meta.json sources.alerts (#41 r4)
+ALERTS_SOURCE_KEYS = ("fetched_at", "attempted_at", "ok", "degraded")
+
+
 def build_meta(conn, generated_at: str, alerts: dict, epid: dict, flights_info: dict) -> dict:
     """generated_at is the publish (export) time only; each source's own clocks are in sources.<id> (#56)."""
     sa, se = db.get_source_state(conn, "alerts"), db.get_source_state(conn, "epidemics")
@@ -987,6 +991,10 @@ def export_all(conn, out_dir=None) -> dict:
     prev = C.load_json(out_dir / "flights.json", None)
     flights, finfo = build_flights(conn, gen, prev)
     meta = build_meta(conn, gen, alerts, epid, finfo)
+    # #41 r4: alerts.json carries its own download record (the same values as meta.json sources.alerts), so a page
+    # that could not read meta.json still tells a snapshot reused after a failed or never-successful download (an
+    # empty one is then no evidence of "no notices") from a fresh one
+    alerts["source"] = {k: meta["sources"]["alerts"].get(k) for k in ALERTS_SOURCE_KEYS}
 
     C.write_json(out_dir / "alerts.json", alerts)
     C.write_json(out_dir / "epidemics.json", epid)

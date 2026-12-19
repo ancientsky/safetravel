@@ -670,4 +670,18 @@ export default {
   cdc_stamp_never: 'Taiwan CDC data has not been downloaded successfully yet; time unknown (the latest update failed)',
   cdc_stamp_unknown: 'Taiwan CDC data time unknown',
   cdc_stamp_stale: 'Taiwan CDC data downloaded {time}; not updated for over a day',
+  // #41 r4: a snapshot reused after a failed Taiwan CDC update, or without a download record, never reads as "none"
+  m_levels_reused: ({ time }) => `The latest Taiwan CDC update failed; the levels below are from ${time} and may have changed. Check the Taiwan CDC website.`,
+  m_levels_unverified: ({ time }) => `The download time of the advisory levels cannot be confirmed (site data ${time}); the levels below may have changed. Check the Taiwan CDC website.`,
+  m_levels_unvouched: 'The latest Taiwan CDC update failed and no usable advisory levels are available, so destination levels cannot be determined (this does not mean there is no notice). Check the Taiwan CDC website.',
+  arr_levels_reused: ({ time }) => `The latest Taiwan CDC update failed: flight levels and the Level 2+ filter use the levels from ${time}, which may have changed. Check levels on the Taiwan CDC website:`,
+  arr_levels_unverified: ({ time }) => `The download time of the advisory levels cannot be confirmed (site data ${time}): flight levels and the Level 2+ filter may have changed. Check levels on the Taiwan CDC website:`,
+  arr_levels_unvouched: 'The latest Taiwan CDC update failed and no usable levels are available: the Level 2+ filter is paused and flights show no level. Check levels on the Taiwan CDC website:',
+  m_none_unsure: ({ time }) => `None in the data of ${time} (the latest update did not succeed; may have changed)`,
+  m_no_advisory_unsure: ({ time }) => `In the data of ${time}, Taiwan CDC listed no travel health notice for this destination; the latest update did not succeed and this may have changed. Check the Taiwan CDC website.`,
+  m_no_risky_unsure: ({ time }) => `By the levels of ${time}, no flights from level 2+ areas in the next 60 minutes; the latest update did not succeed — check the Taiwan CDC website.`,
+  arr_empty_risk_unsure: ({ time }) => `By the levels of ${time}, no flights from level 2+ areas in this window; the latest update did not succeed — check the Taiwan CDC website.`,
+  m_news_none_l2_unsure: ({ time }) => `By the levels of ${time}, no outbreak news from level 2+ countries (the latest update did not succeed).`,
+  levels_none_unknown: 'Cannot be determined (the time of the level data is unknown; check the Taiwan CDC website)',
+  m_no_level_unsure: 'No notice (unconfirmed)',
 };

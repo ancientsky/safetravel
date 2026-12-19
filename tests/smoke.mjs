@@ -3489,10 +3489,11 @@ async function run(browser) {
     await pm.goto(new URL('m.html?role=officer&lang=en&v=e2#/', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('#view-home .f-stamp', { timeout: 10000 });
     const emptyHome = await pm.locator('#view-home').textContent();
-    // old snapshot: valid file, CDC download 3 days ago → shown with its date, the zero is "in the old data of …"
+    // old snapshot: valid file, CDC download 3 days ago → shown with its date, the zero is "in the old data of …".
+    // An EMPTY old snapshot is no evidence of "none" at all (#41 r4): levels unknown, with the CDC link and retry.
     meta = { generated_at: t8(Date.now()), sources: { alerts: { url: 'x', fetched_at: t8(Date.now() - 3 * 86400000), ok: false, error: 'http' } } };
     await pm.goto(new URL(`m.html?role=public&v=s1#/c/${l2iso}`, BASE_URL).href, { waitUntil: 'load' });
-    await pm.waitForSelector('[data-testid="country-card"] [data-testid="levels-stale"]', { timeout: 10000 });
+    await pm.waitForSelector('[data-testid="country-card"] [data-testid="levels-failed"]', { timeout: 10000 });
     const staleEmpty = await cdcBlock();
     mode = 'valid';
     await pm.goto(new URL(`m.html?role=officer&lang=en&v=s2#/c/${l2iso}`, BASE_URL).href, { waitUntil: 'load' });
@@ -3524,11 +3525,11 @@ async function run(browser) {
     assert(retried.reqs >= 1 && retried.same && !retried.failed, `retry ${JSON.stringify(retried)}`);
     assert(!empty.failed && !empty.stale && /疾管署未列出此地/.test(empty.text), `valid empty card ${JSON.stringify(empty)}`);
     assert(/No flights from level 2\+ areas in the next 60/.test(emptyHome) && /None at the moment/.test(emptyHome) && !/could not be loaded/.test(emptyHome), `valid empty home ${emptyHome.slice(0, 200)}`);
-    assert(staleEmpty.stale && /舊資料中/.test(staleEmpty.text) && /停在 \d\d-\d\d \d\d:\d\d/.test(staleEmpty.text) && !/目前沒有/.test(staleEmpty.text), `stale empty ${JSON.stringify(staleEmpty)}`);
+    assert(staleEmpty.failed && !staleEmpty.stale && /cdc\.gov\.tw/.test(staleEmpty.link) && !/目前沒有|未列出此地/.test(staleEmpty.text), `stale empty (#41 r4: unknown) ${JSON.stringify(staleEmpty)}`);
     assert(staleL2.stale && /lvl-2/.test(staleL2.badge) && /stopped at \d\d-\d\d \d\d:\d\d/.test(staleL2.text), `stale L2 ${JSON.stringify(staleL2)}`);
     assert(paused.fail && paused.pressed === 'true' && paused.items > resumed.items && resumed.pressed === 'true' && autoReqs >= 1, `news filter ${JSON.stringify({ paused, resumed, autoReqs })}`);
     assert(!errs.length, errs[0]);
-    return `16 bad cases unknown (+officer home); retry ${retried.reqs} req → L2 in place; empty → real 0; stale dated; news L2+ paused (${paused.items}) → minute retry → filtered (${resumed.items})`;
+    return `16 bad cases unknown (+officer home); retry ${retried.reqs} req → L2 in place; empty → real 0; stale dated (empty stale = unknown); news L2+ paused (${paused.items}) → minute retry → filtered (${resumed.items})`;
   });
 
   await check('#41 r3 board: HTTP 500 / countries list / bad levels / missing countries keep both flights, pause a saved L2+ filter and link Taiwan CDC; a valid file a minute later restores the filter in place (fake clock); valid empty table = real 0; old snapshot dated', async () => {
@@ -3931,6 +3932,181 @@ async function run(browser) {
     assert(auEn.map((x) => x.id).join() === 'r3au2,r3au1,r3au3' && auEn[0].upd === 'Later update' && /Earlier report/.test(auEn[1].earlier) && /negative/.test(auEn[0].ex), `AU en ${JSON.stringify(auEn)}`);
     assert(!errs.length, errs[0]);
     return 'VN / US passages first (zh + en, 320 px fits); DO / TH-en: note + full text; GU not covered; AU: 12/11 update above 12/8 (both kept), measles after';
+  });
+
+  // ---- round 4, group 1 (#41 r4): a snapshot the pipeline reused after a failed Taiwan CDC update (meta.json
+  // sources.alerts ok:false / degraded:true), a first run that never downloaded, or no download record at all
+  // (meta.json HTTP 500) never reads as "none" / 0. The rule (util.js alertsFreshness().trusted): an empty answer is
+  // trusted only when the latest download succeeded, is not reused and is under 26 h old.
+  const r4Meta = (kind) => {
+    const now = Date.now();
+    if (kind === 'fresh') return freshMeta();
+    if (kind === 'reused') {
+      return { generated_at: t8(now), degraded: ['alerts'], sources: { alerts: { url: 'x', fetched_at: t8(now - 2 * 3600000), attempted_at: t8(now - 600000), ok: false,
+        error: 'download_failed', reason: 'HTTP 503', degraded: true } } };
+    }
+    if (kind === 'never') {
+      return { generated_at: t8(now), degraded: ['alerts'], sources: { alerts: { url: 'x', fetched_at: null, attempted_at: t8(now - 600000), ok: false,
+        error: 'download_failed', reason: 'HTTP 503', degraded: true } } };
+    }
+    throw new Error(kind);
+  };
+  const r4NoRow = 'IM'; // in countries.json, never in alerts.json
+
+  await check('#41 r4 quick check: a reused / never-downloaded / unrecorded EMPTY snapshot → "cannot be determined" on home, card, search, officer home and news filter (traveller + officer, zh + en, 390 px); a reused populated snapshot → levels shown, marked as reused, no plain "none"; recovery by the retry button', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let meta = 'reused';
+    let alerts = 'empty';
+    await pm.route('**/data/alerts.json*', (r) => jsonRoute(r3Alerts(alerts))(r));
+    await pm.route('**/data/meta.json*', (r) => (meta === '500' ? r.fulfill({ status: 500, body: 'down' }) : jsonRoute(r4Meta(meta))(r)));
+    await pm.route('**/data/arrivals.json*', (r) => jsonRoute(mDoc({ flights: [['r1', 'BR 381', 20, l2iso]] }))(r));
+    const NONE = /目前沒有|None at the moment|未列出此地|does not list|未來 60 分鐘沒有|No flights from level 2\+ areas in the next 60|無建議|No notice\b/;
+    const go = async (hash, role, lang, v) => {
+      await pm.goto(new URL(`m.html?role=${role}&lang=${lang}&v=${v}${hash}`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    };
+    const out = [];
+    let v = 0;
+    for (const m of ['reused', 'never', '500']) {
+      meta = m;
+      alerts = 'empty';
+      for (const role of ['public', 'officer']) {
+        for (const lang of ['zh', 'en']) {
+          const res = { m, role, lang };
+          await go(`#/c/${r4NoRow}`, role, lang, v++);
+          await pm.waitForSelector('[data-testid="country-card"] .c-block', { timeout: 10000 });
+          const card = await pm.evaluate(() => { const b = document.querySelector('[data-testid="country-card"] .c-block'); return { failed: !!b.querySelector('[data-testid="levels-failed"]'), text: b.textContent.replace(/\s+/g, ' ') }; });
+          res.card = card.failed && !NONE.test(card.text) ? '' : card.text.slice(0, 90);
+          await pm.evaluate(() => { location.hash = '#/'; });
+          await pm.waitForSelector('#view-home .m-sec', { timeout: 10000 });
+          if (role === 'officer') await pm.waitForSelector('#view-home [data-testid="risky-unknown"]', { timeout: 10000 }).catch(() => {});
+          const home = await pm.evaluate(() => ({ failed: !!document.querySelector('#view-home [data-testid="levels-failed"]'), text: document.querySelector('#view-home').textContent.replace(/\s+/g, ' ') }));
+          res.home = home.failed && !NONE.test(home.text) ? '' : home.text.slice(0, 120);
+          await pm.fill('#m-q', lang === 'en' ? 'Isle of Man' : '馬恩島');
+          await pm.waitForSelector(`#m-results li[data-iso="${r4NoRow}"]`, { timeout: 5000 });
+          const sr = await pm.locator(`#m-results li[data-iso="${r4NoRow}"]`).first().textContent();
+          res.search = NONE.test(sr) ? sr.replace(/\s+/g, ' ') : '';
+          await pm.fill('#m-q', '');
+          out.push(res);
+        }
+      }
+    }
+    // news "level 2+" filter with a reused empty snapshot: paused with every item, never "none"
+    meta = 'reused';
+    await go('#/news', 'public', 'zh', 'news');
+    await pm.waitForSelector('#view-news .n-item', { timeout: 10000 });
+    await pm.tap('#view-news [data-nrisk="1"]');
+    await pm.waitForSelector('#view-news [data-testid="news-filter-paused"]', { timeout: 5000 }).catch(() => {});
+    const news = await pm.evaluate(() => ({ paused: !!document.querySelector('#view-news [data-testid="news-filter-paused"]'), items: document.querySelectorAll('#view-news .n-item').length,
+      text: document.querySelector('#view-news').textContent }));
+    // reused POPULATED snapshot: the levels stay (L2 badge), marked as reused with the time of the kept data; a place
+    // without a row is "not listed in the data of <time>", never the plain "not listed" / "none"
+    alerts = 'valid';
+    const kept = HM8.format(Date.now() - 2 * 3600000);
+    const pop = [];
+    for (const lang of ['zh', 'en']) {
+      await go(`#/c/${l2iso}`, 'public', lang, `p${lang}`);
+      await pm.waitForSelector('[data-testid="country-card"] .c-level .badge', { timeout: 10000 });
+      const l2 = await pm.evaluate(() => { const b = document.querySelector('[data-testid="country-card"] .c-block'); return { badge: b.querySelector('.c-level .badge').className, notice: b.querySelector('[data-testid="levels-reused"]')?.textContent || '' }; });
+      await pm.evaluate((iso) => { location.hash = `#/c/${iso}`; }, r4NoRow);
+      await pm.waitForFunction((name) => document.querySelector('#view-card h2, #view-card h1')?.textContent.includes(name), lang === 'en' ? 'Isle of Man' : '馬恩島', { timeout: 10000 });
+      const none = await pm.locator('[data-testid="country-card"] .c-block').first().textContent();
+      await pm.evaluate(() => { location.hash = '#/'; });
+      await pm.waitForSelector('#view-home .m-sec', { timeout: 10000 });
+      const home = await pm.locator('#view-home').textContent();
+      pop.push({ lang, ok: /lvl-2/.test(l2.badge) && l2.notice.includes(kept) && (lang === 'en' ? /latest Taiwan CDC update failed/.test(l2.notice) : /最近一次更新失敗/.test(l2.notice))
+        && none.includes(kept) && /最近一次更新失敗|latest Taiwan CDC update failed/.test(home),
+      l2, none: none.replace(/\s+/g, ' ').slice(0, 140) });
+    }
+    // meta.json HTTP 500 + a full alerts.json without its own download record: levels shown, "download time cannot be
+    // confirmed", and a place without a row is dated, not the plain "not listed"
+    meta = '500';
+    const noRecord = structuredClone(realAlerts);
+    delete noRecord.source;
+    await pm.route('**/data/alerts.json*', (r) => jsonRoute(alerts === 'norecord' ? noRecord : r3Alerts(alerts))(r));
+    alerts = 'norecord';
+    await go(`#/c/${l2iso}`, 'public', 'en', 'u1');
+    await pm.waitForSelector('[data-testid="country-card"] [data-testid="levels-unverified"]', { timeout: 10000 }).catch(() => {});
+    const unv = await pm.evaluate(() => { const b = document.querySelector('[data-testid="country-card"] .c-block'); return { badge: b.querySelector('.c-level .badge')?.className || '', notice: b.querySelector('[data-testid="levels-unverified"]')?.textContent || '' }; });
+    await pm.evaluate((iso) => { location.hash = `#/c/${iso}`; }, r4NoRow);
+    await pm.waitForFunction(() => document.querySelector('#view-card .c-head h2')?.textContent.includes('Isle of Man'), null, { timeout: 10000 });
+    const unvNone = (await pm.locator('[data-testid="country-card"] .c-block').first().textContent()).replace(/\s+/g, ' ');
+    // recovery: reused empty → the pipeline recovers (fresh meta + full file) → the retry button brings the levels back in place
+    meta = 'reused';
+    alerts = 'empty';
+    await go(`#/c/${l2iso}`, 'officer', 'zh', 'rec');
+    await pm.waitForSelector('[data-testid="country-card"] [data-testid="levels-failed"]', { timeout: 10000 });
+    await pm.evaluate(() => { window.__keep = 1; });
+    meta = 'fresh';
+    alerts = 'valid';
+    await pm.tap('[data-testid="country-card"] [data-retry-alerts]');
+    const rec = await pm.waitForSelector('[data-testid="country-card"] .c-level .badge.lvl-2', { timeout: 10000 }).then(() => true, () => false);
+    const recState = { rec, same: await pm.evaluate(() => window.__keep === 1), notice: await pm.locator('[data-testid="country-card"] [data-testid="levels-reused"], [data-testid="country-card"] [data-testid="levels-failed"]').count() };
+    await ctx.close();
+    const bad = out.filter((o) => o.card || o.home || o.search);
+    assert(out.length === 12 && !bad.length, `empty snapshot read as "none": ${JSON.stringify(bad)}`);
+    assert(news.paused && news.items > 0 && !/目前沒有/.test(news.text), `news ${JSON.stringify({ ...news, text: news.text.slice(0, 100) })}`);
+    assert(pop.every((p) => p.ok), `reused populated ${JSON.stringify(pop)}`);
+    assert(recState.rec && recState.same && !recState.notice, `recovery ${JSON.stringify(recState)}`);
+    assert(/lvl-2/.test(unv.badge) && /cannot be confirmed/.test(unv.notice) && /In the data of \d\d-\d\d \d\d:\d\d/.test(unvNone), `meta 500 + full file ${JSON.stringify({ unv, unvNone: unvNone.slice(0, 160) })}`);
+    assert(!errs.length, errs[0]);
+    return `12 empty cases (reused / never / meta 500 × role × lang) unknown on card, home, search; news L2+ paused (${news.items}); reused populated: L2 kept + "reused ${kept}"; meta 500 + full file: L2 + "cannot be confirmed", dated none; retry → L2 in place`;
+  });
+
+  await check('#41 r4 board + map: a reused empty snapshot keeps the flights, pauses L2+ and shows the CDC link (no 0); the map tiles read "—" and the panel "unknown"; a reused populated snapshot filters with a "reused" bar', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 1280, height: 800 } });
+    let meta = 'reused';
+    let alerts = 'empty';
+    const errs = [];
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errs.push(e.message));
+    await p.addInitScript(() => localStorage.setItem('safetravel.arrivals.cfg', JSON.stringify({ risk: true, win: 60 })));
+    await p.route('**/data/alerts.json*', (r) => jsonRoute(r3Alerts(alerts))(r));
+    await p.route('**/data/meta.json*', (r) => (meta === '500' ? r.fulfill({ status: 500, body: 'down' }) : jsonRoute(r4Meta(meta))(r)));
+    await p.route('**/data/arrivals.json*', (r) => jsonRoute(mDoc({ flights: [['b2', 'BR 2', 20, l2iso], ['b1', 'CI 1', 25, l1iso]] }))(r));
+    const board = () => p.evaluate(() => {
+      const bar = document.querySelector('[data-testid="arrivals-levels-failed"]');
+      const l2 = document.querySelector('[data-testid="arrivals-l2"]');
+      return { rows: [...document.querySelectorAll('#arrivals .arr-row')].map((r) => r.dataset.id).sort().join(), bar: bar && !bar.hidden ? bar.dataset.state : '', text: bar?.textContent || '',
+        link: bar?.querySelector('a')?.href || '', l2: l2.hidden ? '' : l2.textContent.trim() };
+    });
+    const out = [];
+    for (const m of ['reused', 'never', '500']) {
+      meta = m;
+      await p.goto(new URL(`arrivals.html?v=${m}`, BASE_URL).href, { waitUntil: 'load' });
+      await p.waitForSelector('#arrivals .arr-row, #arrivals .arr-empty', { timeout: 15000 });
+      const s = await board();
+      out.push({ m, ok: s.rows === 'b1,b2' && s.bar === 'failed' && /cdc\.gov\.tw/.test(s.link) && s.l2 === '', s });
+    }
+    meta = 'reused';
+    alerts = 'valid';
+    await p.goto(new URL('arrivals.html?lang=en&v=pop', BASE_URL).href, { waitUntil: 'load' });
+    await p.waitForSelector('[data-testid="arrivals-levels-failed"]:not([hidden])', { timeout: 15000 });
+    const pop = await board();
+    // map page: tiles and the panel with the reused empty snapshot
+    alerts = 'empty';
+    await p.goto(new URL('./?v=map', BASE_URL).href, { waitUntil: 'load' });
+    await p.waitForSelector('[data-testid="legend-levels-failed"]', { timeout: 20000 });
+    const tiles = await p.evaluate(() => [...document.querySelectorAll('[data-testid^="tile-"] .tile-val')].slice(0, 4).map((b) => b.textContent.trim()));
+    await p.evaluate((iso) => window.__safetravel.openCountry(iso), l2iso);
+    await p.waitForSelector('[data-testid="country-panel"] [data-testid="panel-levels-failed"]', { timeout: 10000 });
+    const panel = await p.locator('[data-testid="country-panel"]').textContent();
+    // trip.html: the same empty reused snapshot = CDC data unavailable (notice), not a table of "no notice" rows
+    await p.goto(new URL('trip.html?v=r4', BASE_URL).href, { waitUntil: 'load' });
+    await p.waitForSelector('#notices .notice', { timeout: 15000 }).catch(() => {});
+    const trip = await p.locator('#notices').textContent();
+    await ctx.close();
+    const bad = out.filter((o) => !o.ok);
+    assert(!bad.length, `board: ${JSON.stringify(bad)}`);
+    assert(/疾管署旅遊疫情建議資料暫時無法載入/.test(trip), `trip notices: ${trip}`);
+    assert(pop.rows === 'b2' && pop.bar === 'stale' && /latest Taiwan CDC update failed/.test(pop.text), `reused populated board ${JSON.stringify(pop)}`);
+    assert(tiles.every((x) => x === '—'), `tiles ${tiles}`);
+    assert(!/未列出此地|does not list/.test(panel), `panel ${panel.slice(0, 160)}`);
+    assert(!errs.length, errs[0]);
+    return 'board: 3 empty cases keep 2 rows, L2+ paused, CDC link; reused populated filtered with a "latest update failed" bar; map tiles "—", panel unknown; trip.html: CDC data unavailable notice';
   });
 
   // #53: an English reader is told which text is a machine translation and which is the Chinese original shown because

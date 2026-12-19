@@ -208,7 +208,14 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   `onData` (m.html `applyNewData`, the board's refetch) new data is applied in place, keeping the card, scroll and
   focus, instead of reloading (#48). A file with no parseable time makes `arrivalsStale` return
   `{stale: true, unknown: true}` ("data time unknown", #42). `util.alertsShapeOk()` gates `state.setAlerts()`; a
-  malformed alerts.json counts as failed, so `levelsKnown()` is false everywhere (#41). `places.placesState()` /
+  malformed alerts.json counts as failed, so `levelsKnown()` is false everywhere (#41). One rule decides whether an
+  empty answer ("none" / 0) may be shown (#41 r4): `util.alertsFreshness().trusted` — the download record
+  (`meta.json` `sources.alerts`, else `alerts.json` `source`) says the latest download succeeded, is not reused and
+  is under 26 h old. `util.alertsUsable()` makes an EMPTY file that is not trusted count as failed (`levelsKnown()`
+  false, `state.levelsUnvouched()` for the wording); a populated untrusted file is `levelsState()` 'stale' with
+  `levelsWhy()` 'old' | 'reused' | 'unverified', and every zero goes through `state.noneKey()` (`_stale` / `_unsure`
+  / `levels_none_unknown`). trip.js uses `alertsUsable` too; `pipeline/published.py` `zero_state()` applies the same
+  rule to static.html and static-brief.html (`data-none` / `data-dated` / `data-unknown`, checked by validate). `places.placesState()` /
   `followPlaces()` let search boxes say "loading" / "failed" instead of "no results" (#47). The trip card's
   health picks clear on destination change, card close, 「清除勾選」 and the `safetravel:kiosk-reset` event that
   `osk.js` dispatches on its idle reset (#59). slide.js re-checks poster dates every 60 s (`DATE_CHECK_MS`) and at

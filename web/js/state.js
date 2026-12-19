@@ -1,5 +1,5 @@
 // Shared application state and a tiny event bus.
-import { levelNum, alertsShapeOk, alertsFreshness } from './util.js';
+import { levelNum, alertsShapeOk, alertsFreshness, alertsUsable } from './util.js';
 
 export const state = {
   lang: 'zh-Hant',
@@ -86,14 +86,17 @@ export const mofaMode = () => state.layer === 'mofa' && !!state.data.warnings;
 
 /**
  * alerts.json is loaded and complete (util.js alertsShapeOk): levelOf() 0 then means "no notice". False after a failed
- * load, and for a file that loaded but is malformed or incomplete (#41): levels are unknown, not 0.
+ * load, and for a file that loaded but is malformed or incomplete (#41): levels are unknown, not 0. Also false for an
+ * EMPTY file that the download record does not vouch for (util.js alertsUsable, #41 r4): a reused or never-downloaded
+ * empty snapshot is not "no notices anywhere".
  */
 const shapeSeen = new WeakMap();
-export function levelsKnown() {
+export function levelsKnown(now = Date.now()) {
   const a = state.data.alerts;
   if (!a || typeof a !== 'object') return false;
   if (!shapeSeen.has(a)) shapeSeen.set(a, alertsShapeOk(a));
-  return shapeSeen.get(a);
+  if (!shapeSeen.get(a)) return false;
+  return Object.keys(a.countries).length > 0 || alertsUsable(state.data.meta, a, now);
 }
 /** Store a downloaded alerts.json, only when it is valid (else null: levels unknown, #41). True when stored. */
 export function setAlerts(a) {
@@ -105,17 +108,38 @@ export function setAlerts(a) {
 }
 /**
  * The four states of the advisory levels on screen (#41): 'loading' (not downloaded yet), 'failed' (download failed,
- * or the file is malformed / truncated: levels unknown, never 0), 'stale' (a valid but old snapshot, util.js
- * alertsFreshness: show it with its date, never as a confident "none") and 'ok'. Only 'ok' may show a plain zero.
+ * the file is malformed / truncated, or an empty snapshot nobody vouches for: levels unknown, never 0), 'stale' (a
+ * usable snapshot that util.js alertsFreshness does not trust — old, reused after a failed update, or without a
+ * download record; levelsWhy() says which: shown with its date, never as a confident "none") and 'ok'. Only 'ok' may
+ * show a plain zero.
  */
 export function levelsState(now = Date.now()) {
-  if (!levelsKnown()) return state.alertsStatus === 'loading' && !state.data.alerts ? 'loading' : 'failed';
-  return alertsFreshness(state.data.meta, state.data.alerts, now).stale ? 'stale' : 'ok';
+  if (!levelsKnown(now)) return state.alertsStatus === 'loading' && !state.data.alerts ? 'loading' : 'failed';
+  return alertsFreshness(state.data.meta, state.data.alerts, now).trusted ? 'ok' : 'stale';
+}
+/** A valid but EMPTY alerts.json that the download record does not vouch for (#41 r4): levels unknown, and the notice
+ *  says the latest update failed rather than "could not be loaded". */
+export const levelsUnvouched = (now = Date.now()) => !!state.data.alerts && !levelsKnown(now);
+/** Why the levels on screen are 'stale' (#41 r4): 'old' | 'reused' | 'unverified' ('' when trusted). */
+export function levelsWhy(now = Date.now()) {
+  return alertsFreshness(state.data.meta, state.data.alerts, now).why;
+}
+/**
+ * The i18n key for a "none" / 0 sentence (#41 r4): `key` itself when the levels are trusted; `${key}_stale` for an old
+ * snapshot ("in the old data of <time>"); `${key}_unsure` for a reused or unrecorded one ("in the data of <time>, the
+ * latest update failed"). With no known data time a zero cannot be dated at all: 'levels_none_unknown' ("cannot be
+ * determined"). Use with levelsTime().at as {time}.
+ */
+export function noneKey(key, now = Date.now()) {
+  const f = alertsFreshness(state.data.meta, state.data.alerts, now);
+  if (f.trusted) return key;
+  if (f.unknown) return 'levels_none_unknown';
+  return f.why === 'old' ? `${key}_stale` : `${key}_unsure`;
 }
 /** Data time of the levels on screen (ms, NaN when unknown) and whether it comes from the CDC download or the publish. */
 export function levelsTime(now = Date.now()) {
   const f = alertsFreshness(state.data.meta, state.data.alerts, now);
-  return { at: f.at, basis: f.basis, failed: f.failed };
+  return { at: f.at, basis: f.basis, failed: f.failed, why: f.why };
 }
 /** Taiwan CDC's own page of travel health notice levels (shown when alerts.json could not be read). */
 export const CDC_LEVELS_URL = 'https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09';

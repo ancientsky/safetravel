@@ -142,8 +142,10 @@ async function main() {
   retryLevels = () => {
     if (levelsKnown()) return Promise.resolve(true);
     if (!busy) {
-      busy = getJSON('alerts.json', { fresh: true }).then((a) => {
+      // meta.json too: it decides whether an empty file can be trusted (#41 r4), and it may have failed at start
+      busy = Promise.all([getJSON('alerts.json', { fresh: true }), getJSON('meta.json', { fresh: true }).catch(() => null)]).then(([a, m]) => {
         if (levelsKnown()) return true;
+        if (isObj(m)) state.data.meta = m;
         if (!setAlerts(a)) return false;
         board.refresh();
         renderDataBar();
