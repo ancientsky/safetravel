@@ -409,7 +409,7 @@ echo "== safetravel-sync.sh check_release (what a new mirror release must hold)"
 sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only
 R=$W/release
 mkdir -p "$R/data/epidemics" "$R/slides"
-for f in index.html trip.html slide.html arrivals.html m.html help.html app.js styles.css data/static.html; do echo x > "$R/$f"; done
+for f in index.html trip.html slide.html arrivals.html m.html help.html app.js styles.css data/static.html data/sources.html; do echo x > "$R/$f"; done
 for f in data/meta.json data/epidemics.json data/alerts.json data/world.json slides/slides.json; do echo '{}' > "$R/$f"; done
 echo '{"CD": 1}' > "$R/data/epidemics/CD.json"
 python3 - "$R/data" <<'PY'
@@ -426,6 +426,9 @@ if ! grep -q 'differs from data/sources.json' "$W/log"; then ok "…without a wa
 echo '{"CD": 2}' > "$R/data/epidemics/CD.json"
 expect "a file that differs from sources.json: still accepted (GitHub's copy is served)" "$(rel)" "ok"
 if grep -q 'differs from data/sources.json: epidemics/CD.json' "$W/log"; then ok "…and named in a warning"; else no "warning text" "$(cat "$W/log")"; fi
+mv "$R/data/sources.html" "$W/sources.html.keep"
+expect "release without the readable list data/sources.html: refused (#57)" "$(rel)" "refused"
+mv "$W/sources.html.keep" "$R/data/sources.html"
 rm "$R/data/sources.json"
 expect "release without data/sources.json: refused" "$(rel)" "refused"
 if grep -q 'release is missing data/sources.json' "$W/log"; then ok "…naming it"; else no "missing text" "$(cat "$W/log")"; fi

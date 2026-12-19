@@ -108,6 +108,7 @@ st['release'] = os.path.basename(os.path.realpath(live)) if os.path.exists(live)
 st['data_generated_at'] = generated_at('data/meta.json')
 st['arrivals_generated_at'] = generated_at('data/arrivals.json')
 st['provenance'] = 'data/sources.json'   # served at /safetravel/data/sources.json: sources, versions, licences (#57)
+st['provenance_page'] = 'data/sources.html'   # the same list for people; every download on the site links to it (#57)
 if health:
     try:
         st['health'] = json.loads(health)
@@ -386,7 +387,7 @@ check_release() { # check_release <dir>
   local d=$1 f
   only_plain_files "$d" || return 1
   for f in index.html trip.html slide.html arrivals.html m.html help.html app.js styles.css data/meta.json data/epidemics.json data/alerts.json \
-           data/world.json data/sources.json data/static.html slides/slides.json; do
+           data/world.json data/sources.json data/sources.html data/static.html slides/slides.json; do
     [ -s "$d/$f" ] || { warn "release is missing $f"; return 1; }
   done
   python3 - "$d" <<'PY' || return 1

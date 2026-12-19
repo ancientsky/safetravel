@@ -223,7 +223,7 @@ the time from `meta.json`, so it is the same on every run. Keys: `generated_at`,
 `odbl-1.0`, `public-domain`, `apache-2.0`, `unknown`), `sources{id: {name_zh, name_en, url, licence,
 redistribution{zh, en}, version{zh, en}, attribution{zh, en}, fetched_at}}` (plus `attempted_at`, `ok`, `degraded` for
 cdc, mofa, mac, cwa and tdx) and `files[]`. It is the single provenance list of the site: the mirror's `status.json`
-points to it (`"provenance": "data/sources.json"`). Each file entry has `path`, `sources`, `licences`, plus `bytes`,
+points to it (`"provenance": "data/sources.json"`, and `"provenance_page": "data/sources.html"` for the readable page). Each file entry has `path`, `sources`, `licences`, plus `bytes`,
 `sha256`, `data_time`, `entries{rule_zh, rule_en, by_source}` (how each entry maps to a source) and, only when one of
 its sources is degraded, `degraded` (those source ids);
 directories (`epidemics/`, `travelmed/`) carry `files{name: {bytes, sha256}}` instead, and `arrivals.json` (not in git)

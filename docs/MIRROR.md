@@ -210,6 +210,7 @@ MIME 類型：網站需要 `.json`（`application/json`）、`.js`（`applicatio
   "data_generated_at": "2026-12-19T11:54:19+08:00",
   "arrivals_generated_at": "2026-12-19T15:30:00+08:00",
   "provenance": "data/sources.json",
+  "provenance_page": "data/sources.html",
   "health": {
     "status": "OK",
     "checked_at": "2026-12-19T15:29:42+08:00",
@@ -227,6 +228,7 @@ MIME 類型：網站需要 `.json`（`application/json`）、`.js`（`applicatio
 
 - `published_commit`／`published_seen_at`：GitHub Pages 公開站目前發布的提交，以及這台主機第一次看到它的時間（版本檢查用）。
 - `provenance`：資料來源與授權清單的位置（`/safetravel/data/sources.json`，每個來源的授權、版本、標示方式與下載時間，以及每個檔案的大小、SHA-256 與來源）。
+- `provenance_page`：同一份清單的可讀版（`/safetravel/data/sources.html`，站上每個下載按鈕旁都連到這一頁）；新版本缺這個檔案時鏡像拒絕上線。
 - `health`：與 `--check` 相同的逐項判斷（見下）。
 
 ### 監控（`--check`）
