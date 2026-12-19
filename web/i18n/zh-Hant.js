@@ -667,4 +667,18 @@ export default {
   cdc_stamp_never: '疾管署資料尚未成功下載，時間未知（最近一次更新失敗）',
   cdc_stamp_unknown: '疾管署資料時間未知',
   cdc_stamp_stale: '疾管署資料 {time} 下載，已超過一天沒有更新',
+  // #41 r4: a snapshot reused after a failed Taiwan CDC update, or without a download record, never reads as "none"
+  m_levels_reused: ({ time }) => `疾管署最近一次更新失敗，以下沿用 ${time} 的分級資料，可能已變動；請以疾管署網站為準。`,
+  m_levels_unverified: ({ time }) => `無法確認疫情分級資料的下載時間（網站資料 ${time}），以下等級可能已變動；請以疾管署網站為準。`,
+  m_levels_unvouched: '疾管署最近一次更新失敗，暫無可用的疫情分級資料，無法判定各地的等級（不代表沒有建議）；請以疾管署網站為準。',
+  arr_levels_reused: ({ time }) => `疾管署最近一次更新失敗，班機等級與「第二級以上」篩選沿用 ${time} 的分級資料，可能已變動。分級請查疾管署網站：`,
+  arr_levels_unverified: ({ time }) => `無法確認疫情分級資料的下載時間（網站資料 ${time}），班機等級與「第二級以上」篩選可能已變動。分級請查疾管署網站：`,
+  arr_levels_unvouched: '疾管署最近一次更新失敗，暫無可用的分級資料：「第二級以上」篩選暫停，班機不顯示等級。分級請查疾管署網站：',
+  m_none_unsure: ({ time }) => `${time} 的資料中沒有（最近一次更新未成功，可能已變動）`,
+  m_no_advisory_unsure: ({ time }) => `${time} 的資料中疾管署未列出此地的旅遊疫情建議；最近一次更新未成功，可能已變動，請以疾管署網站為準。`,
+  m_no_risky_unsure: ({ time }) => `依 ${time} 的分級資料，未來 60 分鐘沒有第二級以上地區的班機；最近一次更新未成功，請以疾管署網站為準。`,
+  arr_empty_risk_unsure: ({ time }) => `依 ${time} 的分級資料，此時段沒有第二級以上地區的班機；最近一次更新未成功，請以疾管署網站為準。`,
+  m_news_none_l2_unsure: ({ time }) => `依 ${time} 的分級資料，沒有第二級以上地區的疫情快訊（最近一次更新未成功）。`,
+  levels_none_unknown: '無法判定（分級資料時間不明，請以疾管署網站為準）',
+  m_no_level_unsure: '無建議（待確認）',
 };

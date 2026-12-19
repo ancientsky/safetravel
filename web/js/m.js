@@ -6,6 +6,7 @@
 // index (places.js) only when a view needs them. Every data string is escaped (esc) before it reaches innerHTML.
 import {
   state, levelOf, groupAlerts, warnLevel, warningOf, warnAreasAbove, levelsKnown, setAlerts, levelsState, levelsTime, CDC_LEVELS_URL,
+  noneKey, levelsUnvouched,
 } from './state.js';
 import {
   setLang, getLang, isEn, t, applyStatic, bindData, countryName, countryAltName, diseaseName, levelShort, levelFull,
@@ -88,15 +89,23 @@ function needWarnings(force = false) {
   if (state.data.warnings || cache.has('warnings.json') || (!force && Date.now() - warningsFailedAt < 60_000)) return;
   getJSON('warnings.json', { fresh: force }).then((w) => { state.data.warnings = w; warningsFailedAt = 0; rerender(); }, () => { warningsFailedAt = Date.now(); rerender(); });
 }
-/** alerts.json failed at start: levels are unknown (not "none"); retried every minute and from the notice's button. */
+/**
+ * Levels unknown (alerts.json failed, malformed, or an empty snapshot the download record does not vouch for, #41 r4):
+ * retried every minute and from the notice's button. meta.json is fetched again too: it decides whether a file is
+ * trusted (#41 r4), and it may itself have failed at start. One request at a time.
+ */
+let alertsRetrying = false;
 function retryAlerts() {
-  if (levelsKnown() || cache.has('alerts.json')) return;
-  getJSON('alerts.json', { fresh: true }).then((a) => {
+  if (levelsKnown() || alertsRetrying) return;
+  alertsRetrying = true;
+  const fresh = { fresh: true };
+  Promise.all([getJSON('alerts.json', fresh), getJSON('meta.json', fresh).catch(() => null)]).then(([a, m]) => {
+    if (m) state.data.meta = m;
     if (!setAlerts(a)) return; // (getJSON already rejected anything malformed)
     countryIndex = null; // search names come from alerts.json too
     rerender();
     renderDataBar();
-  }, () => { rerender(); });
+  }, () => { rerender(); }).finally(() => { alertsRetrying = false; });
 }
 function needRecent(force = false) {
   if (recent || cache.has('epidemics-recent.json')) return;
@@ -241,7 +250,9 @@ function needArrivals(force = false) {
 // ---------------------------------------------------------------- small renderers
 const lvlBadge = (iso, cls = '') => {
   const l = levelOf(iso);
-  return l ? badge(l, levelShort(l), cls) : `<span class="badge ${esc(cls)}">${esc(t(levelsKnown() ? 'm_no_level' : 'm_level_unknown'))}</span>`;
+  // a zero from a snapshot that is not trusted (old / reused, #41 r4) is not a plain "no notice"
+  const key = !levelsKnown() ? 'm_level_unknown' : levelsState() === 'ok' ? 'm_no_level' : 'm_no_level_unsure';
+  return l ? badge(l, levelShort(l), cls) : `<span class="badge ${esc(cls)}">${esc(t(key))}</span>`;
 };
 const chip = (iso, extra = '') => `<button type="button" class="m-chip" data-iso="${esc(iso)}"><i class="dot lvl-${levelOf(iso)}" aria-hidden="true"></i>${
   esc(countryName(iso))}${extra}</button>`;
@@ -252,24 +263,32 @@ const statusText = (f) => {
 };
 
 /** Levels unknown (alerts.json failed): say so, link Taiwan CDC's own list and offer a retry — never "none". */
-const levelsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="status" data-testid="levels-failed"><p>${esc(t('m_levels_failed'))}</p><p class="m-fail-act"><a href="${
+const levelsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="status" data-testid="levels-failed"><p>${esc(t(levelsUnvouched() ? 'm_levels_unvouched' : 'm_levels_failed'))}</p><p class="m-fail-act"><a href="${
   esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a><button type="button" class="m-link-btn" data-retry-alerts>${esc(t('m_retry'))}</button></p></div>`;
 /** The outbreak news file failed or is malformed (#41): one notice with a retry everywhere, never "no news". */
 const newsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="status" data-testid="news-failed"><p>${esc(t('m_news_failed'))}</p><p class="m-fail-act"><button type="button" class="m-link-btn" data-retry-news>${
   esc(t('m_retry'))}</button></p></div>`;
-/** Levels from an old snapshot (#41): shown with their date, never as current; official list + "check again". */
+/**
+ * Levels from a snapshot that is not trusted (#41): shown with their date, never as current; official list + "check
+ * again". The wording says why (state.js levelsWhy, #41 r4): an old snapshot ("stopped at <time>", levels-stale), one
+ * reused after a failed update ("the latest update failed, showing the data of <time>", levels-reused) or one without a
+ * download record (levels-unverified).
+ */
 function levelsStale(cls = 'm-empty') {
-  const { at } = levelsTime();
-  return `<div class="${esc(cls)} m-fail m-stale" role="status" data-testid="levels-stale"><p>${esc(t('m_levels_stale', { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') }))}</p><p class="m-fail-act"><a href="${
+  const { at, why } = levelsTime();
+  const time = Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown');
+  const kind = why === 'reused' ? 'reused' : why === 'unverified' ? 'unverified' : 'stale';
+  return `<div class="${esc(cls)} m-fail m-stale" role="status" data-testid="levels-${kind}"><p>${esc(t(`m_levels_${kind}`, { time }))}</p><p class="m-fail-act"><a href="${
     esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a><button type="button" class="m-link-btn" data-refresh-data>${esc(t('m_data_refresh'))}</button></p></div>`;
 }
 /** The levels notice for the current state ('' when the levels are current). */
 const levelsNotice = (cls) => { const st = levelsState(); return st === 'stale' ? levelsStale(cls) : st === 'ok' ? '' : levelsFailed(cls); };
-/** "As of <date>" wording for a zero from an old snapshot, else the plain zero (#41). */
+/** A "none" / 0 sentence: plain only for trusted levels, else dated or "cannot be determined" (state.js noneKey). */
 function noneText(key) {
-  if (levelsState() !== 'stale') return t(key);
+  const k = noneKey(key);
+  if (k === key) return t(key);
   const { at } = levelsTime();
-  return t(`${key}_stale`, { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') });
+  return t(k, { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') });
 }
 /** Link to the airport's own flight information (#42). */
 const officialFlights = (code = app.fcfg.airport) => `<a href="${esc(officialFlightsUrl(code))}" target="_blank" rel="noopener noreferrer" data-testid="m-flights-official">${esc(t('arr_official'))} ↗</a>`;

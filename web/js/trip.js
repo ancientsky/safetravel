@@ -1,6 +1,6 @@
 // trip.html — 出國前旅遊安全查詢: MOFA/MAC travel warnings and Taiwan CDC travel health notices,
 // side by side per destination (never merged into one score).
-import { $, storageGet, storageSet, reducedMotion, cdcSourceState, alertsShapeOk } from './util.js';
+import { $, storageGet, storageSet, reducedMotion, cdcSourceState, alertsShapeOk, alertsUsable } from './util.js';
 import {
   initLang, setLang, isEn, t, applyStatic, bindLevels, fmtStamp, fmtDay, mofaShort, cdcShort,
 } from './trip-i18n.js';
@@ -330,13 +330,15 @@ async function main() {
   app.meta = val(m);
   const warnings = val(w);
   // an alerts.json that loaded but is incomplete or malformed counts as missing: CDC levels unknown, not 0 (#41)
-  const alerts = alertsShapeOk(val(a)) ? val(a) : null;
+  // … and an empty one that the download record does not vouch for (reused after a failed update, never downloaded,
+  // no record) is no evidence of "no notices": CDC levels unknown too (#41 r4, util.js alertsUsable)
+  const alerts = alertsUsable(app.meta, val(a)) ? val(a) : null;
   if (!warnings) { console.warn('trip: warnings.json unavailable', w.reason); notice('notice_no_warnings'); }
   if (!alerts) { console.warn('trip: alerts.json unavailable', a.reason || 'malformed'); notice('notice_no_alerts'); }
   if (!warnings && !alerts) notice('notice_failed');
   // why a file is missing, for the research CSV's reason columns (#46)
   const why = (r, ok) => (ok ? 'ok' : r.status === 'rejected' ? 'load_failed' : 'malformed');
-  const state = { warnings: why(w, !!warnings), alerts: why(a, !!alerts) };
+  const state = { warnings: why(w, !!warnings), alerts: alertsShapeOk(val(a)) && !alerts ? 'load_failed' : why(a, !!alerts) };
   app.model = buildModel({ warnings, alerts, countries: val(c), meta: app.meta, state });
   bindLevels(warnings, alerts);
   search.setModel(app.model);

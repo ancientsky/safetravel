@@ -152,8 +152,17 @@ def _alert_items(v, where, alerts, diseases):
 
 def check_alerts(v: V, a):
     w = "alerts.json"
-    if not v.keys(w, a, ["generated_at", "levels", "diseases", "global", "country_count", "countries", "unmapped"]):
+    if not v.keys(w, a, ["generated_at", "levels", "diseases", "global", "country_count", "countries", "unmapped"], ["source"]):
         return
+    if "source" in a:  # #41 r4: the download record of the levels (export.ALERTS_SOURCE_KEYS), checked against meta.json
+        s = a["source"]
+        if v.keys(w + ".source", s, ["fetched_at", "attempted_at", "ok", "degraded"]):
+            for k in ("ok", "degraded"):
+                if not isinstance(s[k], bool):
+                    v.err(w + ".source", f"{k} must be true or false")
+            for k in ("fetched_at", "attempted_at"):
+                if s[k] is not None:
+                    v.pat(w + ".source", s[k], TS, k)
     v.pat(w, a["generated_at"], TS, "generated_at")
     if v.keys(w + ".levels", a["levels"], ["1", "2", "3"]):
         for k, lv in a["levels"].items():
@@ -1019,6 +1028,8 @@ def check_malaria(v: V, doc, travelmed) -> None:
         _mal_entry(v, f"{w}.countries[{iso}]", e, False)
 
 
+# the plain "none" of pages built before #60 r4 (no data-none / data-unknown marks)
+OLD_NONE = ("<p>目前沒有</p>", "<p>None at present.</p>", '<p>目前沒有 <span lang="en">None at present</span></p>')
 STATIC_TIME = re.compile(r'<meta name="safetravel-data-time" content="([^"]*)">')
 
 
@@ -1029,6 +1040,11 @@ def check_published(v: V, d: Path, meta: dict) -> None:
     from . import published as P
     gen = meta.get("generated_at")
     bad = sorted(k for k, x in (meta.get("sources") or {}).items() if isinstance(x, dict) and x.get("degraded") and k in ("alerts", "epidemics"))
+    al, wa = P._load(d / "alerts.json"), P._load(d / "warnings.json")
+    zero = [("cdc", P.cdc_zero_state(meta, al)), ("mofa", P.mofa_zero_state(meta, wa))]
+    al, wa = al if isinstance(al, dict) else {}, wa if isinstance(wa, dict) else {}
+    l3, l2, red, orange = (not P._cdc_rows(al, 3), not P._cdc_rows(al, 2), not P._mofa_rows(wa, 4), not P._mofa_rows(wa, 3))
+    empty = {"cdc": {P.STATIC_FILE: l3 or l2, P.BRIEF_FILE: l3 or l2}, "mofa": {P.STATIC_FILE: red or orange, P.BRIEF_FILE: red}}
     for name in (P.STATIC_FILE, P.BRIEF_FILE):
         sp = d / name
         if not sp.is_file():
@@ -1043,6 +1059,15 @@ def check_published(v: V, d: Path, meta: dict) -> None:
             v.err(name, "must work without JavaScript: no script, inline style or event handler")
         if "Content-Security-Policy" not in html:
             v.err(name, "no Content-Security-Policy meta")
+        # #60 r4: an empty list says "none" (data-none) only when the data can support it (published.zero_state, the
+        # rule of util.js alertsFreshness().trusted); otherwise "cannot be determined" (data-unknown) or a dated "none"
+        for src, zs in zero:
+            if zs[0] != "ok" and f'data-none="{src}"' in html:
+                v.err(name, f"says 'none' for {src} although the data cannot support it ({zs[0]}; rebuild: python -m pipeline static)")
+            if zs[0] == "unknown" and empty[src][name] and f'data-unknown="{src}"' not in html:
+                v.err(name, f"{src} data is missing or unvouched but the page does not say it cannot be determined (rebuild: python -m pipeline static)")
+        if any(zs[0] != "ok" for _, zs in zero) and any(x in html for x in OLD_NONE):
+            v.err(name, "says 'none' (older page) although the data cannot support it (rebuild: python -m pipeline static)")
         if bad and 'role="status"' not in html:  # #56: a reused CDC snapshot is marked on the page without JavaScript too
             v.err(name, f"meta.json marks {bad} degraded but the page does not say the data is reused (rebuild: python -m pipeline static)")
     w = P.SOURCES_FILE
@@ -1203,6 +1228,12 @@ def validate_dir(d: Path) -> list[str]:
                 v.err("meta.json", "counts.countries_with_alerts does not match alerts.json")
             if c.get("epidemic_items") != len(data["epidemics"].get("items", [])):
                 v.err("meta.json", "counts.epidemic_items does not match epidemics.json")
+    if {"meta", "alerts"} <= set(data) and isinstance(data["alerts"], dict) and isinstance(data["alerts"].get("source"), dict):
+        ms = ((data["meta"] or {}).get("sources") or {}).get("alerts") if isinstance(data["meta"], dict) else None
+        if isinstance(ms, dict):  # #41 r4: one download record, the same in both files
+            diff = [k for k, x in data["alerts"]["source"].items() if ms.get(k) != x]
+            if diff:
+                v.err("alerts.json", f"source {diff} differs from meta.json sources.alerts (re-export)")
     if "meta" in data and isinstance(data["meta"], dict):
         check_published(v, d, data["meta"])
     p = d / "arrivals.json"  # optional: published by arrivals.yml, never committed

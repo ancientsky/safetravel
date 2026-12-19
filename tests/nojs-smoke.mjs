@@ -19,9 +19,18 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 const PAGES = ['', 'trip.html', 'arrivals.html', 'm.html', 'malaria.html', 'slide.html'];
 
 // a degraded copy of the generated pages (published.py on a copy of web/data; the real files are not touched)
-function degradedPages() {
+// #60 r4 variants: 'empty' (the reused snapshot has no countries), 'nol3' (no level 3 in the reused data), 'missing'
+// (no alerts.json and no warnings.json at all)
+function degradedPages(variant = '') {
   const d = mkdtempSync(join(tmpdir(), 'st-nojs-'));
   for (const f of ['meta.json', 'alerts.json', 'warnings.json']) copyFileSync(join(ROOT, 'web/data', f), join(d, f));
+  if (variant === 'empty' || variant === 'nol3') {
+    const al = JSON.parse(readFileSync(join(d, 'alerts.json'), 'utf8'));
+    al.countries = variant === 'empty' ? {} : Object.fromEntries(Object.entries(al.countries).filter(([, c]) => c.max_level !== 3));
+    al.country_count = Object.keys(al.countries).length;
+    writeFileSync(join(d, 'alerts.json'), JSON.stringify(al));
+  }
+  if (variant === 'missing') { rmSync(join(d, 'alerts.json')); rmSync(join(d, 'warnings.json')); }
   const meta = JSON.parse(readFileSync(join(d, 'meta.json'), 'utf8'));
   const a = meta.sources.alerts;
   Object.assign(a, { ok: false, error: 'download_failed', reason: 'download failed: HTTP 503', degraded: true,
@@ -93,6 +102,38 @@ for (const vp of [{ width: 320, height: 640 }, { width: 390, height: 844 }]) {
   ok(await pg.locator('main[lang="zh-Hant"] [data-testid=static-degraded]').isVisible() && await pg.locator('main[lang="en"] [data-testid=static-degraded]').isVisible(),
     `${vp.width}px degraded: static.html marks it in both languages`);
   await ctx.close();
+}
+
+// #60 r4: missing data, or an empty / partial snapshot reused after a failed update, never reads "none" / 0 without
+// JavaScript: "cannot be determined" with the official link, or a "none" dated with the time of the kept data
+const NONE = /目前沒有|None at present/;
+for (const variant of ['empty', 'nol3', 'missing']) {
+  const pages = degradedPages(variant);
+  for (const vp of [{ width: 320, height: 640 }, { width: 390, height: 844 }]) {
+    const ctx = await b.newContext({ javaScriptEnabled: false, viewport: vp, isMobile: true, hasTouch: true });
+    const pg = await ctx.newPage();
+    await pg.route('**/data/static-brief.html', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: pages.brief }));
+    await pg.route('**/data/static.html', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: pages.static }));
+    for (const p of ['m.html', 'data/static.html']) {
+      await pg.goto(base + p);
+      const root = p === 'm.html' ? pg.frameLocator('iframe.noscript-brief') : pg;
+      const text = (await root.locator('body').textContent().catch(() => '')) || '';
+      const name = `${vp.width}px #60 r4 ${variant} ${p === 'm.html' ? 'noscript brief' : 'static.html'}`;
+      ok(!NONE.test(text), `${name}: no plain "none"`);
+      if (variant === 'nol3') {
+        ok(/12\/18 21:17 的資料中沒有/.test(text) && /None in the data of 12\/18 21:17/.test(text), `${name}: level 3 "none" dated with the kept data (zh + en)`);
+      } else {
+        const unk = root.locator('[data-unknown="cdc"]').first();
+        ok(await unk.isVisible().catch(() => false) && /無法判定/.test(text) && /Cannot be determined/.test(text), `${name}: CDC "cannot be determined" visible (zh + en)`);
+        ok(await root.locator('[data-unknown="cdc"] a[href^="https://www.cdc.gov.tw/"]').count() > 0, `${name}: official CDC link next to it`);
+        ok(!/（0）|\(0\)/.test(text.split(/外交部|MOFA/)[0]), `${name}: no CDC count of 0`);
+      }
+      if (variant === 'missing') ok(await root.locator('[data-unknown="mofa"] a[href^="https://www.boca.gov.tw/"]').count() > 0, `${name}: MOFA "cannot be determined" + official link`);
+      const sw = await (p === 'm.html' ? pg.evaluate(() => document.documentElement.scrollWidth) : pg.evaluate(() => document.documentElement.scrollWidth));
+      ok(sw <= vp.width + 1, `${name}: no horizontal scroll (${sw})`);
+    }
+    await ctx.close();
+  }
 }
 await b.close();
 console.log(`nojs smoke: ${fails ? `FAILED ${fails}` : 'all passed'}`);

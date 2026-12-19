@@ -95,6 +95,12 @@ Rules:
   - `applied_to_all` is always `false` (kept for compatibility). A country CDC does not list has no entry.
 - `country_count` is the number of keys in `countries`; validate fails when it differs, and pages use it to catch a
   cut-off file.
+- `source` (#41 r4, added by every export): `{fetched_at, attempted_at, ok, degraded}`, the same values as
+  `meta.json` `sources.alerts` (validate fails when they differ). Pages that could not read `meta.json` use it to tell
+  a reused or never-downloaded snapshot from a fresh one. An empty `countries` map counts as "no notices" only when
+  this record (or `meta.json`'s) says the latest download succeeded, is not reused and is under 26 h old
+  (`util.alertsFreshness().trusted`); otherwise the levels are unknown. A populated untrusted file is shown with its
+  date, never as a plain "none".
 - Resolution (`export.resolve_alerts`), per (disease, ISO or area, areaDetail): a row whose `effective` is still in the
   future (Asia/Taipei) is not current yet and takes over on the first export at or after that time; among the others
   the latest `effective` wins; on an equal `effective` a row first seen in a later download (`first_seen`) wins, then
@@ -207,7 +213,11 @@ allows `frame-src 'self'`), above the link to `static.html`. Both languages, no 
 `<base target="_top">` so its links open in the whole window. It shows the publish time, the CDC download time and
 latest effective date (`meta.json` `sources.alerts.period.to`), the MOFA time (未知 / unknown when not known), one
 `role="status"` note per degraded CDC or MOFA source ("疾管署：沿用 M/D HH:MM 的資料（最近一次更新失敗）" /
-"Taiwan CDC: showing data from M/D HH:MM (the latest update failed)"), the CDC level 3 list, the number of level 2
+"Taiwan CDC: showing data from M/D HH:MM (the latest update failed)"), an empty list worded by `published.zero_state`
+(#60 r4, the rule of `util.alertsFreshness().trusted`): `data-none` "目前沒有 / None at present" only for trusted
+data, `data-dated` "M/D HH:MM 的資料中沒有…" for reused data with a known time, `data-unknown` "無法判定…" plus the
+official link for missing data or an empty unvouched snapshot (counts read "—"); validate rejects a page whose
+wording the data cannot support, the CDC level 3 list, the number of level 2
 places, the MOFA red list and links to the official pages, `static.html` and `sources.json`. The drill keeps it under
 40 KB.
 

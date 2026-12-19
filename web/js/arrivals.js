@@ -3,7 +3,7 @@
 // chosen Taiwan airport / checkpoint, with the origin country's advisory level, plus a map layer of their routes.
 // Data: data/arrivals.json (docs/ARRIVALS.md), published every 10 min (30 min at night) outside git.
 import {
-  state, emit, levelOf, groupAlerts, isBackgroundRow, levelsKnown, levelsState, levelsTime, CDC_LEVELS_URL,
+  state, emit, levelOf, groupAlerts, isBackgroundRow, levelsKnown, levelsState, levelsTime, CDC_LEVELS_URL, noneKey, levelsUnvouched,
 } from './state.js';
 import {
   t, isEn, countryName, diseaseName, badge, levelShort,
@@ -192,8 +192,9 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     root.classList.toggle('levels-unknown', !known);
     root.classList.toggle('levels-stale', st === 'stale');
     const show = st === 'failed' || st === 'stale';
-    const at = show ? levelsTime().at : NaN;
-    const key = show ? `${st}|${isEn() ? 'en' : 'zh'}|${at}` : '';
+    const { at: at0, why } = levelsTime();
+    const at = show ? at0 : NaN;
+    const key = show ? `${st}|${why}|${levelsUnvouched()}|${isEn() ? 'en' : 'zh'}|${at}` : '';
     if (levelsBar.dataset.key === key) return; // rebuilt only when it appears, goes or changes language / time
     levelsBar.dataset.key = key;
     levelsBar.dataset.state = st;
@@ -206,7 +207,9 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     a.rel = 'noopener noreferrer';
     a.textContent = `${t('m_cdc_official')} ↗`;
     // an old snapshot (#41): the levels are still shown and filtered, with their date, never as current
-    const msg = st === 'stale' ? t('arr_levels_stale', { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') }) : t('arr_levels_failed');
+    // … reused after a failed update, or without a download record, says so (#41 r4)
+    const kind = why === 'reused' ? 'reused' : why === 'unverified' ? 'unverified' : 'stale';
+    const msg = st === 'stale' ? t(`arr_levels_${kind}`, { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') }) : t(levelsUnvouched() ? 'arr_levels_unvouched' : 'arr_levels_failed');
     levelsBar.append(`${msg} `, a);
   }
   function renderL2(n) {
@@ -596,7 +599,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
       </section>` : '';
     body.innerHTML = `${q ? `<p class="arr-found mono">${esc(t('arr_find_count', { q, n: up.length + past.length + cancelled.length }))}</p>` : ''}<p class="arr-summary"><span>${esc(t('arr_count', { up: up.length, past: past.length }))}</span></p>${
       empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : arrivalsStale(data, now).stale ? t('m_flights_stale_none') // old or undated snapshot: never "none" (#42)
-        : cfg.risk && levelsKnown() ? (levelsState(now) === 'stale' ? t('arr_empty_risk_stale', { time: dayHm(levelsTime(now).at, now) }) : t('arr_empty_risk')) : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
+        : cfg.risk && levelsKnown() ? t(noneKey('arr_empty_risk', now), { time: Number.isFinite(levelsTime(now).at) ? dayHm(levelsTime(now).at, now) : t('m_time_unknown') }) : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
       empty ? '' : section('upcoming', 'next', up) + section('arrived', 'past', past) + cancelledSec}`;
     fitChips();
     if (inBody && !body.contains(document.activeElement)) {

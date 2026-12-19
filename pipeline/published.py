@@ -190,6 +190,11 @@ def _load(p: Path):
         return None
 
 
+def _obj(x) -> dict:
+    """A data file that is not a JSON object counts as missing."""
+    return x if isinstance(x, dict) else {}
+
+
 def _data_time(p: Path) -> str | None:
     """The file's own time stamp (generated_at, else fetched_at), or None."""
     if p.suffix != ".json":
@@ -360,9 +365,96 @@ def _mofa_rows(warn: dict, level: int) -> list[dict]:
     return out
 
 
-def _list(rows: list[dict], lang: str, kind: str) -> str:
+# ------------------------------------------------------------------ #41 r4 / #60: may an empty list say "none"?
+STALE_HOURS = 26  # util.js ALERTS_STALE_HOURS
+
+
+def zero_state(doc_ok: bool, rec, empty: bool, ref: str | None, max_age_h: float | None = STALE_HOURS) -> tuple[str, str]:
+    """THE rule of util.js alertsFreshness().trusted / alertsUsable, applied when the pages are generated, for one
+    source's lists. Returns (state, time of the kept data as "M/D HH:MM" or ""):
+
+    - "ok": the download record `rec` says the latest download succeeded (ok not false), is not reused (degraded not
+      true) and has a download time (fetched_at), under `max_age_h` older than the publish time `ref` — an empty
+      list is a real "none" (目前沒有 / None at present);
+    - "dated": usable data that is not trusted (reused after a failed update, or old) with a known download time — an
+      empty list reads "none in the data of <time>, not confirmed as current";
+    - "unknown": no readable data, an EMPTY snapshot nobody vouches for (reused, never downloaded, no record), or
+      populated data without a download time where a list is empty — "cannot be determined" + the official page.
+    """
+    if not doc_ok:
+        return "unknown", ""
+    rec = rec if isinstance(rec, dict) else {}
+    fetched = rec.get("fetched_at") or None
+    reused = rec.get("ok") is False or rec.get("degraded") is True
+    trusted = bool(fetched) and not reused
+    if trusted and max_age_h is not None and ref:
+        try:
+            from .export import _ts
+            trusted = (_ts(ref) - _ts(fetched)).total_seconds() / 3600 < max_age_h
+        except (ValueError, TypeError):
+            trusted = False
+    if trusted:
+        return "ok", ""
+    at = _md_hm(fetched) if fetched else ""
+    if empty or not at:
+        return "unknown", ""
+    return "dated", at
+
+
+def cdc_zero_state(meta: dict, alerts) -> tuple[str, str]:
+    """zero_state for the Taiwan CDC level lists: alerts.json, with meta.json sources.alerts (else alerts.json's own
+    `source`) as the download record."""
+    ok = isinstance(alerts, dict) and isinstance(alerts.get("countries"), dict)
+    rec = ((meta or {}).get("sources") or {}).get("alerts") if isinstance(meta, dict) else None
+    if not isinstance(rec, dict) and ok:
+        rec = alerts.get("source")
+    return zero_state(ok, rec, not (ok and alerts["countries"]), (meta or {}).get("generated_at"))
+
+
+def mofa_zero_state(meta: dict, warn) -> tuple[str, str]:
+    """zero_state for the MOFA red / orange lists: warnings.json and its sources.mofa (MOFA has no 26 h rule)."""
+    ok = isinstance(warn, dict) and isinstance(warn.get("countries"), dict)
+    rec = (warn.get("sources") or {}).get("mofa") if ok else None
+    return zero_state(ok, rec, not (ok and warn["countries"]), (meta or {}).get("generated_at"), None)
+
+
+UNKNOWN_TEXT = {
+    "cdc": ("無法判定：暫無可用的疾管署分級資料（不代表沒有），請以疾管署網站為準。",
+            "Cannot be determined: no usable Taiwan CDC level data right now (this does not mean there are none). "
+            "Check the Taiwan CDC website."),
+    "mofa": ("無法判定：暫無可用的外交部旅遊警示資料（不代表沒有），請以外交部網站為準。",
+             "Cannot be determined: no usable MOFA travel warning data right now (this does not mean there are none). "
+             "Check the MOFA website."),
+}
+OFFICIAL = {"cdc": CDC_LEVELS_URL, "mofa": BOCA_URL}
+
+
+def none_html(src: str, zs: tuple[str, str], lang: str) -> str:
+    """The sentence for an empty list (zh, en, or "both" for the bilingual brief), per zero_state. `data-none` marks a
+    real "none", `data-unknown` "cannot be determined"; pipeline validate checks that neither lies (#60 r4)."""
+    state, at = zs
+    texts = {
+        "ok": ("目前沒有", "None at present."),
+        "dated": (f"{at} 的資料中沒有（未確認為最新，可能已變動）", f"None in the data of {at} (not confirmed as current; may have changed)."),
+        "unknown": UNKNOWN_TEXT[src],
+    }[state]
+    if lang == "both":
+        body = f'{escape(texts[0])} <span lang="en">{escape(texts[1])}</span>'
+    else:
+        body = escape(texts[0] if lang == "zh" else texts[1])
+    if state == "unknown":
+        return f'<p data-unknown="{src}" role="status">{body} <a href="{escape(OFFICIAL[src])}" rel="noopener">↗</a></p>'
+    return f'<p data-{"none" if state == "ok" else "dated"}="{src}">{body}</p>'
+
+
+def count_text(rows: list, zs: tuple[str, str]) -> str:
+    """The number in a heading: "—" when an empty list is not a real zero (#60 r4)."""
+    return str(len(rows)) if rows or zs[0] == "ok" else "—"
+
+
+def _list(rows: list[dict], lang: str, kind: str, zs: tuple[str, str] = ("ok", "")) -> str:
     if not rows:
-        return f"<p>{'目前沒有' if lang == 'zh' else 'None at present.'}</p>"
+        return none_html(kind, zs, lang)
     li = []
     for r in rows:
         name = escape(r[lang])
@@ -413,12 +505,13 @@ def degraded_notes(status: dict, lang: str) -> list[str]:
 
 def build_static(d: Path) -> str:
     d = Path(d)
-    meta, alerts, warn = _load(d / "meta.json") or {}, _load(d / "alerts.json") or {}, _load(d / "warnings.json") or {}
+    meta, alerts, warn = (_obj(_load(d / n)) for n in ("meta.json", "alerts.json", "warnings.json"))
     gen = meta.get("generated_at") or ""
     status = source_status(d)
     times = {k: v["fetched_at"] for k, v in status.items()}
     l3, l2 = _cdc_rows(alerts, 3), _cdc_rows(alerts, 2)
     red, orange = _mofa_rows(warn, 4), _mofa_rows(warn, 3)
+    zc, zm = cdc_zero_state(meta, _load(d / "alerts.json")), mofa_zero_state(meta, _load(d / "warnings.json"))  # #60 r4
     # only a worldwide scope CDC declared and a person verified (#62); a count-based candidate is not "worldwide"
     glob_rows = [g for g in alerts.get("global") or [] if (g.get("level") or 0) >= 2 and g.get("status") == "confirmed"]
     names = alerts.get("diseases") or {}
@@ -448,18 +541,18 @@ def build_static(d: Path) -> str:
       {t('外交部', 'MOFA')} {_fmt_time(times['mofa']) if times['mofa'] else t('未知', 'unknown')}</p>
     {''.join(f'<p class="note degraded" role="status" data-testid="static-degraded">{x}</p>' for x in degraded_notes(status, lang))}
     <section>
-      <h2><span class="badge lvl-3">{lab(cl, 3, lang, t('第三級', 'Level 3'))}</span> {t('疾管署旅遊疫情建議', 'Taiwan CDC travel health notice')}{t('（', ' (')}{len(l3)}{t('）', ')')}</h2>
-      {_list(l3, lang, 'cdc')}
-      <h2><span class="badge lvl-2">{lab(cl, 2, lang, t('第二級', 'Level 2'))}</span> {t('疾管署旅遊疫情建議', 'Taiwan CDC travel health notice')}{t('（', ' (')}{len(l2)}{t('）', ')')}</h2>
-      {_list(l2, lang, 'cdc')}
+      <h2><span class="badge lvl-3">{lab(cl, 3, lang, t('第三級', 'Level 3'))}</span> {t('疾管署旅遊疫情建議', 'Taiwan CDC travel health notice')}{t('（', ' (')}{count_text(l3, zc)}{t('）', ')')}</h2>
+      {_list(l3, lang, 'cdc', zc)}
+      <h2><span class="badge lvl-2">{lab(cl, 2, lang, t('第二級', 'Level 2'))}</span> {t('疾管署旅遊疫情建議', 'Taiwan CDC travel health notice')}{t('（', ' (')}{count_text(l2, zc)}{t('）', ')')}</h2>
+      {_list(l2, lang, 'cdc', zc)}
       {glob(lang)}
       <p><a href="{CDC_LEVELS_URL}" rel="noopener">{t('疾管署國際旅遊疫情建議等級（官方）', 'Taiwan CDC travel health notices (official)')}</a></p>
     </section>
     <section>
-      <h2><span class="badge wl-4">{lab(wl, 4, lang, t('紅色', 'Red'))}</span> {t('外交部旅遊警示', 'MOFA travel warning')}{t('（', ' (')}{len(red)}{t('）', ')')}</h2>
-      {_list(red, lang, 'mofa')}
-      <h2><span class="badge wl-3">{lab(wl, 3, lang, t('橙色', 'Orange'))}</span> {t('外交部旅遊警示', 'MOFA travel warning')}{t('（', ' (')}{len(orange)}{t('）', ')')}</h2>
-      {_list(orange, lang, 'mofa')}
+      <h2><span class="badge wl-4">{lab(wl, 4, lang, t('紅色', 'Red'))}</span> {t('外交部旅遊警示', 'MOFA travel warning')}{t('（', ' (')}{count_text(red, zm)}{t('）', ')')}</h2>
+      {_list(red, lang, 'mofa', zm)}
+      <h2><span class="badge wl-3">{lab(wl, 3, lang, t('橙色', 'Orange'))}</span> {t('外交部旅遊警示', 'MOFA travel warning')}{t('（', ' (')}{count_text(orange, zm)}{t('）', ')')}</h2>
+      {_list(orange, lang, 'mofa', zm)}
       <p><a href="{BOCA_URL}" rel="noopener">{t('外交部領事事務局國外旅遊警示分級（官方）', 'MOFA BOCA travel warnings (official)')}</a> ·
          <a href="{escape(MAC_URL)}" rel="noopener">{t('陸委會（中國大陸、香港、澳門）', 'MAC (mainland China, Hong Kong, Macau)')}</a></p>
     </section>
@@ -499,22 +592,27 @@ def build_brief(d: Path) -> str:
     """static-brief.html (#60): what every page's <noscript> shows in place (in a frame) — the dates, reused-data
     warnings, CDC level 3, MOFA red and official links, both languages, no script. Links open in the whole window."""
     d = Path(d)
-    meta, alerts, warn = _load(d / "meta.json") or {}, _load(d / "alerts.json") or {}, _load(d / "warnings.json") or {}
+    meta, alerts, warn = (_obj(_load(d / n)) for n in ("meta.json", "alerts.json", "warnings.json"))
     gen = meta.get("generated_at") or ""
     status = source_status(d)
     cdc_at, mofa_at = status["cdc"]["fetched_at"], status["mofa"]["fetched_at"]
     l3, l2, red = _cdc_rows(alerts, 3), _cdc_rows(alerts, 2), _mofa_rows(warn, 4)
+    zc, zm = cdc_zero_state(meta, _load(d / "alerts.json")), mofa_zero_state(meta, _load(d / "warnings.json"))  # #60 r4
     period = ((meta.get("sources") or {}).get("alerts") or {}).get("period") or {}
     unk = '未知 <span lang="en">unknown</span>'
 
     def names(rows, cdc):
         if not rows:
-            return '<p>目前沒有 <span lang="en">None at present</span></p>'
+            return none_html("cdc" if cdc else "mofa", zc if cdc else zm, "both")
         li = []
         for r in rows:
             dis = f'：{escape("、".join(r["dz"]))}' if cdc and r["dz"] else ""
             li.append(f'<li><b>{escape(r["zh"])}</b> <span lang="en">{escape(r["en"])}</span>{dis}</li>')
         return "<ul>" + "".join(li) + "</ul>"
+    full = '<a href="static.html">完整清單 <span lang="en">full list</span></a>'
+    l2_line = (f'<p>第二級 <span lang="en">Level 2</span>：{len(l2)} 個國家或地區 <span lang="en">places</span> · {full}</p>'
+               if l2 or zc[0] == "ok" else
+               f'<div class="brief-l2">第二級 <span lang="en">Level 2</span>：{none_html("cdc", zc, "both")}<p>{full}</p></div>')
     notes = "".join(f'<p class="note degraded" role="status" data-testid="brief-degraded">{z}<br><span lang="en">{e}</span></p>'
                     for z, e in zip(degraded_notes(status, "zh"), degraded_notes(status, "en")))
     return f"""<!doctype html>
@@ -538,10 +636,10 @@ def build_brief(d: Path) -> str:
       疾管署資料下載 <span lang="en">Taiwan CDC downloaded</span> <time data-testid="brief-cdc-time">{_fmt_time(cdc_at) if cdc_at else unk}</time>{f' · 最新生效日 <span lang="en">latest effective</span> {escape(period["to"])}' if period.get("to") else ''}<br>
       外交部 <span lang="en">MOFA</span> {_fmt_time(mofa_at) if mofa_at else unk}</p>
     {notes}
-    <h2>疾管署第三級旅遊疫情建議 <span lang="en">Taiwan CDC level 3</span>（{len(l3)}）</h2>
+    <h2>疾管署第三級旅遊疫情建議 <span lang="en">Taiwan CDC level 3</span>（{count_text(l3, zc)}）</h2>
     {names(l3, True)}
-    <p>第二級 <span lang="en">Level 2</span>：{len(l2)} 個國家或地區 <span lang="en">places</span> · <a href="static.html">完整清單 <span lang="en">full list</span></a></p>
-    <h2>外交部紅色旅遊警示 <span lang="en">MOFA red travel warning</span>（{len(red)}）</h2>
+    {l2_line}
+    <h2>外交部紅色旅遊警示 <span lang="en">MOFA red travel warning</span>（{count_text(red, zm)}）</h2>
     {names(red, False)}
     <p><a href="{CDC_LEVELS_URL}" rel="noopener">疾管署國際旅遊疫情建議（官方） <span lang="en">Taiwan CDC travel health notices (official)</span></a><br>
        <a href="{BOCA_URL}" rel="noopener">外交部國外旅遊警示（官方） <span lang="en">MOFA travel warnings (official)</span></a><br>
