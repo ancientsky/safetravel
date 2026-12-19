@@ -293,6 +293,80 @@ async function run(page, context) {
     return 'truncated file (2 countries) → notice + "cannot be determined" on the JP card';
   });
 
+  // #46 / #56: scope, source and effective-date columns; an unknown CDC download time stays empty (never the export
+  // time). Synthetic alerts.json (JP: global background only; US: nationwide L2 + an L1 area; CN: L2 in one area +
+  // global L1), CN rated by the MAC, meta.json without the CDC source times.
+  await check('CSV: scope / source / effective-date columns; unknown CDC time stays empty; MAC row; global-scope row (#46, #56)', async () => {
+    const out = {};
+    for (const lang of ['zh', 'en']) {
+      const pa = await context.newPage();
+      await pa.route('**/data/alerts.json*', async (r) => {
+        const res = await r.fetch();
+        const a = await res.json();
+        const g = { disease: '新冠併發重症', level: 1, effective: '2023-11-01', area_zh: '', area_en: '', iso_sub: '', global: true };
+        a.generated_at = '2026-12-19T12:00:00+08:00'; // the export time: must never show up as the CDC time
+        a.countries = {
+          JP: { name_zh: '日本', name_en: 'Japan', max_level: 1, alerts: [g] },
+          US: { name_zh: '美國', name_en: 'United States', max_level: 2, alerts: [
+            { disease: '麻疹', level: 2, effective: '2026-11-17', area_zh: '', area_en: '', iso_sub: '' },
+            { disease: '新型A型流感', level: 1, effective: '2026-05-19', area_zh: '內布拉斯加州', area_en: 'Nebraska', iso_sub: 'US-NE' }, g] },
+          CN: { name_zh: '中國大陸', name_en: 'China (mainland)', max_level: 2, alerts: [
+            { disease: '新型A型流感', level: 2, effective: '2026-12-04', area_zh: '內蒙古自治區', area_en: 'Inner Mongolia', iso_sub: 'CN-15' },
+            { disease: '新型A型流感', level: 2, effective: '2026-10-27', area_zh: '遼寧省', area_en: 'Liaoning', iso_sub: 'CN-21' }, g] },
+        };
+        await r.fulfill({ response: res, json: a });
+      });
+      await pa.route('**/data/warnings.json*', async (r) => {
+        const res = await r.fetch();
+        const w = await res.json();
+        w.countries.CN = { ...w.countries.CN, source: 'mac', level: 3, max_level: 3 };
+        w.countries.JP = { ...w.countries.JP, source: 'mofa', level: 1, max_level: 1 };
+        w.countries.KR = { ...w.countries.KR, source: 'mofa', level: null, max_level: 2 }; // only some areas rated
+        await r.fulfill({ response: res, json: w });
+      });
+      await pa.route('**/data/meta.json*', async (r) => {
+        const res = await r.fetch();
+        const m = await res.json();
+        delete m.sources; // no CDC download time known
+        await r.fulfill({ response: res, json: m });
+      });
+      await pa.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}`, { waitUntil: 'load' });
+      await pa.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await showView(pa, 'all');
+      const [download] = await Promise.all([pa.waitForEvent('download', { timeout: 6000 }), pa.locator('[data-testid="export-csv"]').click()]);
+      const file = path.join(SHOTS_DIR, `trip-export-scope-${lang}.csv`);
+      await download.saveAs(file);
+      const stamp = await pa.evaluate(() => [...document.querySelectorAll('#stamps div')].map((x) => x.textContent).join(' | '));
+      await pa.close();
+      const buf = readFileSync(file);
+      assert(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, 'missing BOM');
+      const text = buf.toString('utf8').slice(1);
+      assert(text.endsWith('\r\n') && !/[^\r]\n/.test(text), 'not CRLF');
+      const lines = text.trim().split(/\r\n/);
+      const head = csvCells(lines[0]);
+      const want = ['外交部等級範圍', '外交部等級來源', '外交部更新日', '疾管署等級', '疾管署全國等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日'];
+      const at = want.map((k) => head.indexOf(k));
+      assert(at.every((i, k) => i > 0 && (k === 0 || i > at[k - 1])), `header ${head.join('|')}`);
+      const col = Object.fromEntries(head.map((k, i) => [k, i]));
+      const rows = Object.fromEntries(lines.slice(1).map(csvCells).map((r) => [r[0], r]));
+      const get = (iso, k) => rows[iso]?.[col[k]];
+      const sc = lang === 'en' ? { g: 'global', n: 'nationwide', a: 'some areas', cdc: 'Taiwan CDC', mofa: 'MOFA', mac: 'MAC' }
+        : { g: '全球', n: '全國', a: '部分地區', cdc: '疾管署', mofa: '外交部', mac: '陸委會' };
+      const r = (iso) => ['疾管署等級', '疾管署等級範圍', '疾管署等級來源', '疾管署等級生效日', '外交部等級範圍', '外交部等級來源'].map((k) => get(iso, k)).join('|');
+      assert(r('JP') === `1|${sc.g}|${sc.cdc}|2023-11-01|${sc.n}|${sc.mofa}`, `JP ${r('JP')}`);
+      assert(r('US').startsWith(`2|${sc.n}|${sc.cdc}|2026-11-17|`), `US ${r('US')}`);
+      assert(r('CN') === `2|${sc.a}|${sc.cdc}|2026-10-27|${sc.n}|${sc.mac}`, `CN ${r('CN')}`);
+      assert(get('KR', '外交部等級') === '' && get('KR', '部分地區最高等級') === '2' && get('KR', '外交部等級範圍') === sc.a, `KR ${rows.KR?.join('|')}`);
+      const noAlert = Object.values(rows).find((x) => x[col['疾管署等級']] === '0');
+      assert(noAlert && noAlert[col['疾管署等級範圍']] === '' && noAlert[col['疾管署等級生效日']] === '' && noAlert[col['疾管署等級來源']] === sc.cdc, `level 0 row ${noAlert?.slice(0, 3)}`);
+      const times = new Set(Object.values(rows).map((x) => x[col['疾管署資料時間']]));
+      assert(times.size === 1 && times.has(''), `CDC time not empty: ${[...times].slice(0, 3)}`);
+      assert(!/2026-12-19 12:00/.test(text) && !/2026-12-19 12:00/.test(stamp), `export time used as CDC time: ${stamp}`);
+      out[lang] = `${Object.keys(rows).length} rows, JP ${r('JP')}, CN ${r('CN')}`;
+    }
+    return `zh ${out.zh} · en ${out.en}`;
+  });
+
   await check('Taiwan CDC download failed: the CDC stamp warns with the time of the kept data (#56)', async () => {
     const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
     const src = { ...real.sources.alerts, fetched_at: '2026-01-02T03:04:00+08:00', ok: false, reason: 'HTTP 503' };
@@ -818,6 +892,71 @@ async function run(page, context) {
     return `${names.length} vaccines; tel ${tel.length}`;
   });
 
+  await check('#59: traveller-group picks last one destination view: cleared on another destination, close + reopen, the clear button and the kiosk reset', async () => {
+    const ctx = await context.browser().newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const pr = await ctx.newPage();
+    pr.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+    const pressed = () => pr.$$eval('[data-testid="med"] [data-testid^="med-group-"]', (bs) => bs.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.g));
+    const shown = () => pr.evaluate(() => [...(document.querySelector('[data-testid="med"]')?.classList || [])].filter((c) => c.startsWith('show-')));
+    const openHash = async (iso) => {
+      await pr.evaluate((x) => { location.hash = `#${x}`; }, iso);
+      await pr.waitForFunction((x) => document.querySelector('#card:not([hidden])') && location.hash === `#${x}`
+        && document.querySelector('[data-testid="med"] [data-testid="med-group-pregnancy"]'), iso, { timeout: 15000 });
+    };
+    const pick = async (g) => { await pr.click(`[data-testid="med"] [data-testid="med-group-${g}"]:not([disabled])`); };
+    await pr.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?osk=1#TH`, { waitUntil: 'load' });
+    await pr.waitForSelector('[data-testid="med"] [data-testid="med-group-pregnancy"]', { timeout: 15000 });
+    const out = {};
+    // visitor 1 on TH: two picks; the clear button is enabled; the note says they are not kept
+    await pick('pregnancy');
+    await pick('chronic');
+    out.th = await pressed();
+    out.note = await pr.$eval('[data-testid="med"] .med-groups-note', (e) => e.textContent);
+    out.clearOn = await pr.$eval('[data-testid="med-groups-clear"]', (b) => !b.disabled);
+    // same tab, another destination: nothing carried over
+    await openHash('KE');
+    out.ke = await pressed();
+    out.keShow = await shown();
+    // back to TH: a new view of TH, also clean
+    await openHash('TH');
+    out.thAgain = await pressed();
+    // close the card and reopen the same destination: clean
+    await pick('pregnancy');
+    await pr.locator('#card button', { hasText: '×' }).first().click();
+    await pr.waitForFunction(() => document.querySelector('#card')?.hidden === true, null, { timeout: 8000 });
+    await openHash('TH');
+    out.reopen = await pressed();
+    // the clear button
+    await pick('pregnancy');
+    await pr.click('[data-testid="med-groups-clear"]');
+    out.cleared = await pressed();
+    out.clearedShow = await shown();
+    out.clearOff = await pr.$eval('[data-testid="med-groups-clear"]', (b) => b.disabled);
+    // kiosk reset back to the start page (same address: only the hash, no reload)
+    await pick('immuno').catch(() => pick('pregnancy'));
+    out.beforeReset = await pressed();
+    await pr.evaluate(() => { location.hash = '#TH'; });
+    await pr.click('[data-testid="kiosk-reset"]');
+    await pr.click('[data-testid="kiosk-reset"]');
+    await pr.waitForTimeout(800);
+    await pr.waitForSelector('[data-testid="med"] [data-testid="med-group-pregnancy"]', { timeout: 15000 });
+    out.reset = await pressed();
+    const stored = await pr.evaluate(() => Object.keys(localStorage).concat(Object.keys(sessionStorage)).filter((k) => {
+      const v = localStorage.getItem(k) ?? sessionStorage.getItem(k) ?? '';
+      return /group/i.test(k) || /pregnan|chronic|immuno/.test(v);
+    }));
+    await ctx.close();
+    const j = JSON.stringify(out);
+    assert(out.th.join() === 'pregnancy,chronic' && out.clearOn && /不會儲存/.test(out.note), `TH picks ${j}`);
+    assert(!out.ke.length && !out.keShow.length, `carried to KE ${j}`);
+    assert(!out.thAgain.length, `back on TH ${j}`);
+    assert(!out.reopen.length, `close + reopen ${j}`);
+    assert(!out.cleared.length && !out.clearedShow.length && out.clearOff, `clear button ${j}`);
+    assert(out.beforeReset.length && !out.reset.length, `kiosk reset ${j}`);
+    assert(!stored.length, `stored: ${stored}`);
+    return 'KE, TH again, reopen, clear, kiosk reset: no picks left';
+  });
+
   await check('travel prescription in English: unofficial translation, labelled, no Chinese left; Chinese UI unchanged', async () => {
     const pr = await context.newPage();
     await pr.goto(`${PAGE_URL.split('#')[0]}?lang=en#TH`, { waitUntil: 'load' });
@@ -890,7 +1029,7 @@ async function run(page, context) {
     // the "now" filter and card label only claim the published session, and the note asks to check holidays (#44)
     const nowChip = await pr.$eval('[data-testid="cl-now"]', (b) => b.textContent);
     const note = await pr.evaluate(() => document.querySelector('#clinics')?.textContent || '');
-    assert(nowChip === '本時段有門診（依公告）' && !/現在有門診/.test(note) && /國定假日請先確認/.test(note), `now chip “${nowChip}”`);
+    assert(nowChip === '依公告本時段有門診' && !/現在有門診/.test(note) && /國定假日請先確認/.test(note), `now chip “${nowChip}”`);
     await pr.close();
     return `${all} clinics, 臺北市 ${tp}, M痘 ${mp}`;
   });
@@ -1300,7 +1439,7 @@ async function run(page, context) {
     return `#JP ${height}px; clinics ${counts.cl[0]}/${counts.cl[2]}, cities ${counts.wx[0]}/${counts.wx[2]}, destinations ${counts.t[0]}/${counts.t[2]}`;
   });
 
-  await check('#70: English clinic status "In session now (…, per published hours)" wraps: no page overflow at 320/390 × zh/en × normal/largest text', async () => {
+  await check('#70: English clinic status "Session listed for this time (…, per published hours)" wraps: no page overflow at 320/390 × zh/en × normal/largest text', async () => {
     const out = [];
     for (const width of [320, 390]) {
       for (const lang of ['zh', 'en']) {
@@ -1324,6 +1463,61 @@ async function run(page, context) {
       }
     }
     return out.join(' ');
+  });
+
+  // #44: CDC lists only coarse sessions (上午／下午／晚上). A synthetic clinic with a morning session only (really opening
+  // at 09:00), at 08:05 on a Tuesday: the label may only say a session is listed for this time per the published hours,
+  // with "call first" — never "open now"; the next-session and no-hours wording stay "per published hours" / unknown.
+  await check('#44: morning-only clinic at 08:05 is "listed per published hours, call first", never "open now" (zh + en)', async () => {
+    const out = [];
+    for (const lang of ['zh', 'en']) {
+      const ctx = await context.browser().newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Taipei' });
+      const p = await ctx.newPage();
+      p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+      await p.route('**/data/travelmed.json*', async (r) => {
+        const res = await r.fetch();
+        const d = await res.json();
+        const base = d.clinics[0];
+        d.clinics = [
+          { ...base, id: 'syn-am', name: '合成上午門診', name_en: 'Synthetic Morning Clinic', hours: ['100', '100', '100', '100', '100', '000', '000'] },
+          { ...base, id: 'syn-none', name: '合成無時段', name_en: 'Synthetic No Hours', hours: ['000', '000', '000', '000', '000', '000', '000'] },
+        ];
+        await r.fulfill({ response: res, json: d });
+      });
+      await p.clock.setFixedTime(new Date('2026-12-15T08:05:00+08:00')); // Tuesday 08:05, before the real 09:00 opening
+      await p.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}#clinics`, { waitUntil: 'load' });
+      await p.waitForSelector('[data-testid="cl-card"][data-id="syn-am"] [data-testid="cl-status"]', { timeout: 15000 });
+      const read = () => p.evaluate(() => ({
+        am: document.querySelector('[data-testid="cl-card"][data-id="syn-am"] [data-testid="cl-status"]').textContent,
+        none: document.querySelector('[data-testid="cl-card"][data-id="syn-none"] [data-testid="cl-status"]').textContent,
+        chip: document.querySelector('[data-testid="cl-now"]').textContent,
+        sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+      }));
+      const at805 = await read();
+      await p.clock.setFixedTime(new Date('2026-12-15T13:00:00+08:00')); // afternoon: next listed session is tomorrow morning
+      await p.reload({ waitUntil: 'load' });
+      await p.waitForSelector('[data-testid="cl-card"][data-id="syn-am"] [data-testid="cl-status"]', { timeout: 15000 });
+      const at1300 = await read();
+      await p.clock.setFixedTime(new Date('2026-12-18T13:00:00+08:00')); // Friday afternoon: next is Monday
+      await p.reload({ waitUntil: 'load' });
+      await p.waitForSelector('[data-testid="cl-card"][data-id="syn-am"] [data-testid="cl-status"]', { timeout: 15000 });
+      const fri = await read();
+      await ctx.close();
+      const j = JSON.stringify({ at805, at1300, fri });
+      if (lang === 'en') {
+        assert(!/in session now|open now|is open/i.test(at805.am + at805.chip) && /listed for this time/i.test(at805.am) && /per published hours/.test(at805.am) && /call first/.test(at805.am), `en 08:05 ${j}`);
+        assert(/^Listed session: tomorrow morning \(per published hours\)$/.test(at1300.am), `en tomorrow ${j}`);
+        assert(/^Next listed session: Mon morning \(per published hours\)$/.test(fri.am), `en next ${j}`);
+        assert(/unknown/i.test(at805.none), `en no hours ${j}`);
+      } else {
+        assert(!/現在|正在/.test(at805.am + at805.chip) && /依公告/.test(at805.am) && /通常有門診/.test(at805.am) && /電話確認/.test(at805.am), `zh 08:05 ${j}`);
+        assert(at1300.am === '依公告明天上午有門診' && fri.am === '依公告下次門診：週一上午', `zh next ${j}`);
+        assert(/未知/.test(at805.none), `zh no hours ${j}`);
+      }
+      assert(at805.sw === at805.cw, `${lang} 320 px overflow ${at805.sw} > ${at805.cw}`);
+      out.push(`${lang}: “${at805.am}”`);
+    }
+    return out.join(' · ');
   });
 
   await check('#71: the 5-minute clinic refresh keeps focus, scroll and nodes; "in session now" emptying moves focus to the heading and announces it', async () => {

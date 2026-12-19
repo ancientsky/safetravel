@@ -90,7 +90,7 @@ export function cdcNational(alertRows) {
 /**
  * One record per ISO code found in warnings.json, alerts.json or countries.json (minus TW / AQ).
  * `listed` = present in warnings or alerts (these make up the table); the rest are search-only.
- * `cdcTime` = when the CDC data was downloaded (meta.json, else alerts.json's export time); '' without alerts.json.
+ * `cdcTime` = when the CDC data was downloaded (meta.json sources); '' when unknown or without alerts.json.
  */
 export function buildModel({ warnings, alerts, countries, meta }) {
   const W = obj(warnings?.countries) || {};
@@ -130,7 +130,8 @@ export function buildModel({ warnings, alerts, countries, meta }) {
     });
   }
   const list = [...dests.values()].filter((d) => d.listed);
-  const cdcTime = obj(alerts) ? (cdcSourceState(meta)?.at || alerts.generated_at || '') : '';
+  // the source's own download time only: unknown stays '' (alerts.json's export time is not a CDC time, #56)
+  const cdcTime = obj(alerts) ? (cdcSourceState(meta)?.at || '') : '';
   return { dests, list, warnings: obj(warnings), alerts: obj(alerts), cdcTime };
 }
 

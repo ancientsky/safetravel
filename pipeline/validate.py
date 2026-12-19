@@ -501,8 +501,11 @@ def check_arrivals(v: V, a):
             v.err(f"{w}.airports.{iata}", f"flights={ap.get('flights')} but {counts.get(iata, 0)} listed")
 
 
-def check_watch(v: V, w):
-    """web/data/watch.json (outbreak route watch), optional."""
+def check_watch(v: V, w, today: str | None = None):
+    """web/data/watch.json (outbreak route watch), optional. today: YYYY-MM-DD (Asia/Taipei), default common.today()."""
+    if today is None:
+        from .common import today as _today
+        today = _today().isoformat()
     if not v.keys("watch.json", w, ["sets"]):
         return
     if not isinstance(w["sets"], list):
@@ -520,6 +523,13 @@ def check_watch(v: V, w):
         for k in ("outbreak_as_of", "review_by"):  # YYYY-MM-DD or "" (not given)
             if s.get(k):
                 v.pat(where, s[k], DATE, k)
+        # past review_by (or none): the page stops drawing the network and shows "needs review" (#51)
+        rb = str(s.get("review_by") or "")
+        if not rb:
+            v.warn(where, f"watch {s.get('id')!r} has no review_by: the map will not draw it (needs review)")
+        elif DATE.fullmatch(rb) and rb < today:
+            v.warn(where, f"watch {s.get('id')!r} review_by {rb} has passed: re-check the outbreak source and extend "
+                          "review_by in data/manual/watch/, or retire the set; the map no longer draws it")
         h = s["hub"]
         if v.keys(where + ".hub", h, ["iata", "country", "lat", "lon"]):
             v.pat(where + ".hub", h["iata"], IATA, "iata")
@@ -957,6 +967,10 @@ def validate_dir(d: Path) -> list[str]:
             check_arrivals(v, json.loads(p.read_text(encoding="utf-8")))
         except (OSError, ValueError) as e:
             v.err(p.name, f"cannot read/parse: {e}")
+    if v.warnings:  # non-fatal (e.g. a watch past its review_by, #51): logged, never a violation
+        from .common import log
+        for msg in v.warnings:
+            log.warning("validate: %s", msg)
     return v.errors
 
 

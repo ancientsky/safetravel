@@ -274,9 +274,23 @@ async function refresh() {
     renderDownloads();
     stage.dataset.refreshed = String(Date.now());
   } catch (e) {
+    // offline / server error: keep the last playlist, but never past its date window (#63)
     console.warn('slides: refresh failed, keeping the current playlist', e);
+    return recheck();
   }
   return true;
+}
+
+/** Date-window clock (#63): re-check at the next Asia/Taipei midnight and every minute, playing or paused, whether or
+ *  not slides.json can be fetched, so a poster past its `until` leaves the screen on time even offline. */
+const DATE_CHECK_MS = 60 * 1000;
+function msToTaipeiMidnight(now = Date.now()) {
+  const day = 24 * 3600 * 1000;
+  const taipei = now + 8 * 3600 * 1000; // Asia/Taipei has no DST
+  return day - (taipei % day);
+}
+function scheduleDateCheck() {
+  setTimeout(() => { recheck(); scheduleDateCheck(); }, msToTaipeiMidnight() + 1000);
 }
 
 // ---------------------------------------------------------------- settings panel
@@ -473,6 +487,8 @@ function bind() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
   document.addEventListener('slides:refresh', () => { refresh(); }); // test / ops hook: re-read slides.json now
   setInterval(refresh, REFRESH_MS);
+  setInterval(recheck, DATE_CHECK_MS);
+  scheduleDateCheck();
   // new site code (or a day of uptime): reload at the next poster change; when paused, after a minute without input
   if (!STILL) reloader = autoReload({ idleMs: 60_000, quiet: () => !st.playing });
 }

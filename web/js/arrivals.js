@@ -90,15 +90,18 @@ export const isCancelled = (f) => f?.status === 'cancelled';
 /**
  * Is arrivals.json out of date? Older than twice its own refresh interval (refresh_minutes.day, or .night before
  * 05:00 Taipei; 10 min when missing) plus 5 minutes. One rule for the board and m.html.
- * @returns {{ stale: boolean, ageMin: number|null, gen: number }} gen = the data time (ms), NaN when unknown
+ * Data time = tdx_updated, else generated_at; when neither parses the age is unknown, and unknown is never fresh:
+ * stale + unknown (#42), so an empty list cannot read as "no risky flights".
+ * @returns {{ stale: boolean, unknown: boolean, ageMin: number|null, gen: number }} gen = the data time (ms), NaN when unknown
  */
 export function arrivalsStale(data, now = Date.now()) {
-  const gen = ts(data?.tdx_updated || data?.generated_at);
-  if (!Number.isFinite(gen)) return { stale: false, ageMin: null, gen };
+  const a = ts(data?.tdx_updated);
+  const gen = Number.isFinite(a) ? a : ts(data?.generated_at);
+  if (!Number.isFinite(gen)) return { stale: true, unknown: true, ageMin: null, gen: NaN };
   const ageMin = Math.max(0, Math.round((now - gen) / 60000));
   const hour = Number(hm(now).slice(0, 2));
   const every = Number((hour < 5 ? data.refresh_minutes?.night : data.refresh_minutes?.day)) || 10;
-  return { stale: ageMin > every * 2 + 5, ageMin, gen };
+  return { stale: ageMin > every * 2 + 5, unknown: false, ageMin, gen };
 }
 
 /**
@@ -430,13 +433,13 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     if (!data) staleBar.hidden = true;
     if (status === 'loading' && !data) { statusNode.textContent = t('arr_loading'); statusNode.className = 'arr-status'; return; }
     if (!data) { statusNode.textContent = ''; return; }
-    const { stale, ageMin: mins, gen } = arrivalsStale(data, now);
+    const { stale, unknown, ageMin: mins, gen } = arrivalsStale(data, now);
     const ago = t('arr_ago', { n: mins ?? NaN });
     statusNode.className = `arr-status${stale ? ' is-stale' : ''}`;
     root.classList.toggle('is-stale', stale);
-    statusNode.textContent = stale ? t('arr_stale', { ago }) : t('arr_updated', { time: hm(gen), ago });
+    statusNode.textContent = unknown ? t('arr_time_unknown') : stale ? t('arr_stale', { ago }) : t('arr_updated', { time: hm(gen), ago });
     staleBar.hidden = !stale;
-    staleBar.textContent = stale ? t('arr_stale_bar', { time: dayHm(gen, now), ago }) : '';
+    staleBar.textContent = unknown ? t('arr_time_unknown_bar') : stale ? t('arr_stale_bar', { time: dayHm(gen, now), ago }) : '';
     // TDX API usage is for whoever runs the site: a quiet footer note (map page), else the status tooltip
     const q = data.quota;
     const quota = q?.cap_month ? t('arr_quota', { used: q.calls_month ?? 0, cap: q.cap_month }) : '';
@@ -533,7 +536,8 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
         <ol class="arr-list">${cancelled.map((r) => rowHtml(r, now)).join('')}</ol>
       </section>` : '';
     body.innerHTML = `${q ? `<p class="arr-found mono">${esc(t('arr_find_count', { q, n: up.length + past.length + cancelled.length }))}</p>` : ''}<p class="arr-summary"><span>${esc(t('arr_count', { up: up.length, past: past.length }))}</span></p>${
-      empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : cfg.risk && levelsKnown() ? t('arr_empty_risk') : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
+      empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : arrivalsStale(data, now).stale ? t('m_flights_stale_none') // old or undated snapshot: never "none" (#42)
+        : cfg.risk && levelsKnown() ? t('arr_empty_risk') : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
       empty ? '' : section('upcoming', 'next', up) + section('arrived', 'past', past) + cancelledSec}`;
     fitChips();
     if (inBody && !body.contains(document.activeElement)) {

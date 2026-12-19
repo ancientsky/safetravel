@@ -563,7 +563,8 @@ export default {
   watch_outbreak_none: '疫情來源未附',
   watch_review_by: ({ d }) => `複核期限 ${d}`,
   watch_review_tag: '待複核',
-  watch_review_due: '疫情資訊待複核',
+  watch_review_note: ({ d }) => `已超過複核期限 ${d}：疫情資訊尚未重新查證，航線網路暫不顯示於地圖。請以下方疫情來源的最新公告為準。`,
+  watch_review_note_none: '未設定複核期限：疫情資訊尚未查證，航線網路不顯示於地圖。請以下方疫情來源的最新公告為準。',
   // arrivals.html: short source line in the header, always visible on the board (#61)
   board_disclaimer: '資料來源：疾管署、外交部、交通部 TDX・以各機關最新公告為準',
   // m.html quick check: traveller first screen, staff entry, settings on narrow phones, card next steps (#68);
@@ -594,4 +595,7 @@ export default {
   places_failed: '城市與機場清單暫時無法載入，稍後自動重試（國名仍可搜尋）',
   // #48: new advisory data applied in place
   m_data_updated: '旅遊建議資料已更新',
+  // arrivals.json without a usable data time (tdx_updated / generated_at): unknown age is never fresh (#42)
+  arr_time_unknown: '資料時間不明',
+  arr_time_unknown_bar: '航班資料沒有可辨識的更新時間，無法確認是否為最新；班機時間可能已變動，請以機場公告為準。',
 };

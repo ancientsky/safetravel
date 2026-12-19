@@ -88,7 +88,7 @@ function renderStamps() {
   const A = app.model.alerts;
   // CDC: the last successful download from meta.json, not when alerts.json was re-exported (#56)
   const cdc = cdcSourceState(app.meta);
-  const cdcAt = cdc ? fmtStamp(cdc.at) : (A ? fmtStamp(A.generated_at) : '');
+  const cdcAt = cdc ? fmtStamp(cdc.at) : ''; // unknown stays "unknown", never alerts.json's export time
   const items = [
     [t('stamp_mofa'), W ? fmtStamp(W.sources?.mofa?.fetched_at) || fmtStamp(W.generated_at) : ''],
     [t('stamp_cdc'), cdcAt, A && cdc?.failed ? t('stamp_cdc_failed', { time: cdcAt || t('stamp_unknown') }) : ''],

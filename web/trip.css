@@ -590,6 +590,9 @@ h2 { font-size: clamp(22px, 3vw, 28px); font-weight: 800; }
 .med-gbtn:hover, .med-pbtn:hover, .cl-tg:hover { border-color: var(--fg-mute); }
 .med-gbtn[aria-pressed="true"], .med-pbtn[aria-pressed="true"], .cl-tg[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
 .med-gbtn:disabled { opacity: .45; cursor: default; }
+.med-gclear { min-height: 36px; padding: 4px 12px; border: 1px dashed var(--border-strong); border-radius: 999px; background: transparent; color: var(--fg-dim); font: inherit; font-size: calc(13px * var(--ts)); cursor: pointer; }
+.med-gclear:disabled { opacity: .45; cursor: default; }
+.med-groups-note { flex-basis: 100%; margin: 0; font-size: calc(12px * var(--ts)); color: var(--fg-mute); }
 .med-gbtn-n { min-width: 1.6em; padding: 0 5px; border-radius: 999px; background: var(--surface-2); color: var(--fg-dim); font-size: .85em; text-align: center; }
 .med-gbtn[aria-pressed="true"] .med-gbtn-n { background: rgba(var(--accent-rgb), .9); color: var(--bg); }
 .med-places { display: flex; flex-wrap: wrap; gap: 6px; }

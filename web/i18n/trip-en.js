@@ -361,7 +361,7 @@ export default {
   cl_city: 'City / county',
   cl_city_all: 'All ({n})',
   cl_filters: 'Filter clinics',
-  cl_f_now: 'In session now (per published hours)',
+  cl_f_now: 'Session listed for this time (published hours)',
   cl_f_mpox: 'Mpox vaccine',
   cl_near: 'Nearest to me',
   cl_near_on: 'Sorted by distance',
@@ -381,11 +381,11 @@ export default {
   cl_empty: 'No clinic matches these filters.',
   cl_empty_now: 'No travel clinic lists a session for this time; try another time.',
   cl_week_label: 'Weekly sessions: {list}',
-  cl_no_hours: 'No sessions published',
-  cl_open_now: 'In session now ({slot}, per published hours)',
-  cl_today: 'Today, {slot}',
-  cl_tomorrow: 'Tomorrow, {slot}',
-  cl_next: 'Next: {day} {slot}',
+  cl_no_hours: 'Sessions unknown (none published)',
+  cl_open_now: 'Session listed for this time ({slot}, per published hours) — call first',
+  cl_today: 'Listed session: today {slot} (per published hours)',
+  cl_tomorrow: 'Listed session: tomorrow {slot} (per published hours)',
+  cl_next: 'Next listed session: {day} {slot} (per published hours)',
   cl_dayslot: '{day} {slot}',
   cl_slot_0: 'morning',
   cl_slot_1: 'afternoon',
@@ -422,7 +422,6 @@ export default {
   csv_cdc_national: '疾管署全國等級',
   csv_cdc_time: '疾管署資料時間',
   // #71: the 5-minute refresh changed the "in session now" list (announced in the count line)
-  cl_count_changed: ({ n }) => `The session changed: ${n} ${n === 1 ? 'clinic lists' : 'clinics list'} a session now (per published hours)`,
   // #40: footnote for mainland China / Hong Kong / Macau (Mainland Affairs Council ratings)
   card_disclaimer_mac: 'Travel advisories for mainland China, Hong Kong and Macau are issued by the Mainland Affairs Council (MAC) as reference information; decide for yourself whether to travel, and check the latest MAC notice.',
   // #47: city / airport index not loaded yet in the search box
@@ -430,4 +429,20 @@ export default {
   search_places_failed: 'City and airport list unavailable, retrying shortly (country names still work)',
   // #41: CDC levels unknown on the card (alerts.json missing or incomplete)
   card_cdc_unknown: 'Level cannot be determined (data not loaded)',
+  cl_count_changed: ({ n }) => `The session changed: ${n} ${n === 1 ? 'clinic lists' : 'clinics list'} a session for this time (per published hours)`,
+  // travel prescription: traveller-group picks belong to one destination view (#59)
+  med_groups_clear: 'Clear picks',
+  med_groups_note: 'Picks apply to this view only: they are cleared when you change destination, close the card or reset, and are never stored.',
+  // #46, #56: CSV scope / source / effective-date columns (headers stay Chinese, like the others; values follow the UI)
+  csv_mofa_scope: '外交部等級範圍',
+  csv_mofa_source: '外交部等級來源',
+  csv_cdc_scope: '疾管署等級範圍',
+  csv_cdc_source: '疾管署等級來源',
+  csv_cdc_effective: '疾管署等級生效日',
+  csv_scope_global: 'global',
+  csv_scope_national: 'nationwide',
+  csv_scope_areas: 'some areas',
+  csv_src_cdc: 'Taiwan CDC',
+  csv_src_mofa: 'MOFA',
+  csv_src_mac: 'MAC',
 };

@@ -27,8 +27,23 @@ const ICONS = {
   pill: 'M10.5 20.5a5 5 0 0 1-7-7l7-7a5 5 0 0 1 7 7zM7 10l7 7M17 3.5a3.5 3.5 0 0 1 3.5 3.5',
 };
 
-const groups = new Set(); // this page view only (#59)
+// The picks belong to one destination view only (#59): cleared when another destination opens, when the card was
+// closed in between, with the "clear" button, on the kiosk reset and when the page is left (bfcache).
+const groups = new Set();
+let viewIso = null; // the destination whose card the picks were made on
+let viewSec = null; // … and its section (detached once the card closed)
 try { localStorage.removeItem(GROUP_KEY); } catch { /* storage blocked */ }
+
+/** Drop every pick and update the sections on screen. */
+export function clearGroups() {
+  groups.clear();
+  document.querySelectorAll('section.med').forEach((sec) => {
+    sec.querySelectorAll('.med-gbtn').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    applyGroups(sec);
+  });
+}
+window.addEventListener('pagehide', clearGroups);
+window.addEventListener('safetravel:kiosk-reset', clearGroups); // osk.js resetKiosk()
 
 const icon = (k) => {
   const ns = 'http://www.w3.org/2000/svg';
@@ -118,11 +133,15 @@ function groupBar(sec, page) {
     });
     bar.append(b);
   }
+  const clear = h('button', { type: 'button', class: 'med-gclear', 'data-testid': 'med-groups-clear', text: t('med_groups_clear') });
+  clear.addEventListener('click', () => { clearGroups(); bar.querySelector('.med-gbtn:not(:disabled)')?.focus(); });
+  bar.append(clear, h('p', { class: 'med-groups-note', text: t('med_groups_note') }));
   return bar;
 }
 
 function applyGroups(sec) {
   for (const g of GROUPS) sec.classList.toggle(`show-${g}`, groups.has(g));
+  sec.querySelectorAll('.med-gclear').forEach((b) => { b.disabled = !groups.size; });
   // open the rows that carry a note for a group that was just switched on
   sec.querySelectorAll('.med-vax').forEach((det) => {
     const hit = [...groups].some((g) => det.querySelector(`.med-ln[data-g="${g}"]`));
@@ -284,6 +303,9 @@ export function medSection(d, { alive, onClinics }) {
       h('h3', { id: 'med-h', text: t('med_h') }),
       h('p', { class: 'med-sub', text: t('med_sub') })),
     body, foot);
+  if (d.iso !== viewIso || !viewSec?.isConnected) groups.clear(); // a new destination view (not a re-render of this one)
+  viewIso = d.iso;
+  viewSec = sec;
   applyGroups(sec);
   loadTravelmed().then(async (tm) => {
     // the detail file exists only for destinations whose CDC page has been read (countries[iso].page)

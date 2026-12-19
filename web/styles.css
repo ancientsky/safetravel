@@ -1525,7 +1525,9 @@ body.watch-on .flights-canvas { opacity: .4; }
   font-style: normal; font-weight: 600; font-size: calc(10px * var(--ts)); padding: 0 5px; margin-right: 2px;
   border: 1px solid var(--watch); border-radius: 3px; color: var(--watch);
 }
-.wt-hub-sub.is-stale { fill: var(--fg-dim); }
+.wt-review-note { margin: 6px 0 4px; font-size: calc(12px * var(--ts)); color: var(--fg-dim); line-height: 1.45; }
+.wt-set.is-review .wt-switch { cursor: not-allowed; opacity: .45; }
+.wt-set.is-review .wt-name { cursor: default; }
 
 /* ---------- MOFA / MAC travel-warning layer (grey · yellow · orange · red) ---------- */
 :root {
