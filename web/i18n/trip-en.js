@@ -423,4 +423,11 @@ export default {
   csv_cdc_time: '疾管署資料時間',
   // #71: the 5-minute refresh changed the "in session now" list (announced in the count line)
   cl_count_changed: ({ n }) => `The session changed: ${n} ${n === 1 ? 'clinic lists' : 'clinics list'} a session now (per published hours)`,
+  // #40: footnote for mainland China / Hong Kong / Macau (Mainland Affairs Council ratings)
+  card_disclaimer_mac: 'Travel advisories for mainland China, Hong Kong and Macau are issued by the Mainland Affairs Council (MAC) as reference information; decide for yourself whether to travel, and check the latest MAC notice.',
+  // #47: city / airport index not loaded yet in the search box
+  search_places_loading: 'Loading cities and airports…',
+  search_places_failed: 'City and airport list unavailable, retrying shortly (country names still work)',
+  // #41: CDC levels unknown on the card (alerts.json missing or incomplete)
+  card_cdc_unknown: 'Level cannot be determined (data not loaded)',
 };

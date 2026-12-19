@@ -2236,3 +2236,9 @@ pattern.pat path { fill: none; stroke: var(--pat-ink); stroke-width: 1.5; stroke
 .arrivals.is-standalone .arr-kicker > span:not(.arr-status) { margin-right: 0; }
 .arrivals.is-standalone .arr-kicker > .arr-status { order: 1; margin: 0 auto 0 0; text-align: left; }
 .arrivals.is-standalone .arr-status:not(:empty)::before { content: "·"; }
+
+/* CDC levels unknown (alerts.json missing or incomplete, #41): never shown as level 0 */
+.badge.lvl-unknown { border-style: dashed; color: var(--fg-dim); box-shadow: none; }
+.legend-unknown { margin: 8px 0 0; font-size: calc(11.5px * var(--ts)); color: var(--fg-dim); }
+.legend-unknown a { color: inherit; }
+.levels-failed a { color: inherit; }

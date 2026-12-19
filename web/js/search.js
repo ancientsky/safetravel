@@ -8,7 +8,7 @@ import {
 } from './i18n.js';
 import { esc, $ } from './util.js';
 import {
-  loadPlaces, findPlaces, placeName, COUNTRY_ALIASES, popRank, placeRank,
+  findPlaces, placeName, COUNTRY_ALIASES, popRank, placeRank, placesState, followPlaces,
 } from './places.js';
 
 /** Lower case, full-width → half-width, accents dropped ("Türkiye" answers to "tur", "Côte" to "cote"). */
@@ -63,8 +63,11 @@ export function createSearch({ root, onPick }) {
     if (!input.value.trim()) { close(); return; }
     list.hidden = false;
     input.setAttribute('aria-expanded', 'true');
+    // cities / airports not searchable yet: say so instead of "no results" (#47)
+    const st = placesState();
+    const note = st === 'ready' ? '' : `<li class="opt-empty opt-wait" role="presentation" data-testid="places-status" data-state="${st}">${esc(t(st === 'loading' ? 'places_loading' : 'places_failed'))}</li>`;
     if (!results.length) {
-      list.innerHTML = `<li class="opt-empty" role="presentation">${esc(t('search_empty'))}</li>`;
+      list.innerHTML = note || `<li class="opt-empty" role="presentation">${esc(t('search_empty'))}</li>`;
       input.removeAttribute('aria-activedescendant');
       return;
     }
@@ -91,7 +94,7 @@ export function createSearch({ root, onPick }) {
         <span class="opt-alt">${esc(countryName(r.iso, en ? 'zh-Hant' : 'en'))}</span>
         <span class="opt-meta mono">${r.iso}${n ? ` · ${fmtNum(n)}` : ''}</span>
       </li>`;
-    }).join('');
+    }).join('') + note;
     if (active >= 0) input.setAttribute('aria-activedescendant', `opt-${active}`);
     else input.removeAttribute('aria-activedescendant');
   }
@@ -115,9 +118,16 @@ export function createSearch({ root, onPick }) {
     active = results.length ? 0 : -1;
     renderList();
   }
-  // the place index loads on first use; re-run the query when it arrives
-  const warm = () => loadPlaces().then(() => { if (input.value.trim()) update(); }).catch(() => {});
-  input.addEventListener('focus', warm, { once: true });
+  // the place index loads on first use; the query re-runs when it arrives, and a failed file is fetched again while a
+  // query is shown (#47)
+  const warm = followPlaces(() => {
+    if (!input.value.trim() || (list.hidden && document.activeElement !== input)) return;
+    const keep = active;
+    results = search(input.value);
+    active = results.length ? Math.min(Math.max(keep, 0), results.length - 1) : -1;
+    renderList();
+  }, () => !!input.value.trim());
+  input.addEventListener('focus', warm);
   input.addEventListener('input', () => { warm(); update(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -132,7 +142,7 @@ export function createSearch({ root, onPick }) {
       else input.value = '';
     }
   });
-  input.addEventListener('focus', () => { if (input.value.trim()) renderList(); });
+  input.addEventListener('focus', () => { if (input.value.trim()) update(); }); // places may have arrived meanwhile
   input.addEventListener('blur', () => setTimeout(close, 150));
   list.addEventListener('pointerdown', (e) => {
     const li = e.target.closest('[data-iso]');

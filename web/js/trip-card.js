@@ -136,7 +136,8 @@ function cdcBlock(d, model) {
       h('h3', { class: 'rate-kicker', text: t('card_cdc_kicker') }),
       h('p', { class: 'rate-what', text: t('card_cdc_what') })));
   if (!model.alerts) {
-    block.append(big('c', 0, cdcFull(0)), h('p', { class: 'rate-note', text: t('card_no_cdc_data') }));
+    // levels unknown (alerts.json missing or incomplete): "cannot be determined", never level 0 "no notice" (#41)
+    block.append(big('c', null, t('card_cdc_unknown')), h('p', { class: 'rate-note', text: t('card_no_cdc_data') }));
     block.append(h('p', { class: 'rate-links' }, extLink(CDC_COUNTRY_URL, t('card_link_cdc'), 'ext rate-link')));
     return block;
   }
@@ -201,12 +202,12 @@ function epiSection(d, token) {
       const sum = clean(en ? it.summary_en || it.summary_zh : it.summary_zh || it.summary_en);
       // one CDC report about several countries has one short summary, which may be about another of them
       const many = new Set(it.countries.filter((c) => /^[A-Z]{2}$/.test(c))).size > 1;
-      const tip = t('card_epi_multi_tip');
+      // the tag and the whole reminder are visible text, also on phones (no tooltip to hover, #58)
       return h('li', { class: 'epi-item' },
         h('time', { datetime: fmtDay(it.date), text: fmtDay(it.date) }),
         h('div', {},
-          h('p', { class: 'epi-title' }, head, many ? [' ', h('span', { class: 'epi-multi', title: tip, 'data-testid': 'epi-multi' },
-            t('card_epi_multi'), h('span', { class: 'sr-only', text: `${en ? ': ' : '：'}${tip}` }))] : null),
+          h('p', { class: 'epi-title' }, head, many ? [' ', h('span', { class: 'epi-multi', 'data-testid': 'epi-multi', text: t('card_epi_multi') })] : null),
+          many ? h('p', { class: 'epi-multi-note', 'data-testid': 'epi-multi-note', text: t('card_epi_multi_tip') }) : null,
           sum ? h('p', { class: 'epi-sum', text: sum }) : null,
           safeHref(it.url) ? extLink(it.url, t('card_epi_link')) : null));
     })));
@@ -235,7 +236,7 @@ export function renderCard(el, d, { model, onClose, onPrint, localWeather, onCli
     medSection(d, { alive: () => token === renderToken, onClinics }),
     localWeather ? localWeather(d.iso) : null,
     h('div', { class: 'card-disc' },
-      h('p', { text: t('card_disclaimer_mofa') }),
+      h('p', { text: t(d.source === 'mac' ? 'card_disclaimer_mac' : 'card_disclaimer_mofa') }), // CN / HK / MO: MAC (#40)
       h('p', { text: t('card_disclaimer_cdc') }),
       h('p', { text: t('card_disclaimer_site') })),
   );

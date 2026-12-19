@@ -1,6 +1,6 @@
 // SVG world map: advisory-level (or MOFA travel-warning) choropleth, hover/selection effects, zoom & fly-to.
 import {
-  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, activeHubs, hubData,
+  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, activeHubs, hubData, levelsKnown,
 } from './state.js';
 import {
   t, countryName, countryAltName, levelShort, badge, fmtNum, wLevelShort, wbadge,
@@ -182,7 +182,8 @@ export function createMap({ svgEl, onOpen, getInsets }) {
     const lvl = levelOf(d.id);
     const rows = alertsOf(d.id).length;
     const n = rows ? groupAlerts(d.id).length : 0;
-    const cdc = `${levelShort(lvl)}${n ? ` — ${t('tooltip_advisories', { n, rows })}` : ''}`;
+    // levels unknown (alerts.json missing or incomplete): "level unknown", never "none" (#41)
+    const cdc = levelsKnown() ? `${levelShort(lvl)}${n ? ` — ${t('tooltip_advisories', { n, rows })}` : ''}` : t('m_level_unknown');
     const w = warnText(d.id);
     return `${countryName(d.id)} — ${mofaMode() && w ? `${w} — ${t('tip_cdc')} ${cdc}` : `${cdc}${w ? ` — ${w}` : ''}`}`;
   }
@@ -338,7 +339,9 @@ export function createMap({ svgEl, onOpen, getInsets }) {
   /** Tooltip rows with both official ratings side by side (active layer first). */
   function ratingRows(iso, n, rows) {
     const lvl = levelOf(iso);
-    const cdc = `<div class="tip-rate"><span class="tip-src">${esc(t('tip_cdc'))}</span>${badge(lvl, lvl ? levelShort(lvl) : t('level_short_0'), 'badge-sm')}<span class="tip-rate-x">${esc(t('tooltip_advisories', { n, rows }))}</span></div>`;
+    const cdc = levelsKnown()
+      ? `<div class="tip-rate"><span class="tip-src">${esc(t('tip_cdc'))}</span>${badge(lvl, lvl ? levelShort(lvl) : t('level_short_0'), 'badge-sm')}<span class="tip-rate-x">${esc(t('tooltip_advisories', { n, rows }))}</span></div>`
+      : `<div class="tip-rate"><span class="tip-src">${esc(t('tip_cdc'))}</span><span class="badge lvl-unknown badge-sm">${esc(t('m_level_unknown'))}</span></div>`;
     const w = warningOf(iso);
     let mofa = '';
     if (w) {

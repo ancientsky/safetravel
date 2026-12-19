@@ -38,12 +38,18 @@ async function readDataVersion() {
  * @param {() => boolean} [o.quiet]  extra page-specific condition (e.g. "not paused on purpose")
  * @param {boolean} [o.daily]    reload once the page has been open for a day (long-running kiosks)
  * @param {() => void} [o.reload]
+ * @param {(gen: string) => Promise<boolean>} [o.onData]  with `data`: apply new data in place instead of reloading
+ *        (#48): fetch the page's data files again and re-render, keeping the view and focus; resolve true once applied
+ *        (the new generated_at becomes the baseline), false / throw to try again at the next poll. New site code
+ *        still reloads the page.
  */
 /** Reload after re-downloading the page's scripts and stylesheets (js/boot-guard.js), so new site code never runs next
  *  to a stale cached module; plain reload when the guard script is missing. */
 export const freshReload = () => (typeof window.safetravelFreshReload === 'function' ? window.safetravelFreshReload() : location.reload());
 
-export function autoReload({ data = false, idleMs = 60_000, quiet = () => true, daily = true, reload = freshReload } = {}) {
+export function autoReload({
+  data = false, idleMs = 60_000, quiet = () => true, daily = true, reload = freshReload, onData = null,
+} = {}) {
   const q = Number(new URLSearchParams(location.search).get('refreshEvery')); // seconds; testing aid, as on index.html
   const pollMs = Number.isFinite(q) && q >= 1 ? q * 1000 : POLL_MS;
   const bootAt = Date.now();
@@ -51,6 +57,7 @@ export function autoReload({ data = false, idleMs = 60_000, quiet = () => true, 
   let base = { code: null, data: null };
   let pending = null;
   let gate = 0;
+  let applying = null; // onData in progress (one at a time)
   ACTIVITY.forEach((type) => window.addEventListener(type, () => { lastActivity = Date.now(); }, { capture: true, passive: true }));
 
   const ready = (async () => {
@@ -84,7 +91,13 @@ export function autoReload({ data = false, idleMs = 60_000, quiet = () => true, 
       const gen = await readDataVersion();
       if (gen) {
         if (!base.data) base.data = gen;
-        else if (gen !== base.data) { mark('data'); return 'data'; }
+        else if (gen !== base.data && onData) {
+          if (!applying) {
+            applying = Promise.resolve().then(() => onData(gen)).then((ok) => { if (ok) base.data = gen; return !!ok; }, () => false)
+              .finally(() => { applying = null; });
+          }
+          return (await applying) ? 'data-applied' : null;
+        } else if (gen !== base.data) { mark('data'); return 'data'; }
       }
     }
     return null;
@@ -95,6 +108,8 @@ export function autoReload({ data = false, idleMs = 60_000, quiet = () => true, 
 
   return {
     check,
+    /** generated_at of the data on screen (the baseline new data is compared with). */
+    get dataVersion() { return base.data; },
     get pending() { return pending && { ...pending }; },
     /** At a natural boundary (e.g. the next poster): reload now if an update is waiting. */
     reloadIfPending() {

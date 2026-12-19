@@ -1,9 +1,11 @@
 // arrivals.html: the inbound flights board on its own page (tablets and screens at the quarantine counters).
 // Same board as the map page (js/arrivals.js, standalone mode): no map, so it only needs alerts.json (origin
 // levels) and countries.json (names) besides data/arrivals.json. A row opens the destination card on trip.html.
-import { state } from './state.js';
+import { state, setAlerts, levelsKnown } from './state.js';
 import { setLang, t, applyStatic, bindData, getLang } from './i18n.js';
-import { $, storageGet, storageSet, urlLang, syncUrlLang, langHref } from './util.js';
+import {
+  $, storageGet, storageSet, urlLang, syncUrlLang, langHref, alertsShapeOk,
+} from './util.js';
 import { bindTextSize } from './textsize.js';
 import { startClock } from './hud.js';
 import { createArrivals } from './arrivals.js';
@@ -15,8 +17,8 @@ document.documentElement.dataset.booted = '1';
 const LANG_KEY = 'safetravel.lang';
 const THEME_KEY = 'safetravel.theme';
 
-async function getJSON(file) {
-  const res = await fetch(`data/${file}`, { cache: 'no-cache' });
+async function getJSON(file, { fresh = false } = {}) {
+  const res = await fetch(`data/${file}${fresh ? `?t=${Date.now()}` : ''}`, { cache: fresh ? 'no-store' : 'no-cache' });
   if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
   return res.json();
 }
@@ -46,7 +48,7 @@ async function main() {
 
   // origin levels and names; the board still works if they fail, and then says the levels are unknown (#41)
   const [alerts, countries] = await Promise.all([getJSON('alerts.json').catch(() => null), getJSON('countries.json').catch(() => null)]);
-  state.data.alerts = alerts;
+  setAlerts(alerts); // a malformed / incomplete file counts as failed: levels unknown, retried below (#41)
   state.data.countries = countries;
 
   const board = createArrivals({
@@ -60,11 +62,10 @@ async function main() {
   window.__safetravel = { state, arrivals: board.debug };
   // levels unknown: try alerts.json again every minute (with the board's own poll) until it loads
   const retryAlerts = setInterval(() => {
-    if (state.data.alerts) { clearInterval(retryAlerts); return; }
+    if (levelsKnown()) { clearInterval(retryAlerts); return; }
     if (document.hidden) return;
     getJSON('alerts.json').then((a) => {
-      if (!a?.countries || state.data.alerts) return;
-      state.data.alerts = a;
+      if (levelsKnown() || !setAlerts(a)) return;
       clearInterval(retryAlerts);
       board.refresh();
     }, () => {});
@@ -86,8 +87,21 @@ async function main() {
     storageSet(THEME_KEY, next);
     applyTheme(next);
   });
-  // kiosks: pick up new site code, or new advisory data (meta.json, twice a day), at a quiet moment
-  autoReload({ data: true, idleMs: 60_000 });
+  // kiosks: new site code reloads the page at a quiet moment; new advisory data (meta.json, twice a day) is applied in
+  // place (#48): origin levels and names fetched again, the board re-rendered with its filters, scroll and focus (#66)
+  autoReload({
+    data: true,
+    idleMs: 60_000,
+    onData: async (gen) => {
+      const [a, c] = await Promise.all([getJSON('alerts.json', { fresh: true }).catch(() => null), getJSON('countries.json', { fresh: true }).catch(() => null)]);
+      if (!alertsShapeOk(a)) return false; // keep what is on screen; the next poll tries again
+      setAlerts(a);
+      if (c && typeof c === 'object') state.data.countries = c;
+      board.refresh();
+      document.documentElement.dataset.dataVersion = gen;
+      return true;
+    },
+  });
   document.body.dataset.ready = '1';
 }
 

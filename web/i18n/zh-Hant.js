@@ -585,4 +585,15 @@ export default {
   m_set_dark: '深色',
   m_airport_label: ({ name, code }) => (name ? `${name.endsWith('機場') ? name : `${name}機場`} ${code}` : code),
   m_airport_nodata: ({ ap }) => `${ap} 目前沒有航班資料，無法判定接下來的班機（不代表沒有風險班機）；請看全部航班或改選機場。`,
+  // #40: mainland China / Hong Kong / Macau are rated by the Mainland Affairs Council, not MOFA
+  m_mac_title: '陸委會 旅遊警示（中國大陸、香港、澳門）',
+  wl_legend_title_mac: '陸委會旅遊警示燈號',
+  panel_wl_note_mac: '中國大陸、香港、澳門的旅遊警示燈號由陸委會發布，為參考資訊；出發前請以陸委會最新公告為準。',
+  // #41: alerts.json missing or incomplete on the map page
+  panel_brief_health_unknown: '疫情分級資料無法載入，目前無法判定疾管署對此地的旅遊疫情建議等級（不代表沒有建議）。',
+  // #47: city / airport index not loaded yet in a search box
+  places_loading: '正在載入城市與機場清單…',
+  places_failed: '城市與機場清單暫時無法載入，稍後自動重試（國名仍可搜尋）',
+  // #48: new advisory data applied in place
+  m_data_updated: '旅遊建議資料已更新',
 };

@@ -295,3 +295,12 @@ button { font: inherit; color: inherit; }
 
 /* focus moved by the script (card heading after choosing a destination, main after a view change): no ring on these */
 .m-main:focus, .c-head h2:focus { outline: none; }
+
+/* multi-country outbreak report: the whole reminder is visible text, also on phones (#58) */
+.n-item .n-multi-note { margin: 2px 0 6px; padding-left: 8px; border-left: 3px solid var(--border-strong); color: var(--fg-dim); font-size: .85em; }
+.n-multi { cursor: default; }
+/* flights / outbreaks view title: the keyboard lands here after a bottom-bar tab (#43) */
+.m-view-h { margin: 8px 0 10px; font-size: calc(17px * var(--ts)); }
+[data-view-h]:focus { outline: none; }
+/* cities / airports still loading or unavailable in the search results (#47) */
+.m-results .r-wait { font-style: italic; }
