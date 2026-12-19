@@ -5,6 +5,7 @@ import zhDict from '../i18n/slide-zh-Hant.js';
 import enDict from '../i18n/slide-en.js';
 import { renderSlide, TEMPLATES, assetSrc, cdcHref, h } from './slide-templates.js';
 import { autoReload } from './autoreload.js';
+import { poller } from './poll.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
 document.documentElement.dataset.booted = '1';
@@ -279,7 +280,8 @@ async function refresh() {
   } catch (e) {
     // offline / server error: keep the last playlist, but never past its date window (#63)
     console.warn('slides: refresh failed, keeping the current playlist', e);
-    return recheck();
+    recheck();
+    return 'failed'; // the poll backs off (js/poll.js, #60)
   }
   return true;
 }
@@ -496,7 +498,7 @@ function bind() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { recheck(); wake(); } });
   addEventListener('beforeprint', () => { recheck(); }); // never print a poster past its date window (#63)
   document.addEventListener('slides:refresh', () => { refresh(); }); // test / ops hook: re-read slides.json now
-  setInterval(refresh, REFRESH_MS);
+  poller(() => refresh().then((r) => r !== 'failed'), REFRESH_MS); // up to 20 % early, backing off while slides.json fails (#60)
   setInterval(recheck, DATE_CHECK_MS);
   scheduleDateCheck();
   // new site code (or a day of uptime): reload at the next poster change; when paused, after a minute without input

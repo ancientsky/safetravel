@@ -81,7 +81,7 @@ def test_sources_json_lists_every_file_with_hash_and_licence(out):
     assert by["data/alerts.json"]["licences"] == ["ogdl"]
     assert all("apache-2.0" not in f["licences"] for f in src["files"])
     assert by["data/watch.json"]["licences"] == ["unknown"]
-    assert src["licences"]["unknown"]["name_zh"] == "見來源網站" and src["licences"]["unknown"]["name_en"] == "see source"
+    assert src["licences"]["unknown"]["name_zh"] == "待查核（見來源網站）" and src["licences"]["unknown"]["name_en"] == "To be confirmed (see source)"
     fc = src["sources"]["flightconnections"]["redistribution"]
     assert "待確認" in fc["zh"] and "to be confirmed" in fc["en"]
     assert src["sources"]["cdc"]["fetched_at"] == json.loads((out / "meta.json").read_text())["sources"]["alerts"]["fetched_at"]
@@ -119,3 +119,62 @@ def test_validate_catches_stale_or_broken_files(out):
     assert any("must work without JavaScript" in e for e in validate.validate_dir(out))
     (out / "static.html").unlink()
     assert any(e.startswith("static.html: missing") for e in validate.validate_dir(out))
+
+
+# ------------------------------------------------------------------ #57 entries, versions, attribution, licences
+def test_sources_json_says_per_entry_origin_version_and_attribution(out_mofa):
+    from .conftest import REPO
+    src = json.loads((out_mofa / "sources.json").read_text(encoding="utf-8"))
+    files = {f["path"]: f for f in src["files"]}
+    # every file that mixes sources says how to tell each entry's origin
+    for path, f in files.items():
+        if len(f["sources"]) > 1:
+            assert f["entries"]["rule_zh"] and f["entries"]["rule_en"], path
+    assert files["data/airports.json"]["entries"]["by_source"]["safetravel"] == ["TFU"]   # data/manual/airports_extra.json
+    assert "CD" in files["data/countries.json"]["entries"]["by_source"]["safetravel"]
+    assert "source" in files["data/warnings.json"]["entries"]["rule_en"]
+    assert "source_url" in files["data/watch.json"]["entries"]["rule_en"] and "outbreak_url" in files["data/watch.json"]["entries"]["rule_en"]
+    for k, s in src["sources"].items():
+        for fld in ("version", "attribution", "redistribution"):
+            assert s[fld]["zh"] and s[fld]["en"], (k, fld)
+    # upstream versions are the vendored ones (update published.py when these files change)
+    lock = json.loads((REPO / "package-lock.json").read_text(encoding="utf-8"))["packages"]
+    for pkg, ver in published.NPM_VERSIONS.items():
+        assert lock[f"node_modules/{pkg}"]["version"] == ver, pkg
+        assert ver in src["sources"][pkg]["version"]["en"]
+    for f, h in published.OPENFLIGHTS_SHA.items():
+        assert hashlib.sha256((REPO / "data" / "raw" / f).read_bytes()).hexdigest() == h, f
+    assert published.OPENFLIGHTS_SHA["airports.dat"][:12] in src["sources"]["openflights"]["version"]["en"]
+    assert "Natural Earth" in src["sources"]["world-atlas"]["attribution"]["en"]
+    assert "ODbL" in src["sources"]["openflights"]["attribution"]["en"]
+
+
+def test_licences_unknown_is_explicitly_to_be_confirmed_and_apache_never_on_data(out_mofa):
+    src = json.loads((out_mofa / "sources.json").read_text(encoding="utf-8"))
+    assert src["licences"]["unknown"]["name_zh"].startswith("待查核")
+    for k, s in src["sources"].items():
+        assert (s["licence"] == "apache-2.0") == (k == "safetravel"), k
+    for f in src["files"]:
+        assert "apache-2.0" not in f["licences"], f["path"]
+    for name in ("static.html", "static-brief.html"):
+        assert "Apache" not in (out_mofa / name).read_text(encoding="utf-8")
+    # validate refuses a list that puts the site's licence on data or a mixed file without an entry rule
+    bad = json.loads(json.dumps(src))
+    bad["files"][0]["licences"].append("apache-2.0")
+    next(f for f in bad["files"] if f["path"] == "data/watch.json").pop("entries")
+    bad["sources"]["openflights"]["licence"] = "apache-2.0"
+    (out_mofa / "sources.json").write_text(json.dumps(bad), encoding="utf-8")
+    (out_mofa / "warnings.json").unlink()  # the small stand-in above is not a full warnings.json
+    errs = validate.validate_dir(out_mofa)
+    assert any("must not be listed as a data licence" in e for e in errs)
+    assert any("data/watch.json: mixes sources" in e for e in errs)
+    assert any("must not be put on third-party data" in e for e in errs)
+
+
+def test_noscript_brief_page(out_mofa):
+    html = (out_mofa / "static-brief.html").read_text(encoding="utf-8")
+    assert not re.search(r"<script\b|\sstyle\s*=|\son[a-z]+\s*=", html, re.I)
+    assert '<base target="_top">' in html and 'data-testid="brief-date"' in html and 'lang="en"' in html
+    assert "阿富汗" in html and "Afghanistan" in html          # MOFA red
+    assert "https://www.cdc.gov.tw/" in html and "https://www.boca.gov.tw/" in html
+    assert re.search(r"<h1>.*</h1>.*<h2>", html, re.S)

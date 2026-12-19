@@ -10,6 +10,7 @@ import { bindTextSize } from './textsize.js';
 import { startClock } from './hud.js';
 import { createArrivals, dayHm } from './arrivals.js';
 import { autoReload } from './autoreload.js';
+import { poller } from './poll.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
 document.documentElement.dataset.booted = '1';
@@ -134,23 +135,28 @@ async function main() {
   });
   board.init();
   window.__safetravel = { state, arrivals: board.debug };
-  // levels unknown: alerts.json is downloaded again (a fresh copy, never a cached failure) every minute with the
-  // board's own poll and from the update button, until a valid file arrives; the flights stay, the L2+ filter is
-  // paused meanwhile and applies again by itself (#41). A snapshot that has just become old is re-rendered (#41).
-  let busy = false;
+  // levels unknown: alerts.json is downloaded again (a fresh copy, never a cached failure) about every minute and from
+  // the update button, until a valid file arrives; the flights stay, the L2+ filter is paused meanwhile and applies
+  // again by itself (#41). While the download keeps failing the wait doubles, up to 30 min (js/poll.js, #60).
+  let busy = null;
   retryLevels = () => {
-    if (levelsKnown() || busy) return;
-    busy = true;
-    getJSON('alerts.json', { fresh: true }).then((a) => {
-      if (levelsKnown() || !setAlerts(a)) return;
-      board.refresh();
-      renderDataBar();
-    }, () => {}).finally(() => { busy = false; });
+    if (levelsKnown()) return Promise.resolve(true);
+    if (!busy) {
+      busy = getJSON('alerts.json', { fresh: true }).then((a) => {
+        if (levelsKnown()) return true;
+        if (!setAlerts(a)) return false;
+        board.refresh();
+        renderDataBar();
+        return true;
+      }, () => false).finally(() => { busy = null; });
+    }
+    return busy;
   };
+  poller(() => (document.hidden ? true : retryLevels()), 60_000);
+  // no request: a snapshot that has just become old is re-rendered with its date (#41)
   let lastLevels = levelsState();
   setInterval(() => {
     if (document.hidden) return;
-    retryLevels();
     const ls = levelsState();
     if (ls !== lastLevels) { lastLevels = ls; board.refresh(); renderDataBar(); }
   }, 60_000);

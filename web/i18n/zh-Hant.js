@@ -659,4 +659,10 @@ export default {
   // #55: AI country overview withheld until it is regenerated from the current notices
   ov_pending_chip: 'AI 概況更新中',
   spot_ov_pending: '更新中',
+  // Taiwan CDC data stamp: last successful download, reused snapshot when the latest update failed (#56)
+  cdc_stamp_ok: '疾管署資料 {time} 下載',
+  cdc_stamp_reused: '沿用 {time} 的疾管署資料（最近一次更新失敗）',
+  cdc_stamp_never: '疾管署資料尚未成功下載，時間未知（最近一次更新失敗）',
+  cdc_stamp_unknown: '疾管署資料時間未知',
+  cdc_stamp_stale: '疾管署資料 {time} 下載，已超過一天沒有更新',
 };

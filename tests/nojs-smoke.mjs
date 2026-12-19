@@ -1,29 +1,97 @@
-// Pages with JavaScript turned off (#60): every main page's <noscript> links the generated data/static.html, which
-// shows the data time and the CDC / MOFA lists with the site's CSS, under its CSP, at phone and desktop widths.
+// Pages with JavaScript turned off (#60): every main page's <noscript> shows the basic warnings and the data date in
+// place (data/static-brief.html in a frame, covering the empty page skeleton through noscript.css) and links the
+// generated data/static.html, at phone and desktop widths, under each page's CSP, with a screen-reader-sensible
+// structure (one h1, h2 sections, lang on the English parts, a titled frame). A reused CDC snapshot (#56) is marked on
+// both generated pages: the brief is rebuilt from a copy of web/data whose meta.json says the latest update failed.
 //   node tests/nojs-smoke.mjs http://localhost:8080/
 import { chromium } from 'playwright';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, copyFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const b = await chromium.launch();
 const base = (process.argv[2] || 'http://localhost:8080/').replace(/[^/]*$/, '');
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
+const PAGES = ['', 'trip.html', 'arrivals.html', 'm.html', 'malaria.html', 'slide.html'];
+
+// a degraded copy of the generated pages (published.py on a copy of web/data; the real files are not touched)
+function degradedPages() {
+  const d = mkdtempSync(join(tmpdir(), 'st-nojs-'));
+  for (const f of ['meta.json', 'alerts.json', 'warnings.json']) copyFileSync(join(ROOT, 'web/data', f), join(d, f));
+  const meta = JSON.parse(readFileSync(join(d, 'meta.json'), 'utf8'));
+  const a = meta.sources.alerts;
+  Object.assign(a, { ok: false, error: 'download_failed', reason: 'download failed: HTTP 503', degraded: true,
+    fetched_at: '2026-12-18T21:17:00+08:00', attempted_at: meta.generated_at });
+  meta.degraded = ['alerts'];
+  writeFileSync(join(d, 'meta.json'), JSON.stringify(meta));
+  const py = 'import sys; from pathlib import Path; from pipeline import published as P; d = Path(sys.argv[1]);'
+    + '(d / "b.html").write_text(P.build_brief(d), encoding="utf-8"); (d / "s.html").write_text(P.build_static(d), encoding="utf-8")';
+  execFileSync('python3', ['-c', py, d], { cwd: ROOT });
+  const out = { brief: readFileSync(join(d, 'b.html'), 'utf8'), static: readFileSync(join(d, 's.html'), 'utf8') };
+  rmSync(d, { recursive: true, force: true });
+  return out;
+}
+
 for (const vp of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 1280, height: 800 }]) {
   const ctx = await b.newContext({ javaScriptEnabled: false, viewport: vp, isMobile: vp.width < 500, hasTouch: vp.width < 500 });
   const pg = await ctx.newPage();
   const csp = []; pg.on('console', m => { if (/Content Security Policy|Refused/.test(m.text())) csp.push(m.text()); });
-  for (const p of ['', 'trip.html', 'arrivals.html', 'm.html']) {
+  for (const p of PAGES) {
     await pg.goto(base + p);
+    const name = `${vp.width}px ${p || 'index'}`;
     // with JS off, noscript content is rendered
     const vis = await pg.locator('a[href="data/static.html"]').first().isVisible().catch(() => false);
-    ok(vis, `${vp.width}px ${p || 'index'}: noscript link to data/static.html visible`);
+    ok(vis, `${name}: noscript link to data/static.html visible`);
+    const frame = pg.locator('iframe.noscript-brief');
+    const box = await frame.boundingBox().catch(() => null);
+    ok(!!box && box.y < vp.height - 120 && box.x >= 0 && box.x + box.width <= vp.width + 1, `${name}: basic warnings frame in the first screen (${JSON.stringify(box)})`);
+    ok(/警示|warnings/.test((await frame.getAttribute('title').catch(() => '')) || ''), `${name}: frame has a title for screen readers`);
+    const fr = pg.frameLocator('iframe.noscript-brief');
+    ok(await fr.locator('[data-testid=brief-date]').isVisible().catch(() => false), `${name}: data date visible without JavaScript`);
+    ok((await fr.locator('h2').count().catch(() => 0)) >= 2 && /第三級|level 3/.test(await fr.locator('h2').first().textContent().catch(() => '')),
+      `${name}: basic warnings (CDC level 3 heading) readable without JavaScript`);
+    ok(await fr.locator('a[href^="https://www.cdc.gov.tw/"]').count() > 0, `${name}: official CDC link in the frame`);
+    const sw = await pg.evaluate(() => document.documentElement.scrollWidth);
+    ok(sw <= vp.width + 1, `${name}: no horizontal scroll (${sw})`);
   }
   await pg.goto(base + 'data/static.html');
   ok(await pg.locator('[data-testid=static-date]').first().isVisible(), `${vp.width}px static: data date visible`);
+  ok(await pg.locator('[data-testid=static-cdc-time]').first().isVisible(), `${vp.width}px static: CDC download time visible`);
   ok((await pg.locator('main[data-testid=static-zh] li').count()) > 30, `${vp.width}px static: lists`);
+  ok(await pg.locator('main[lang="zh-Hant"] h1').count() === 1 && await pg.locator('main[lang="en"] h1').count() === 1
+    && await pg.locator('main h2').count() >= 6, `${vp.width}px static: headings and lang per language block`);
   const sw = await pg.evaluate(() => document.documentElement.scrollWidth); // Playwright's evaluate runs even with page JS off
   ok(sw <= vp.width + 1, `${vp.width}px static: no horizontal scroll (${sw})`);
   const bg = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
   ok(bg !== 'rgba(0, 0, 0, 0)', `${vp.width}px static: site CSS applied (${bg})`);
+  await pg.goto(base + 'data/static-brief.html');
+  ok(await pg.locator('h1').count() === 1 && await pg.locator('[lang="en"]').count() > 3 && await pg.locator('base[target=_top]').count() === 1,
+    `${vp.width}px brief: one h1, English parts marked lang=en, links open in the whole window`);
   ok(csp.length === 0, `${vp.width}px no CSP violations ${csp.join(' | ')}`);
+  await ctx.close();
+}
+
+// #56: reused CDC snapshot marked on the pages without JavaScript (zh and en in one page)
+const deg = degradedPages();
+for (const vp of [{ width: 320, height: 640 }, { width: 390, height: 844 }]) {
+  const ctx = await b.newContext({ javaScriptEnabled: false, viewport: vp, isMobile: true, hasTouch: true });
+  const pg = await ctx.newPage();
+  await pg.route('**/data/static-brief.html', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: deg.brief }));
+  await pg.route('**/data/static.html', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: deg.static }));
+  await pg.goto(base + 'm.html');
+  const fr = pg.frameLocator('iframe.noscript-brief');
+  const note = fr.locator('[data-testid=brief-degraded]');
+  const txt = (await note.textContent().catch(() => '')) || '';
+  ok(await note.isVisible().catch(() => false) && txt.includes('沿用 12/18 21:17 的資料（最近一次更新失敗）') && txt.includes('showing data from 12/18 21:17'),
+    `${vp.width}px degraded: noscript frame says the CDC data is reused (zh + en): ${txt.trim().slice(0, 90)}`);
+  ok(await note.getAttribute('role') === 'status', `${vp.width}px degraded: the mark is a status for screen readers`);
+  await pg.goto(base + 'data/static.html');
+  ok(await pg.locator('main[lang="zh-Hant"] [data-testid=static-degraded]').isVisible() && await pg.locator('main[lang="en"] [data-testid=static-degraded]').isVisible(),
+    `${vp.width}px degraded: static.html marks it in both languages`);
   await ctx.close();
 }
 await b.close();

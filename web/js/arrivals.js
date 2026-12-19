@@ -13,6 +13,7 @@ import {
 } from './util.js';
 import { loadPlaces, airportMatches, placesComplete } from './places.js';
 import { boardOrder } from './disease-routes.js';
+import { poller } from './poll.js';
 
 const d3 = window.d3;
 const ON_KEY = 'safetravel.arrivals';
@@ -295,14 +296,18 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
       }
     } catch {
       status = data ? 'ready' : 'error'; // keep showing the last good board
+      render();
+      return false; // the poll backs off (js/poll.js, #60)
     }
     render();
+    return true;
   }
 
   function startPolling() {
     stopPolling();
     load();
-    pollTimer = setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
+    // up to 20 % early and backing off on errors, so many screens do not ask in step (#60)
+    pollTimer = poller(() => (document.hidden ? true : load()), POLL_MS);
     tickTimer = setInterval(() => { if (!document.hidden) render(); }, TICK_MS);
   }
   // ---------------------------------------------------------------- auto-scroll
@@ -355,7 +360,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
   }
 
   function stopPolling() {
-    clearInterval(pollTimer);
+    if (pollTimer) pollTimer.stop();
     clearInterval(tickTimer);
     pollTimer = tickTimer = 0;
   }

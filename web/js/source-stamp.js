@@ -1,0 +1,75 @@
+// Taiwan CDC data stamp (#56): when the advisory data on screen was last downloaded from CDC, and a plain warning
+// when the latest update failed so an older snapshot is shown ("沿用 12/18 21:17 的疾管署資料（最近一次更新失敗）").
+// It reads meta.json sources.alerts / sources.epidemics (fetched_at = last successful download, ok, degraded), never
+// meta.json generated_at (the publish time): an unknown time stays unknown.
+//
+// Pages put <p data-cdc-stamp> where the stamp belongs (m.html footer, the arrivals board header) and load this module;
+// it fills every such element, follows the language toggle, and re-reads meta.json about every 5 minutes (jittered,
+// backing off on errors: js/poll.js). Other code can use cdcStamp() / cdcStampHtml() with a meta object it has.
+import { t } from './i18n.js';
+import { esc, cdcSourceState } from './util.js';
+import { poller } from './poll.js';
+
+/** M/D HH:MM in Taipei time, the same in both languages. */
+export function mdhm(iso) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(+d)) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.month}/${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
+}
+
+/** {state: 'ok' | 'stale' | 'degraded' | 'unknown', text, at} for a meta.json (or null when it could not be read). */
+export function cdcStamp(meta, now = Date.now()) {
+  const s = cdcSourceState(meta, now);
+  if (!s) return { state: 'unknown', text: t('cdc_stamp_unknown'), at: null };
+  const time = mdhm(s.at);
+  const failed = s.lastFailed || s.degraded;
+  if (failed) return { state: 'degraded', text: time ? t('cdc_stamp_reused', { time }) : t('cdc_stamp_never'), at: s.at };
+  if (!time) return { state: 'unknown', text: t('cdc_stamp_unknown'), at: null };
+  if (s.failed) return { state: 'stale', text: t('cdc_stamp_stale', { time }), at: s.at }; // ok but over 26 h old
+  return { state: 'ok', text: t('cdc_stamp_ok', { time }), at: s.at };
+}
+
+/** The stamp as a paragraph; a warning (role=status) unless the data is current. */
+export function cdcStampHtml(meta, { cls = 'cdc-stamp', always = true } = {}) {
+  const st = cdcStamp(meta);
+  if (!always && st.state === 'ok') return '';
+  const warn = st.state !== 'ok';
+  return `<p class="${esc(cls)}${warn ? ' is-degraded' : ''}"${warn ? ' role="status"' : ''} data-testid="cdc-stamp" data-state="${st.state}">${esc(st.text)}</p>`;
+}
+
+let meta = null;
+let loaded = false;
+function paint() {
+  for (const el of document.querySelectorAll('[data-cdc-stamp]')) {
+    const st = loaded ? cdcStamp(meta) : null;
+    if (!st) continue;
+    el.textContent = st.text;
+    el.dataset.state = st.state;
+    el.dataset.testid = el.dataset.testid || 'cdc-stamp';
+    el.classList.toggle('is-degraded', st.state !== 'ok');
+    el.classList.toggle('is-stale', st.state !== 'ok'); // m.css .f-stamp.is-stale: the page's warning colour
+    if (st.state !== 'ok') el.setAttribute('role', 'status'); else el.removeAttribute('role');
+  }
+}
+async function read() {
+  try {
+    const r = await fetch(`data/meta.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(String(r.status));
+    meta = await r.json();
+    return true;
+  } catch {
+    return false; // keeps what is on screen; poll.js backs off
+  } finally {
+    loaded = true;
+    paint();
+  }
+}
+if (typeof document !== 'undefined' && document.querySelector('[data-cdc-stamp]')) {
+  read();
+  const p = poller(read, 5 * 60_000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) p.now(); });
+  new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+}

@@ -177,7 +177,9 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined' && !window.
 
 /**
  * Taiwan CDC download state from meta.json (sources.alerts / sources.epidemics): `at` = the oldest last *successful*
- * download (null when unknown), `failed` = the latest attempt failed or that download is over 26 h old.
+ * download (null when unknown), `failed` = the latest attempt failed or that download is over 26 h old,
+ * `lastFailed` = the latest attempt failed, `degraded` = meta.json marks the published snapshot as reused (#56: latest
+ * attempt failed, or never downloaded), `attempted` = the latest attempt (null when unknown).
  * null for a meta.json written before these fields existed.
  */
 export function cdcSourceState(meta, now = Date.now()) {
@@ -187,8 +189,12 @@ export function cdcSourceState(meta, now = Date.now()) {
   const known = times.filter(Number.isFinite);
   const oldest = known.length === times.length ? Math.min(...known) : NaN;
   const at = Number.isFinite(oldest) ? new Date(oldest).toISOString() : null;
-  const failed = srcs.some((s) => s.ok === false) || (at != null && (now - oldest) / 3.6e6 >= 26);
-  return { at, failed };
+  const lastFailed = srcs.some((s) => s.ok === false);
+  const failed = lastFailed || (at != null && (now - oldest) / 3.6e6 >= 26);
+  const degraded = lastFailed || srcs.some((s) => s.degraded === true);
+  const att = srcs.map((s) => (s.attempted_at ? new Date(s.attempted_at).getTime() : NaN)).filter(Number.isFinite);
+  const attempted = att.length ? new Date(Math.max(...att)).toISOString() : null;
+  return { at, failed, lastFailed, degraded, attempted };
 }
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);

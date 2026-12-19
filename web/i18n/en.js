@@ -662,4 +662,10 @@ export default {
   // #55: AI country overview withheld until it is regenerated from the current notices
   ov_pending_chip: 'AI overview updating',
   spot_ov_pending: 'Updating',
+  // Taiwan CDC data stamp: last successful download, reused snapshot when the latest update failed (#56)
+  cdc_stamp_ok: 'Taiwan CDC data downloaded {time}',
+  cdc_stamp_reused: 'Showing Taiwan CDC data from {time} (the latest update failed)',
+  cdc_stamp_never: 'Taiwan CDC data has not been downloaded successfully yet; time unknown (the latest update failed)',
+  cdc_stamp_unknown: 'Taiwan CDC data time unknown',
+  cdc_stamp_stale: 'Taiwan CDC data downloaded {time}; not updated for over a day',
 };

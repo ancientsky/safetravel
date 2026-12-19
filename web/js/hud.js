@@ -121,8 +121,9 @@ function countUp(node) {
 
 export function renderFreshness(node) {
   const cdc = cdcSourceState(state.data.meta);
-  // the CDC download time when meta.json has it (a re-export of an old snapshot must not look fresh)
-  const gen = cdc ? cdc.at : (state.data.meta?.generated_at || state.data.alerts?.generated_at);
+  // the CDC download time when meta.json has it (a re-export of an old snapshot must not look fresh); an older meta.json
+  // without the download state: its fetched_at if any, never the publish time (#56)
+  const gen = cdc ? cdc.at : (state.data.meta?.sources?.alerts?.fetched_at || null);
   let cls = 'fresh-unknown';
   let text = t('fresh_unknown');
   let title = gen ? fmtDateTime(gen) : '';
@@ -142,6 +143,7 @@ export function renderFreshness(node) {
   node.innerHTML = `<i class="pulse-dot" aria-hidden="true"></i><span>${esc(text)}</span>`;
   node.title = title;
   node.dataset.cdc = cdc ? (cdc.failed ? 'failed' : 'ok') : '';
+  node.dataset.state = cdc?.degraded ? 'degraded' : cdc?.failed ? 'stale' : gen ? 'ok' : 'unknown';
 }
 
 // Optional extra legend content (weather overlay, js/weather.js): set once that module has loaded.

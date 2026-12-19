@@ -53,33 +53,74 @@ class V:
             self.err(where, f"{label} {str(v)[:40]!r} has the wrong format")
 
 
+CLOCK_KEYS = ["ok", "reason", "attempted_at", "changed_at", "period", "error", "degraded"]
+
+
+def _check_clock(v: V, w: str, k: str, s: dict, gen) -> None:
+    """One meta.json sources.<id> clock set (#56): attempted_at / fetched_at / changed_at kept apart, never later than
+    the publish time, degraded exactly when the latest attempt failed or there never was a successful download."""
+    from datetime import datetime
+    for f in ("fetched_at", "attempted_at", "changed_at"):
+        if s.get(f) is not None:
+            v.pat(w, s[f], TS, f"{k}.{f}")
+    if "ok" in s:
+        v.typ(w, s["ok"], bool, f"{k}.ok")
+        if s["ok"] is False and not s.get("reason"):
+            v.err(w, f"{k}.ok=false requires a reason")
+    if "degraded" in s:  # the #56 format: every field checked
+        v.typ(w, s["degraded"], bool, f"{k}.degraded")
+        if s["degraded"] != (s.get("ok") is False or not s.get("fetched_at")):
+            v.err(w, f"{k}.degraded must be true exactly when ok is false or fetched_at is unknown")
+        if s.get("ok") is False and not s.get("error"):
+            v.err(w, f"{k}.ok=false requires an error code")
+        if s.get("ok") is True and "error" in s:
+            v.err(w, f"{k}.error only when ok is false")
+    p = s.get("period")
+    if p is not None and not (isinstance(p, dict) and DATE.match(str(p.get("from", ""))) and DATE.match(str(p.get("to", "")))
+                              and p["from"] <= p["to"]):
+        v.err(w, f"{k}.period must be {{from, to}} dates, from <= to")
+
+    def t(x):
+        try:
+            return datetime.fromisoformat(str(x))
+        except ValueError:
+            return None
+    g = t(gen)
+    for f in ("fetched_at", "attempted_at", "changed_at"):
+        x = t(s.get(f)) if s.get(f) else None
+        if x and g and x > g:
+            v.err(w, f"{k}.{f} {s[f]} is later than generated_at {gen}: a source time cannot come after the publish time")
+    fa, ca = t(s.get("fetched_at")) if s.get("fetched_at") else None, t(s.get("changed_at")) if s.get("changed_at") else None
+    if ca and fa and ca > fa:
+        v.err(w, f"{k}.changed_at is later than its fetched_at (content can only change with a successful download)")
+
+
 def check_meta(v: V, m):
     w = "meta.json"
-    if not v.keys(w, m, ["generated_at", "model", "sources", "counts"]):
+    if not v.keys(w, m, ["generated_at", "model", "sources", "counts"], ["degraded"]):
         return
     v.pat(w, m["generated_at"], TS, "generated_at")
     v.typ(w, m["model"], str, "model")
     s = m["sources"]
     if v.keys(w + ".sources", s, ["alerts", "epidemics", "flights"]):
         for k in ("alerts", "epidemics"):
-            # ok / reason: optional so a meta.json exported before they existed still validates (deploys of code only)
-            if v.keys(f"{w}.sources.{k}", s[k], ["url", "fetched_at", "rows"], ["ok", "reason"]):
+            # ok / reason / clocks: optional so a meta.json exported before they existed still validates (code deploys)
+            if v.keys(f"{w}.sources.{k}", s[k], ["url", "fetched_at", "rows"], CLOCK_KEYS):
                 v.typ(w, s[k].get("url"), str, f"{k}.url")
-                if s[k].get("fetched_at") is not None:  # null: never fetched successfully
-                    v.pat(w, s[k]["fetched_at"], TS, f"{k}.fetched_at")
                 v.typ(w, s[k].get("rows"), int, f"{k}.rows")
-                if "ok" in s[k]:
-                    v.typ(w, s[k]["ok"], bool, f"{k}.ok")
-                    if s[k]["ok"] is False and not s[k].get("reason"):
-                        v.err(w, f"{k}.ok=false requires a reason")
+                _check_clock(v, w, k, s[k], m.get("generated_at"))
         f = s["flights"]
-        if v.keys(w + ".sources.flights", f, ["url", "fetched_at", "date", "ok"], ["reason"]):
+        if v.keys(w + ".sources.flights", f, ["url", "fetched_at", "date", "ok"], CLOCK_KEYS):
             v.typ(w, f["url"], str, "flights.url")
-            v.pat(w, f["fetched_at"], TS, "flights.fetched_at")
-            v.pat(w, f["date"], DATE, "flights.date")
-            v.typ(w, f["ok"], bool, "flights.ok")
-            if f["ok"] is False and not f.get("reason"):
-                v.err(w, "flights.ok=false requires a reason")
+            if f["fetched_at"] is not None or "degraded" not in f:  # null only in the #56 format (never fetched)
+                v.pat(w, f["fetched_at"], TS, "flights.fetched_at")
+            if f["date"] is not None or "degraded" not in f:
+                v.pat(w, f["date"], DATE, "flights.date")
+            _check_clock(v, w, "flights", f, m.get("generated_at"))
+    if "degraded" in m:
+        want = sorted(k for k, x in (s or {}).items() if isinstance(x, dict) and x.get("degraded"))
+        if not isinstance(m["degraded"], list) or sorted(m["degraded"]) != want:
+            v.err(w, f"degraded {m['degraded']!r} must list exactly the sources marked degraded {want!r}")
     c = m["counts"]
     keys = ["countries_with_alerts", "level3", "level2", "level1", "epidemic_items", "ai_translated"]
     if v.keys(w + ".counts", c, keys):
@@ -986,19 +1027,23 @@ def check_published(v: V, d: Path, meta: dict) -> None:
     import hashlib
     from . import published as P
     gen = meta.get("generated_at")
-    sp = d / P.STATIC_FILE
-    if not sp.is_file():
-        v.err(P.STATIC_FILE, "missing (python -m pipeline static)")
-    else:
+    bad = sorted(k for k, x in (meta.get("sources") or {}).items() if isinstance(x, dict) and x.get("degraded") and k in ("alerts", "epidemics"))
+    for name in (P.STATIC_FILE, P.BRIEF_FILE):
+        sp = d / name
+        if not sp.is_file():
+            v.err(name, "missing (python -m pipeline static)")
+            continue
         html = sp.read_text(encoding="utf-8")
         m = STATIC_TIME.search(html)
         if not m or m.group(1) != gen:
-            v.err(P.STATIC_FILE, f"data time {m.group(1) if m else None!r} is not meta.json generated_at {gen!r} "
-                                 "(rebuild: python -m pipeline static)")
+            v.err(name, f"data time {m.group(1) if m else None!r} is not meta.json generated_at {gen!r} "
+                        "(rebuild: python -m pipeline static)")
         if re.search(r"<script\b|\sstyle\s*=|\son[a-z]+\s*=", html, re.I):
-            v.err(P.STATIC_FILE, "must work without JavaScript: no script, inline style or event handler")
+            v.err(name, "must work without JavaScript: no script, inline style or event handler")
         if "Content-Security-Policy" not in html:
-            v.err(P.STATIC_FILE, "no Content-Security-Policy meta")
+            v.err(name, "no Content-Security-Policy meta")
+        if bad and 'role="status"' not in html:  # #56: a reused CDC snapshot is marked on the page without JavaScript too
+            v.err(name, f"meta.json marks {bad} degraded but the page does not say the data is reused (rebuild: python -m pipeline static)")
     w = P.SOURCES_FILE
     try:
         src = json.loads((d / w).read_text(encoding="utf-8"))
@@ -1008,7 +1053,7 @@ def check_published(v: V, d: Path, meta: dict) -> None:
     except ValueError as e:
         v.err(w, f"cannot parse: {e}")
         return
-    if not v.keys(w, src, ["generated_at", "about_zh", "about_en", "licences", "sources", "files"]):
+    if not v.keys(w, src, ["generated_at", "about_zh", "about_en", "licences", "sources", "files"], ["degraded"]):
         return
     if src["generated_at"] != gen:
         v.err(w, f"generated_at {src['generated_at']!r} is not meta.json's {gen!r} (rebuild: python -m pipeline static)")
@@ -1021,20 +1066,36 @@ def check_published(v: V, d: Path, meta: dict) -> None:
             v.err(f"{w}.licences.{k}", "empty name")
     for k, s in srcs.items():
         sw = f"{w}.sources.{k}"
-        if not v.keys(sw, s, ["name_zh", "name_en", "url", "licence", "redistribution", "fetched_at"]):
+        if not v.keys(sw, s, ["name_zh", "name_en", "url", "licence", "redistribution", "fetched_at", "version", "attribution"],
+                      ["attempted_at", "ok", "degraded"]):
             continue
         if s["licence"] not in lic:
             v.err(sw, f"licence {s['licence']!r} not in licences")
-        r = s["redistribution"]
-        if not (isinstance(r, dict) and r.get("zh") and r.get("en")):
-            v.err(sw, "redistribution needs zh and en")
+        for fld in ("redistribution", "version", "attribution"):  # #57: reuse scope, upstream version, required credit
+            r = s[fld]
+            if not (isinstance(r, dict) and r.get("zh") and r.get("en")):
+                v.err(sw, f"{fld} needs zh and en")
+        if k != "safetravel" and s["licence"] == "apache-2.0":
+            v.err(sw, "the site's Apache licence must not be put on third-party data")
+    want_bad = sorted(k for k, s in srcs.items() if isinstance(s, dict) and s.get("degraded"))
+    if "degraded" in src and src["degraded"] != want_bad:
+        v.err(w, f"degraded {src['degraded']!r} must list exactly the sources marked degraded {want_bad!r}")
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     listed = set()
     for i, f in enumerate(src["files"]):
         fw = f"{w}.files[{i}]"
-        if not v.keys(fw, f, ["path", "sources", "licences"], ["bytes", "sha256", "data_time", "files", "note_zh", "note_en"]):
+        if not v.keys(fw, f, ["path", "sources", "licences"],
+                      ["bytes", "sha256", "data_time", "files", "note_zh", "note_en", "entries", "degraded"]):
             continue
         path = str(f["path"])
+        if "apache-2.0" in (f.get("licences") or []):
+            v.err(fw, f"{path}: the site's Apache licence must not be listed as a data licence")
+        if "degraded" in src and isinstance(f.get("sources"), list) and len(f["sources"]) > 1:  # the #57 format
+            e = f.get("entries")
+            if not (isinstance(e, dict) and e.get("rule_zh") and e.get("rule_en")):
+                v.err(fw, f"{path}: mixes sources {f['sources']!r}, so it needs entries{{rule_zh, rule_en}} telling each entry's origin")
+        if f.get("degraded") is not None and (not isinstance(f["degraded"], list) or any(x not in want_bad for x in f["degraded"])):
+            v.err(fw, f"{path}: degraded must list sources marked degraded")
         if not path.startswith("data/") or ".." in path:
             v.err(fw, f"path {path!r} must be under data/")
             continue

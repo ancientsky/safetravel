@@ -22,6 +22,7 @@ import {
   bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm, boardPageHref, officialFlightsUrl,
 } from './arrivals.js';
 import { autoReload } from './autoreload.js';
+import { poller } from './poll.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
 document.documentElement.dataset.booted = '1';
@@ -223,15 +224,17 @@ async function applyNewData(gen) {
 function needArrivals(force = false) {
   if (app.role !== 'officer') return;
   if (!force && (arrivals || cache.has('arrivals.json'))) return;
-  getJSON('arrivals.json', { fresh: true }).then((d) => {
+  return getJSON('arrivals.json', { fresh: true }).then((d) => {
     arrivals = d;
     arrivalsFailedAt = 0;
     rerender();
+    return true;
   }, () => {
     // failed, malformed or hung (#42): an older good copy stays (its age decides "out of date"), else the failure notice
     arrivalsFailedAt = Date.now();
     if (!arrivals || arrivals.failed) arrivals = { flights: [], airports: {}, failed: true };
     rerender();
+    return false;
   });
 }
 
@@ -1124,15 +1127,19 @@ async function main() {
     settings.refresh();
   });
 
-  // officers: arrivals refresh every minute while the page is visible; levels that failed to load are retried (#41);
-  // a snapshot that has just become old is re-rendered with its date (#41)
+  // a snapshot that has just become old is re-rendered with its date (#41); no request
   let lastLevels = levelsState();
   setInterval(() => {
-    if (!document.hidden) retryAlerts();
     const ls = levelsState();
     if (ls !== lastLevels) { lastLevels = ls; rerender(); renderDataBar(); }
-    if (document.hidden || app.role !== 'officer') return;
-    if (app.view === 'flights' || app.view === 'home' || app.view === 'card') needArrivals(true);
+  }, 60_000);
+  // officers: arrivals refresh about every minute while the page is visible; levels that failed to load are retried
+  // (#41). Up to 20 % early, and backing off while arrivals.json fails (js/poll.js, #60).
+  poller(async () => {
+    if (!document.hidden) retryAlerts();
+    if (document.hidden || app.role !== 'officer') return true;
+    if (app.view === 'flights' || app.view === 'home' || app.view === 'card') return (await needArrivals(true)) !== false;
+    return true;
   }, 60_000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && app.role === 'officer' && arrivals) needArrivals(true); });
   // new site code: reload at an idle moment; new advisory data (meta.json, twice a day): updated in place, with a
