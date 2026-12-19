@@ -421,4 +421,6 @@ export default {
   stamp_cdc_failed: ({ time }) => `疾管署資料更新失敗，顯示 ${time} 的資料`,
   csv_cdc_national: '疾管署全國等級',
   csv_cdc_time: '疾管署資料時間',
+  // #71: the 5-minute refresh changed the "in session now" list (announced in the count line)
+  cl_count_changed: '時段已變動，依公告本時段有門診的院所更新為 {n} 家',
 };

@@ -535,6 +535,17 @@ document.addEventListener('input', (e) => {
 }, true);
 $('#who').addEventListener('input', renderResult);
 
+/** #74: "Fill in your trip" under the draft notice — scrolls to the itinerary and focuses its first stop's first field. */
+function showJump() {
+  const box = $('.ml-jump');
+  box.hidden = false;
+  box.querySelector('button').addEventListener('click', () => {
+    const el = $('.ml-legs .ml-country') || $('#trip');
+    $('#trip').scrollIntoView({ block: 'start' });
+    el.focus({ preventScroll: true });
+  });
+}
+
 async function main() {
   applyStatic();
   textSize.refresh();
@@ -548,9 +559,17 @@ async function main() {
     console.warn('malaria: data unavailable', e);
     $('.ml-res').replaceChildren(h('p', { class: 'ml-warn', text: t('data_failed') }));
   }
-  // ?c=KE preselects a destination (for a later link from trip.html)
-  const pre = new URLSearchParams(location.search).get('c');
-  if (pre && state.data?.countries?.[pre.toUpperCase()]) state.legs[0].iso = pre.toUpperCase();
+  // ?c=KE preselects a destination (the link from a trip.html destination card adds &from=trip)
+  const q = new URLSearchParams(location.search);
+  const pre = (q.get('c') || '').toUpperCase();
+  if (pre && state.data?.countries?.[pre]) {
+    state.legs[0].iso = pre;
+    showJump(); // #74
+    // #67: the page's own way back returns to that destination's card (the address keeps ?lang= via util.js)
+    if (q.get('from') === 'trip' && /^[A-Z]{2}$/.test(pre)) {
+      document.querySelectorAll('a[data-back]').forEach((a) => a.setAttribute('href', `trip.html#${pre}`));
+    }
+  }
   renderLegs();
   renderResult();
   renderMapSource();

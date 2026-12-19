@@ -25,7 +25,7 @@
   <a class="skip-link" href="#trip" data-i18n="skip">跳至行程</a>
   <header class="top">
     <div class="wrap bar">
-      <a class="back" href="trip.html" data-i18n-attr="title:back_title">
+      <a class="back" href="trip.html" data-back data-i18n-attr="title:back_title">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
         <span data-i18n="back">出國前旅遊安全查詢</span>
       </a>
@@ -49,6 +49,8 @@
       <h1 data-i18n="title">瘧疾預防用藥試算</h1>
       <p class="lede" data-i18n="lede"></p>
       <p class="ml-draft" role="note" data-testid="draft-banner"><b data-i18n="draft_h">試行版</b> <span data-i18n="draft"></span></p>
+      <!-- opened from a destination card (?c=XX): straight to the itinerary, past the guide and the map (#74) -->
+      <p class="ml-jump" hidden><button type="button" class="btn btn-go ml-jump-btn" data-testid="jump-trip"><span data-i18n="jump_trip">填寫行程</span> <span aria-hidden="true">↓</span></button></p>
     </div>
   </header>
 
@@ -136,7 +138,7 @@
         <li><a href="https://www.cdc.gov.tw/Internationaltravel/Index/ZkNLTkRxQ0NyQmc5Rk50dmZZZlI2Zz09" target="_blank" rel="noopener noreferrer" data-i18n="foot_rx">衛生福利部疾病管制署 國際旅遊處方箋（各國瘧疾風險地區與抗藥性）</a></li>
       </ul>
       <p class="foot-disc" data-i18n="foot_disc"></p>
-      <p><a href="trip.html" data-i18n="back">出國前旅遊安全查詢</a> · <a href="trip.html#clinics" data-i18n="foot_clinics">旅遊醫學門診</a></p>
+      <p><a href="trip.html" data-back data-i18n="back">出國前旅遊安全查詢</a> · <a href="trip.html#clinics" data-i18n="foot_clinics">旅遊醫學門診</a></p>
     </div>
   </footer>
   <noscript><p class="noscript">本頁需要啟用 JavaScript。This page needs JavaScript.</p></noscript>

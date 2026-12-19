@@ -222,4 +222,6 @@ export default {
   tip_click: 'Click to add to the itinerary',
   tip_in_trip: 'Already in the itinerary (click to add another stop)',
   tip_nodata: 'No CDC travel prescription; cannot be added',
+  // #74: shortcut under the draft notice when opened from a destination card
+  jump_trip: 'Fill in your trip',
 };

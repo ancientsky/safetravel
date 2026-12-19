@@ -758,9 +758,9 @@ async function run(page, context) {
     assert(th.rows[1].slice(1, 4).join('|') === '每天一次|抵達前 1–2 天|再吃 4 週', `doxycycline row: ${th.rows[1]}`);
     assert(th.rows[2].slice(1, 4).join('|') === '每週一次（同一天）|抵達前 2–3 週|再吃 4 週', `mefloquine row: ${th.rows[2]}`);
     assert(th.out.join() === '美爾奎寧' && /抗藥/.test(th.rows[2][4]), `mefloquine marked for Thailand: ${th.out} / ${th.rows[2][4]}`);
-    assert(th.href === 'malaria.html?c=TH' && /不是疾管署的官方服務/.test(th.disc) && /醫師評估後處方/.test(th.disc) && /cdc\.gov\.tw/.test(th.src), `link and notice: ${th.href} / ${th.disc}`);
+    assert(th.href === 'malaria.html?c=TH&from=trip' && /不是疾管署的官方服務/.test(th.disc) && /醫師評估後處方/.test(th.disc) && /cdc\.gov\.tw/.test(th.src), `link and notice: ${th.href} / ${th.disc}`);
     const ke = await open('?lang=en', 'KE');
-    assert(ke && ke.tag === 'Unofficial' && !ke.out.length && ke.href === 'malaria.html?c=KE&lang=en' && /not a Taiwan CDC service/.test(ke.disc), `Kenya (en): ${JSON.stringify(ke)}`);
+    assert(ke && ke.tag === 'Unofficial' && !ke.out.length && ke.href === 'malaria.html?c=KE&from=trip&lang=en' && /not a Taiwan CDC service/.test(ke.disc), `Kenya (en): ${JSON.stringify(ke)}`);
     const jp = await open('?lang=zh', 'JP');
     const kr = await open('?lang=zh', 'KR');
     assert(jp === null && kr === null, 'no block for Japan (no risk) or South Korea (mosquito protection only)');
@@ -1283,6 +1283,121 @@ async function run(page, context) {
     assert(m.header === 'static' && m.navBottom < 0 && m.wrap === 'wrap', `header ${m.header}, chip row bottom at ${m.navBottom}px, flex-wrap ${m.wrap}`);
     assert(m.current === 0 && m.pad === '12px' && !m.vars.includes('--jump'), `aria-current ${m.current}, scroll-padding ${m.pad}, style "${m.vars}"`);
     return `#JP ${height}px; clinics ${counts.cl[0]}/${counts.cl[2]}, cities ${counts.wx[0]}/${counts.wx[2]}, destinations ${counts.t[0]}/${counts.t[2]}`;
+  });
+
+  await check('#70: English clinic status "In session now (…, per published hours)" wraps: no page overflow at 320/390 × zh/en × normal/largest text', async () => {
+    const out = [];
+    for (const width of [320, 390]) {
+      for (const lang of ['zh', 'en']) {
+        for (const text of ['', 'xl']) {
+          const ctx = await context.browser().newContext({ viewport: { width, height: 640 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Taipei' });
+          const p = await ctx.newPage();
+          p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+          await p.clock.setFixedTime(new Date('2026-12-15T10:00:00+08:00')); // a Tuesday morning session
+          await p.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}${text ? `&text=${text}` : ''}#clinics`, { waitUntil: 'load' });
+          await p.waitForSelector('[data-testid="cl-status"].cl-st-now', { timeout: 15000 });
+          const r = await p.evaluate(() => ({
+            sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, ts: document.documentElement.dataset.ts,
+            st: document.querySelector('[data-testid="cl-status"].cl-st-now').textContent,
+          }));
+          await ctx.close();
+          assert(r.sw === r.cw, `${width} ${lang} ${text || 'm'}: scrollWidth ${r.sw} > ${r.cw} (${r.st})`);
+          assert(lang === 'en' ? /per published hours/.test(r.st) : /依公告/.test(r.st), `#44 wording kept: ${r.st}`);
+          if (text) assert(r.ts === 'xl', `text size ${r.ts}`);
+          out.push(`${width}/${lang}/${text || 'm'}`);
+        }
+      }
+    }
+    return out.join(' ');
+  });
+
+  await check('#71: the 5-minute clinic refresh keeps focus, scroll and nodes; "in session now" emptying moves focus to the heading and announces it', async () => {
+    const ctx = await context.browser().newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Taipei' });
+    const p = await ctx.newPage();
+    p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+    await p.clock.install({ time: new Date('2026-12-15T10:00:00+08:00') });
+    await p.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=zh#clinics`, { waitUntil: 'load' });
+    await p.waitForSelector('[data-testid="cl-card"] a[href^="tel:"]', { timeout: 15000 });
+    await p.evaluate(() => {
+      const a = document.querySelector('[data-testid="cl-card"] a[href^="tel:"]');
+      a.scrollIntoView({ block: 'center' });
+      a.focus();
+      window.__tel = a;
+      window.__card = a.closest('[data-testid="cl-card"]');
+    });
+    const y0 = await scrollY(p);
+    await p.clock.fastForward('05:00');
+    await p.waitForTimeout(200);
+    const a = await p.evaluate(() => ({ same: document.activeElement === window.__tel, kept: window.__card.isConnected, tag: document.activeElement.tagName }));
+    const y1 = await scrollY(p);
+    assert(a.same && a.kept, `after 5 min: focus on ${a.tag}, same phone link ${a.same}, card node kept ${a.kept}`);
+    assert(y1 === y0, `scrollY ${y0} → ${y1}`);
+    // "in session now" on at 11:57: at 12:02 no morning session is left → list empties, focus goes to the heading, the count line says so
+    await p.clock.setSystemTime(new Date('2026-12-15T11:57:00+08:00'));
+    await p.click('[data-testid="cl-now"]');
+    const before = await p.locator('[data-testid="cl-card"]').count();
+    await p.evaluate(() => document.querySelector('[data-testid="cl-card"] a[href^="tel:"]').focus());
+    await p.clock.fastForward('05:00');
+    await p.waitForTimeout(200);
+    const b = await p.evaluate(() => ({ n: document.querySelectorAll('[data-testid="cl-card"]').length, focus: document.activeElement.id, count: document.querySelector('.cl-count').textContent }));
+    // focus outside the list is left alone
+    await p.click('[data-testid="cl-now"]');
+    await p.focus('[data-testid="cl-city"]');
+    await p.clock.fastForward('05:00');
+    await p.waitForTimeout(200);
+    const c = await p.evaluate(() => document.activeElement.dataset.testid);
+    await ctx.close();
+    assert(before > 0 && b.n === 0 && b.focus === 'cl-h' && /時段已變動/.test(b.count), `open-now list ${before} → ${JSON.stringify(b)}`);
+    assert(c === 'cl-city', `focus outside the list moved to ${c}`);
+    return `phone link kept focus, scrollY ${y0}; open-now ${before} → 0, focus → #cl-h, "${b.count}"`;
+  });
+
+  await check('#67: ?lang=en follows internal links (trip → help; trip KE → malaria → back to the KE card) at 320 / 390; no ?lang= stays without', async () => {
+    const out = [];
+    for (const width of [320, 390]) {
+      for (const lang of ['en', 'zh']) {
+        const ctx = await context.browser().newContext({ viewport: { width, height: 700 }, isMobile: true, hasTouch: true });
+        const p = await ctx.newPage();
+        p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+        // the stored language is the other one: only the address pins this visit's language
+        await p.addInitScript((l) => { try { localStorage.setItem('safetravel.lang', l); } catch {} }, lang === 'en' ? 'zh-Hant' : 'en');
+        const base = PAGE_URL.split('#')[0].split('?')[0];
+        await p.goto(`${base}?lang=${lang}#KE`, { waitUntil: 'load' });
+        await p.waitForSelector('[data-testid="med-malaria-link"]', { timeout: 15000 });
+        await p.locator('[data-testid="med-malaria-link"]').tap();
+        await p.waitForURL(/malaria\.html/, { timeout: 10000 });
+        await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+        const m = await p.evaluate(() => ({ url: location.search, lang: document.documentElement.lang, c: document.querySelector('.ml-country').value }));
+        assert(new URLSearchParams(m.url).get('lang') === lang && m.lang === (lang === 'en' ? 'en' : 'zh-Hant') && m.c === 'KE', `malaria ${JSON.stringify(m)}`);
+        await p.locator('a.back').tap();
+        await p.waitForURL(/trip\.html/, { timeout: 10000 });
+        await p.waitForFunction(() => document.body.dataset.ready === '1' && !document.querySelector('#card').hidden, null, { timeout: 15000 });
+        const back = await p.evaluate(() => ({ url: location.search + location.hash, lang: document.documentElement.lang, title: document.querySelector('#card-title').textContent }));
+        assert(back.url === `?lang=${lang}#KE` && back.title.includes(lang === 'en' ? 'Kenya' : '肯亞'), `back on trip: ${JSON.stringify(back)}`);
+        await p.locator('footer a[data-i18n="foot_help"]').tap();
+        await p.waitForURL(/help\.html/, { timeout: 10000 });
+        await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+        const help = await p.evaluate(() => ({ url: location.search, lang: document.documentElement.lang, en: !document.querySelector('[data-lang="en"]').hidden }));
+        assert(help.url === `?lang=${lang}` && help.en === (lang === 'en'), `help ${JSON.stringify(help)}`);
+        await ctx.close();
+        out.push(`${width}/${lang}`);
+      }
+    }
+    // stored language only (no ?lang=): links are left as they are; the malaria page opened standalone goes back to plain trip.html
+    const ctx = await context.browser().newContext(PHONE);
+    const p = await ctx.newPage();
+    await p.goto(PAGE_URL.split('#')[0].split('?')[0], { waitUntil: 'load' });
+    await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+    await p.hover('footer a[data-i18n="foot_help"]');
+    const plain = await p.getAttribute('footer a[data-i18n="foot_help"]', 'href');
+    await p.goto(`${PAGE_URL.split('#')[0].split('?')[0].replace(/trip\.html$/, '')}malaria.html?lang=en`, { waitUntil: 'load' });
+    await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+    await p.hover('a.back');
+    const solo = await p.getAttribute('a.back', 'href');
+    await ctx.close();
+    assert(plain === 'help.html', `no ?lang=: help link ${plain}`);
+    assert(/^http.*\/trip\.html\?lang=en$/.test(solo), `standalone malaria back link ${solo}`);
+    return `${out.join(' ')}; plain ${plain}; standalone → ${solo.replace(/^.*\//, '')}`;
   });
 
   await check('no console errors during the run', async () => {

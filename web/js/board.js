@@ -3,7 +3,7 @@
 // levels) and countries.json (names) besides data/arrivals.json. A row opens the destination card on trip.html.
 import { state } from './state.js';
 import { setLang, t, applyStatic, bindData, getLang } from './i18n.js';
-import { $, storageGet, storageSet, urlLang, syncUrlLang } from './util.js';
+import { $, storageGet, storageSet, urlLang, syncUrlLang, langHref } from './util.js';
 import { bindTextSize } from './textsize.js';
 import { startClock } from './hud.js';
 import { createArrivals } from './arrivals.js';
@@ -54,7 +54,7 @@ async function main() {
     button: null,
     map: null,
     standalone: true,
-    openCountry: (iso) => { location.href = `trip.html#${encodeURIComponent(iso)}`; },
+    openCountry: (iso) => { location.href = langHref(`trip.html#${encodeURIComponent(iso)}`); }, // keeps ?lang= (#67)
   });
   board.init();
   window.__safetravel = { state, arrivals: board.debug };

@@ -222,4 +222,6 @@ export default {
   tip_click: '點一下加入行程',
   tip_in_trip: '已在行程中（點一下再加一站）',
   tip_nodata: '疾管署未提供此地處方箋，無法加入',
+  // #74: shortcut under the draft notice when opened from a destination card
+  jump_trip: '填寫行程',
 };

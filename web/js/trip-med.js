@@ -184,7 +184,7 @@ function malariaBlock(iso, entry, page) {
       cell(t('mal_c_after'), d.afterDays > 7 ? t('mal_after_w', { n: d.afterDays / 7 }) : t('mal_after_d', { n: d.afterDays })),
       h('td', { class: 'mal-flag', 'data-label': t('mal_c_note'), text: out ? t('mal_mef_out') : '' }));
   });
-  const href = `malaria.html?c=${encodeURIComponent(iso)}${isEn() ? '&lang=en' : ''}`;
+  const href = `malaria.html?c=${encodeURIComponent(iso)}&from=trip${isEn() ? '&lang=en' : ''}`; // from=trip: its back link returns to this card (#67)
   return h('div', { class: 'med-block med-malaria', 'data-testid': 'med-malaria' },
     h('h4', { class: 'med-bh' }, icon('pill'), h('span', { text: t('mal_h') }), h('span', { class: 'mal-tag', text: t('mal_unofficial') })),
     h('p', { class: 'med-note', text: t(row ? 'mal_intro' : 'mal_intro_unknown') }),

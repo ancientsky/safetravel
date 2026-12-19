@@ -135,6 +135,47 @@ export function syncUrlLang(lang) {
 }
 
 /**
+ * A link to another page of this site, carrying this visit's ?lang= (#67): only when the address has one (a stored
+ * language needs nothing), only for .html pages or the site folder under this page's folder, keeping the link's own
+ * parameters and hash. A link to this same page with no query of its own keeps the whole current query, so it stays
+ * an in-page jump. Anything else (other sites, data files, hash-only links) comes back unchanged.
+ */
+export function langHref(href) {
+  const raw = String(href ?? '');
+  const lang = urlLang();
+  if (!lang || !raw || raw.startsWith('#')) return raw;
+  try {
+    const here = new URL(location.href);
+    const u = new URL(raw, here);
+    const dir = new URL('.', here).pathname;
+    if (u.origin !== here.origin || !u.pathname.startsWith(dir)) return raw;
+    if (!/(\.html|\/)$/.test(u.pathname)) return raw;
+    if (u.pathname === here.pathname && !u.search) u.search = here.search;
+    u.searchParams.set('lang', lang === 'en' ? 'en' : 'zh');
+    return u.pathname === here.pathname && u.search === here.search
+      ? `${u.search}${u.hash}` // same document: stays relative (?…#…)
+      : u.href;
+  } catch { return raw; }
+}
+
+/** Rewrites a same-site link's href just before it is followed / copied / shown (see langHref). */
+function pinLangLink(e) {
+  const a = e.target?.closest?.('a[href], area[href]');
+  if (!a || a.hasAttribute('download')) return;
+  const raw = a.getAttribute('href');
+  const next = langHref(raw);
+  if (next !== raw && new URL(next, location.href).href !== a.href) a.setAttribute('href', next);
+}
+// Installed once by every page that loads this module (all pages with a language switch), before page handlers and
+// the kiosk link guard (js/osk.js, which still sees a same-site link and lets it through).
+if (typeof document !== 'undefined' && typeof window !== 'undefined' && !window.__stLangLinks) {
+  window.__stLangLinks = true;
+  for (const type of ['pointerdown', 'mouseover', 'focusin', 'click', 'auxclick', 'contextmenu']) {
+    window.addEventListener(type, pinLangLink, { capture: true, passive: true });
+  }
+}
+
+/**
  * Taiwan CDC download state from meta.json (sources.alerts / sources.epidemics): `at` = the oldest last *successful*
  * download (null when unknown), `failed` = the latest attempt failed or that download is over 26 h old.
  * null for a meta.json written before these fields existed.

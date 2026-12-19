@@ -421,4 +421,6 @@ export default {
   stamp_cdc_failed: ({ time }) => `Taiwan CDC data could not be refreshed; showing data from ${time}`,
   csv_cdc_national: '疾管署全國等級',
   csv_cdc_time: '疾管署資料時間',
+  // #71: the 5-minute refresh changed the "in session now" list (announced in the count line)
+  cl_count_changed: ({ n }) => `The session changed: ${n} ${n === 1 ? 'clinic lists' : 'clinics list'} a session now (per published hours)`,
 };

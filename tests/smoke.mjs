@@ -2287,6 +2287,73 @@ async function run(browser) {
     return `${zh.text} | ${en.text}`;
   });
 
+  await check('#67: ?lang= follows internal links: map panel → trip, board row → trip, m.html card → trip, map → help (320/390 × en/zh); a stored language adds nothing', async () => {
+    const now = Date.now();
+    const iso = (min) => new Date(now + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';
+    const doc = {
+      generated_at: iso(0), source: 'tdx', endpoint: 'test', tdx_updated: iso(0), window: { from: iso(-120), to: iso(240) },
+      refresh_minutes: { day: 10, night: 30 }, quota: null,
+      airports: { TPE: { name_zh: '桃園', name_en: 'Taoyuan', lat: 25.08, lon: 121.23, flights: 1, checkpoints: [{ id: 'A', terminal: '1' }] } },
+      flights: [{
+        id: 'a', airport: 'TPE', flight: 'CI 101', airline: 'CI', codeshares: [], from: 'NRT', from_zh: '成田', from_en: 'Narita', country: 'JP', lat: 35.7, lon: 140.4,
+        terminal: '1', gate: 'A5', checkpoint: 'A', apron: '', scheduled: iso(10), estimated: iso(10), actual: null,
+        status: 'on_time', status_zh: '準時', status_en: 'ON TIME', aircraft: 'A321',
+      }],
+    };
+    const out = [];
+    const follow = async (p, click, re) => {
+      await Promise.all([p.waitForURL(re, { timeout: 15000 }), click()]);
+      const u = new URL(p.url());
+      return `${u.pathname.split('/').pop()}${u.search}${u.hash}`;
+    };
+    for (const width of [320, 390]) {
+      for (const lang of ['en', 'zh']) {
+        const ctx = await page.context().browser().newContext({ viewport: { width, height: 740 }, hasTouch: true, isMobile: true });
+        const p = await ctx.newPage();
+        const errs = [];
+        p.on('pageerror', (e) => errs.push(e.message));
+        await p.addInitScript((l) => { try { localStorage.setItem('safetravel.lang', l); } catch {} }, lang === 'en' ? 'zh-Hant' : 'en');
+        await p.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }));
+        const want = (path, hash = '') => `${path}?lang=${lang}${hash}`;
+        // map → the destination's trip check (the panel's link)
+        await p.goto(new URL(`?lang=${lang}#/country/JP`, BASE_URL).href, { waitUntil: 'load' });
+        await p.waitForSelector('[data-testid="panel-trip-link"]', { state: 'attached', timeout: 30000 });
+        const a = await follow(p, () => p.$eval('[data-testid="panel-trip-link"]', (el) => el.click()), /trip\.html/);
+        await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+        const tripLang = await p.evaluate(() => document.documentElement.lang);
+        // map → help (the footer link)
+        await p.goto(new URL(`?lang=${lang}`, BASE_URL).href, { waitUntil: 'load' });
+        const helpSel = 'a[href="help.html"]';
+        await p.waitForSelector(helpSel, { state: 'attached', timeout: 15000 });
+        const b = await follow(p, () => p.$eval(helpSel, (el) => el.click()), /help\.html/);
+        // board row → trip card
+        await p.goto(new URL(`arrivals.html?lang=${lang}`, BASE_URL).href, { waitUntil: 'load' });
+        await p.waitForSelector('#arrivals .arr-hit[data-iso]', { timeout: 15000 });
+        const c = await follow(p, () => p.click('#arrivals .arr-hit[data-iso]'), /trip\.html/);
+        // m.html card → full trip check (link only)
+        await p.goto(new URL(`m.html?lang=${lang}&role=public#/c/JP`, BASE_URL).href, { waitUntil: 'load' });
+        await p.waitForSelector('[data-testid="country-card"] a[href^="trip.html"]', { timeout: 15000 });
+        const d = await follow(p, () => p.locator('[data-testid="country-card"] a[href^="trip.html"]').first().tap(), /trip\.html/);
+        await ctx.close();
+        assert(a === want('trip.html', '#JP') && tripLang === (lang === 'en' ? 'en' : 'zh-Hant'), `${width} ${lang} map → ${a} (${tripLang})`);
+        assert(b === want('help.html'), `${width} ${lang} map → ${b}`);
+        assert(c === want('trip.html', '#JP'), `${width} ${lang} board → ${c}`);
+        assert(d === want('trip.html', '#JP'), `${width} ${lang} m.html → ${d}`);
+        assert(!errs.length, errs[0]);
+        out.push(`${width}/${lang}`);
+      }
+    }
+    // no ?lang= in the address: links stay as written (the stored language decides on the next page)
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const p = await ctx.newPage();
+    await p.goto(new URL('m.html?role=public#/c/JP', BASE_URL).href, { waitUntil: 'load' });
+    await p.waitForSelector('[data-testid="country-card"] a[href^="trip.html"]', { timeout: 15000 });
+    const plain = await follow(p, () => p.locator('[data-testid="country-card"] a[href^="trip.html"]').first().tap(), /trip\.html/);
+    await ctx.close();
+    assert(plain === 'trip.html#JP', `without ?lang=: ${plain}`);
+    return `${out.join(' ')}; without ?lang= → ${plain}`;
+  });
+
   record('no console errors (incl. weather overlay)', consoleErrors.length === 0,
     consoleErrors.length === 0 ? '' : `${consoleErrors.length} error(s)`);
 

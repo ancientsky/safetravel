@@ -5,6 +5,12 @@
 }
 .ml-draft b { color: var(--lvl2); margin-right: 4px; }
 :root[data-theme="dark"] .ml-draft b { color: var(--lvl2); }
+/* #74: from a destination card, the itinerary is one tap away (the draft notice stays above it) */
+/* sticky at the bottom of the screen while the header is in view, so it shows on the first screen of a phone too */
+.ml-jump { position: sticky; bottom: 10px; z-index: 5; margin: 10px 0 0; pointer-events: none; }
+.ml-jump[hidden] { display: none; }
+.ml-jump-btn { pointer-events: auto; box-shadow: var(--shadow); }
+html.has-kiosk-reset .ml-jump { padding-left: 50px; } /* clear of the kiosk reset button (osk.css) */
 .ml { padding-bottom: 40px; }
 .ml-step h2 { display: flex; align-items: center; gap: 10px; font-size: calc(22px * var(--ts)); }
 .ml-n {

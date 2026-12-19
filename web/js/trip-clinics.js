@@ -200,6 +200,79 @@ export function createClinics({ root }) {
     mapApi?.update(new Set(list.map((c) => c.id)), state.near);
   }
 
+  /**
+   * The 5-minute timer (#71): only what depends on the clock changes. Each shown clinic keeps its node (focus, a
+   * selected card, "show all" and the scroll position stay); its status line and week grid are refreshed in place.
+   * Only with "in session now" on can the list itself change: clinics that stay keep their nodes, new ones are
+   * inserted, gone ones removed — and when the focused clinic is among those, focus moves to the next clinic (or the
+   * list heading) and the count line (a polite live region) says that the list changed. Focus elsewhere is left alone.
+   */
+  function tick() {
+    if (!state.data || state.failed) return;
+    const now = taipeiNow();
+    const byId = new Map(state.data.clinics.map((c) => [c.id, c]));
+    const shown = [...listEl.querySelectorAll(':scope > .cl-card')];
+    for (const el of shown) {
+      const c = byId.get(el.dataset.id);
+      if (!c) continue;
+      const st = clinicStatus(c, now);
+      const stEl = el.querySelector('.cl-st');
+      const text = statusText(st);
+      if (stEl && stEl.textContent !== text) stEl.textContent = text;
+      if (stEl) stEl.className = `cl-st cl-st-${st.kind}`;
+      el.querySelector('.cl-week')?.replaceWith(weekGrid(c, now));
+    }
+    if (!state.now) return;
+    const list = filtered(now);
+    const ids = list.map((c) => c.id);
+    if (ids.length === shown.length && ids.every((id, i) => shown[i].dataset.id === id)) return;
+
+    const active = document.activeElement;
+    const inList = !!active && active !== listEl && listEl.contains(active);
+    const card = inList ? active.closest('.cl-card') : null;
+    const keep = new Set(ids);
+    let next = null; // the clinic after the focused one that is still listed
+    if (card && !keep.has(card.dataset.id)) {
+      for (let el = card.nextElementSibling; el; el = el.nextElementSibling) if (keep.has(el.dataset.id)) { next = el; break; }
+      if (!next) for (let el = card.previousElementSibling; el; el = el.previousElementSibling) if (keep.has(el.dataset.id)) { next = el; break; }
+    }
+    // the screen stays where it was: a kept card in view (the focused one first) is at the same place afterwards
+    const anchor = (card && keep.has(card.dataset.id) ? card : next)
+      || shown.find((el) => keep.has(el.dataset.id) && el.getBoundingClientRect().bottom > 0) || null;
+    const anchorTop = anchor?.getBoundingClientRect().top;
+    const old = new Map(shown.map((el) => [el.dataset.id, el]));
+    const cards = list.map((c) => old.get(c.id) || clinicCard(c, now));
+    // remove first, then insert: the clinics that stay keep their order, so their nodes (and focus) never move
+    [...listEl.children].forEach((el) => { if (!cards.includes(el)) el.remove(); });
+    if (!cards.length) {
+      const reset = h('button', { type: 'button', class: 'btn btn-ghost', text: t('cl_reset') });
+      reset.addEventListener('click', () => { Object.assign(state, { city: '', now: false, mpox: false }); renderTools(); renderList(); });
+      listEl.replaceChildren(h('li', { class: 'cl-empty' }, h('p', { text: t('cl_empty_now') }), reset));
+    } else {
+      let ref = listEl.firstElementChild;
+      for (const el of cards) {
+        if (el === ref) { ref = ref.nextElementSibling; continue; }
+        listEl.insertBefore(el, ref);
+      }
+    }
+    more.update(cards);
+    mapApi?.update(new Set(ids), state.near);
+    if (inList) {
+      if (active.isConnected) {
+        if (document.activeElement !== active) active.focus({ preventScroll: true });
+      } else {
+        const to = next || root.querySelector('#cl-h');
+        more.reveal(next);
+        to?.focus({ preventScroll: true });
+      }
+    }
+    countEl.textContent = t('cl_count_changed', { n: list.length });
+    if (anchor?.isConnected && anchorTop != null) {
+      const dy = anchor.getBoundingClientRect().top - anchorTop;
+      if (Math.abs(dy) > 1) window.scrollBy(0, dy);
+    }
+  }
+
   function select(id) {
     state.sel = id;
     listEl.querySelectorAll('.cl-card').forEach((el) => el.classList.toggle('is-sel', el.dataset.id === id));
@@ -230,7 +303,7 @@ export function createClinics({ root }) {
       renderTools();
       renderList();
       initMap();
-      setInterval(() => { if (!document.hidden) renderList(); }, 5 * 60_000);
+      setInterval(() => { if (!document.hidden) tick(); }, 5 * 60_000); // clock-dependent parts only (#71)
     } catch (e) {
       console.warn('trip: travelmed.json unavailable', e);
       state.failed = true;

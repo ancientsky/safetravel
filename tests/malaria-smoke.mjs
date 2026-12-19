@@ -249,6 +249,73 @@ async function main() {
     return `${n} countries; ${status.trim()}`;
   });
 
+  await check('#74/#67 from a trip card (?c=KE&from=trip): "fill in your trip" on the first phone screen under the draft notice, focuses the form; stops add/remove; back → trip.html#KE; no health data in the URL', async () => {
+    const out = [];
+    for (const [width, height] of [[320, 640], [390, 844]]) {
+      for (const lang of ['en', 'zh']) {
+        const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true });
+        const page = await ctx.newPage();
+        page.on('pageerror', (e) => consoleErrors.push(e.message));
+        await page.goto(new URL(`malaria.html?c=KE&from=trip&lang=${lang}`, PAGE_URL).href, { waitUntil: 'load' });
+        await page.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+        const first = await page.evaluate(() => {
+          const j = document.querySelector('[data-testid="jump-trip"]').getBoundingClientRect();
+          const d = document.querySelector('[data-testid="draft-banner"]');
+          return {
+            top: Math.round(j.top), bottom: Math.round(j.bottom), vh: innerHeight, draftTop: Math.round(d.getBoundingClientRect().top),
+            draftH: d.querySelector('b').textContent, label: document.querySelector('[data-testid="jump-trip"]').textContent.trim(),
+            hit: document.elementFromPoint(j.left + 10, j.top + 10)?.closest('[data-testid="jump-trip"]') != null,
+            back: [...document.querySelectorAll('a[data-back]')].map((a) => a.getAttribute('href')), c: document.querySelector('.ml-country').value,
+          };
+        });
+        assert(first.c === 'KE', `prefilled ${first.c}`);
+        assert(first.top >= 0 && first.bottom <= first.vh && first.hit, `${width} ${lang}: shortcut at ${first.top}–${first.bottom} of ${first.vh}, clickable ${first.hit}`);
+        assert(first.draftTop < first.top, 'the draft notice comes first');
+        assert(first.draftH === (lang === 'en' ? 'Draft · unofficial' : '試行版・非官方'), `draft label ${first.draftH}`);
+        assert(first.label === (lang === 'en' ? 'Fill in your trip ↓' : '填寫行程 ↓'), `label ${first.label}`);
+        assert(first.back.every((h) => h === 'trip.html#KE') && first.back.length === 2, `back links ${first.back}`);
+        await page.locator('[data-testid="jump-trip"]').tap();
+        await page.waitForTimeout(300);
+        const f = await page.evaluate(() => {
+          const a = document.activeElement;
+          const r = a.getBoundingClientRect();
+          return { id: a.id, testid: a.dataset.testid, inView: r.top >= 0 && r.bottom <= innerHeight };
+        });
+        assert(f.testid === 'leg-country' && f.inView, `focus after the shortcut: ${JSON.stringify(f)}`);
+        // add a next stop, then remove it
+        await page.fill('[data-testid="leg-arrive"] >> nth=0', '2027-01-10');
+        await page.fill('[data-testid="leg-depart"] >> nth=0', '2027-01-20');
+        await page.locator('[data-testid="add-leg"]').tap();
+        await page.selectOption('[data-testid="leg-country"] >> nth=1', 'TZ');
+        const two = await page.$$eval('[data-testid="leg-country"]', (s) => s.map((x) => x.value).join());
+        await page.locator('.ml-del').nth(1).tap();
+        const one = await page.$$eval('[data-testid="leg-country"]', (s) => s.map((x) => x.value).join());
+        assert(two === 'KE,TZ' && one === 'KE', `stops ${two} → ${one}`);
+        await page.fill('[data-testid="age"]', '35');
+        await page.fill('[data-testid="weight"]', '70');
+        await page.locator('[data-testid="c-psych"]').check();
+        const url = new URL(page.url());
+        assert([...url.searchParams.keys()].sort().join() === 'c,from,lang' && !url.hash && !/2027|70|35|psych/.test(url.search + url.hash), `URL ${url.href}`);
+        // the explicit way back: the Kenya card in the same language
+        await page.locator('a.back').tap();
+        await page.waitForURL(/trip\.html/, { timeout: 10000 });
+        const back = new URL(page.url());
+        assert(back.hash === '#KE' && back.searchParams.get('lang') === lang, `back to ${back.href}`);
+        await ctx.close();
+        out.push(`${width}/${lang} ${first.top}px`);
+      }
+    }
+    // standalone (no c=): today's layout, no shortcut, back to plain trip.html
+    const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto(PAGE_URL, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+    const solo = await page.evaluate(() => ({ jump: document.querySelector('.ml-jump').hidden, back: document.querySelector('a.back').getAttribute('href') }));
+    await ctx.close();
+    assert(solo.jump && solo.back === 'trip.html', `standalone ${JSON.stringify(solo)}`);
+    return `${out.join(', ')}; standalone: no shortcut`;
+  });
+
   await check('no console errors', async () => {
     assert(!consoleErrors.length, consoleErrors[0]);
   });
