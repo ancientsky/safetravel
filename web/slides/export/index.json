@@ -1,35 +1,43 @@
 {
   "version": 1,
-  "generated_at": "2026-12-19T12:49:22Z",
+  "generated_at": "2026-12-19T17:58:15Z",
   "manifest_sha256": "c1083471990900e650008be66fefed82b75137851a4b51823ff67cb6212e1d37",
   "slides": [
     {
       "id": "ebola-drc-zh",
+      "sha256": "acead40022101df86ec316ab1f46dd4c73d6fedc1cdf73e763e57c8eb8a122c2",
+      "until": "2027-02-26",
       "portrait": "ebola-drc-zh-portrait.png",
       "landscape": "ebola-drc-zh-landscape.png"
     },
     {
       "id": "healthy-travel",
+      "sha256": "0db4d38bdd2e0eb89e61dbc544992523ccb35a0a64a0ce05a73f3d55f74cff6d",
       "portrait": "healthy-travel-portrait.png",
       "landscape": "healthy-travel-landscape.png"
     },
     {
       "id": "report-en",
+      "sha256": "5a5d185713cbe721f86f1a8294f8e2f68173114c04dc7c0047cbe68399523714",
       "portrait": "report-en-portrait.png",
       "landscape": "report-en-landscape.png"
     },
     {
       "id": "report-zh",
+      "sha256": "3acc9162f9166ea7ddbad8765acf917a2fd105551895c03cce3070314847500c",
       "portrait": "report-zh-portrait.png",
       "landscape": "report-zh-landscape.png"
     },
     {
       "id": "ebola-drc-en",
+      "sha256": "23562b2d592bcd3dbe5c54c9ba9f207e8b9e7c794013e73799286404db32ad80",
+      "until": "2027-02-26",
       "portrait": "ebola-drc-en-portrait.png",
       "landscape": "ebola-drc-en-landscape.png"
     },
     {
       "id": "no-germs",
+      "sha256": "eb6f886e1985a5a7288f6ce9f8dc37de3557aaaff63fd3c9f00db8a9bf7925e4",
       "portrait": "no-germs-portrait.png",
       "landscape": "no-germs-landscape.png"
     }
