@@ -33,9 +33,12 @@ const warnings = {
 };
 const meta = { sources: { alerts: { url: 'https://www.cdc.gov.tw/CountryEpidLevel/ExportCSV', fetched_at: '2026-12-19T16:46:17+08:00', ok: true } } };
 
+// the export moment of these fixtures: two hours after the download in `meta`. Fixed, never the real clock: the file
+// is judged at the export moment, so with Date.now() every assertion below would turn "stale" 26 h after that download
+const NOW = Date.parse('2026-12-19T18:46:17+08:00');
 const run = (o) => {
-  const m = buildModel({ warnings: o.warnings, alerts: o.alerts, countries: {}, meta: o.meta, state: o.state });
-  const rows = csvRows(m.list, { warnings: m.warnings, alerts: m.alerts, meta: m.meta, state: m.state });
+  const m = buildModel({ warnings: o.warnings, alerts: o.alerts, countries: {}, meta: o.meta, state: o.state, now: NOW });
+  const rows = csvRows(m.list, { warnings: m.warnings, alerts: m.alerts, meta: m.meta, state: m.state, now: NOW });
   const by = Object.fromEntries(rows.map((r) => [r[1], Object.fromEntries(CSV_COLUMNS.map((c, i) => [c, String(r[i])]))]));
   return { rows, by, text: csvText(rows) };
 };
@@ -107,7 +110,7 @@ assert.equal(isoTaipei('garbage'), '');
 // the page stamp (util.cdcSourceState), so the file says stale / fetch_too_old, and the file name says so too.
 const at = (h) => new Date(Date.parse('2026-12-19T16:46:17+08:00') + h * 3600e3).getTime();
 const runAt = (o, now) => {
-  const m = buildModel({ warnings: o.warnings, alerts: o.alerts, countries: {}, meta: o.meta, state: o.state });
+  const m = buildModel({ warnings: o.warnings, alerts: o.alerts, countries: {}, meta: o.meta, state: o.state, now });
   const rows = csvRows(m.list, { warnings: m.warnings, alerts: m.alerts, meta: m.meta, state: m.state, now });
   return Object.fromEntries(rows.map((r) => [r[1], Object.fromEntries(CSV_COLUMNS.map((c, i) => [c, String(r[i])]))]));
 };
