@@ -471,4 +471,9 @@ export default {
   card_global_unlisted: '疾管署官網把這項建議列為「全球」；疾管署的逐國清單沒有列出此地。',
   csv_gb_worldwide: '疾管署官網列為全球',
   csv_gb_worldwide_unlisted: '疾管署官網列為全球；疾管署逐國清單未列出此地',
+  // #41 r5: CDC download record whose time is later than this device's clock / that does not confirm the download
+  stamp_cdc_future: ({ time }) => `疾管署資料時間 ${time} 晚於本裝置時鐘，無法確認是否為最新（請檢查裝置時間）`,
+  stamp_cdc_unverified: ({ time }) => `無法確認疾管署資料是否下載成功（資料時間 ${time}）`,
+  csv_rs_fetch_time_future: '下載時間晚於匯出時的裝置時鐘，無法確認是否為最新',
+  csv_rs_download_unconfirmed: '下載紀錄未確認成功，無法確認是否為最新',
 };

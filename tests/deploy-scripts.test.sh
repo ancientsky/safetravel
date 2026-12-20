@@ -338,6 +338,27 @@ expect "route map flights on the static fallback: WARNING" "$(mcheck)" "1 WARNIN
 if grep -qE '^  flights +WARNING' "$W/log"; then ok "…on the flights line"; else no "flights line" "$(cat "$W/log")"; fi
 gen meta.json 60
 expect "CDC and flights recovered: OK again by itself" "$(mcheck)" "0 OK"
+# #41 r5: OK only for a record that positively confirms a current download (web/js/util.js cdcRecordCheck)
+FUT='import datetime; f = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=2)).isoformat(timespec="seconds"); '
+for case in 'del d["sources"]["alerts"]["ok"]|does not confirm a successful download' \
+            'd["sources"]["alerts"]["ok"] = "true"|does not confirm a successful download' \
+            'd["sources"]["alerts"]["ok"] = None|does not confirm a successful download' \
+            'd["sources"]["alerts"]["fetched_at"] = d["sources"]["alerts"]["fetched_at"][:10]|does not confirm a successful download' \
+            'd["sources"]["alerts"]["degraded"] = "no"|does not confirm a successful download' \
+            "${FUT}"'d["sources"]["alerts"].update(fetched_at=f, attempted_at=f)|later than this host.s clock' \
+            "${FUT}"'d["sources"]["epidemics"]["attempted_at"] = f|later than this host.s clock' \
+            'd["degraded"] = ["alerts"]|reusing the snapshot'; do
+  gen meta.json 60 "${case%%|*}"
+  r=$(mcheck)
+  if [ "$r" = "1 WARNING" ] && grep -qE "^  cdc +WARNING .*${case##*|}" "$W/log"; then ok "#41 r5 cdc record [${case%%|*}]: WARNING (${case##*|})"; else no "#41 r5 cdc [${case%%|*}]" "$r $(grep '^  cdc' "$W/log")"; fi
+done
+gen meta.json 60 'd["sources"]["alerts"]["fetched_at"] = "2026-01-01T00:00:00+08:00"'
+r=$(mcheck)
+if [ "$r" = "1 WARNING" ] && grep -qE '^  cdc +WARNING .*(over 26 h ago|does not confirm)' "$W/log"; then ok "#41 r5 cdc: an old download (ok true) is not OK"; else no "#41 r5 cdc old" "$r $(grep '^  cdc' "$W/log")"; fi
+gen meta.json 60 'import datetime; f = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=3)).isoformat(timespec="seconds"); d["sources"]["alerts"].update(fetched_at=f, attempted_at=f)'
+expect "#41 r5 cdc: a download time 3 min ahead (within the 5 min clock tolerance) is still OK" "$(mcheck)" "0 OK"
+gen meta.json 60
+expect "#41 r5 cdc: a confirmed record again: OK" "$(mcheck)" "0 OK"
 
 echo "== safetravel-sync.sh --check: arrivals freshness follows the board's own cadence (#49)"
 # a fixed clock: 14:00 Taipei (day cadence) and 03:00 Taipei (night cadence); arrivals.json refresh_minutes day 10 / night 30

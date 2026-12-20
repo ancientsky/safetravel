@@ -87,6 +87,8 @@ jobs:
         run: node tests/trip-csv.test.mjs
       - name: Polling rule (up to 20 % early, doubling backoff on failures, never two requests at once)
         run: node tests/poll.test.mjs
+      - name: Only a confirmed, non-future Taiwan CDC download record vouches for an empty answer (#41)
+        run: node tests/cdc-trust.test.mjs
       - name: Stamp the code version (open pages reload themselves when it changes)
         run: .github/scripts/stamp-version.sh
       - name: Only plain files are published (no symbolic links)

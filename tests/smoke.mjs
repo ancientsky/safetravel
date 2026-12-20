@@ -3327,7 +3327,8 @@ async function run(browser) {
     const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
     const old = '2026-01-02T03:04:00+08:00';
     const now = new Date().toISOString();
-    const src = (ok, at) => ({ ...real.sources.alerts, fetched_at: at, ok, ...(ok ? {} : { reason: 'HTTP 503' }) });
+    // a successful download ends with its attempt (#41 r5: a fetched_at long after attempted_at is not a confirmed download)
+    const src = (ok, at) => ({ ...real.sources.alerts, fetched_at: at, ok, ...(ok ? { attempted_at: at } : { reason: 'HTTP 503' }) });
     // a fresh re-export (generated_at now) of a snapshot whose CDC download failed must not look fresh
     const failed = { ...real, generated_at: now, sources: { ...real.sources, alerts: src(false, old), epidemics: src(false, old) } };
     const fine = { ...real, generated_at: now, sources: { ...real.sources, alerts: src(true, now), epidemics: src(true, now) } };
@@ -4144,6 +4145,186 @@ async function run(browser) {
     assert(!/未列出此地|does not list/.test(panel), `panel ${panel.slice(0, 160)}`);
     assert(!errs.length, errs[0]);
     return 'board: 3 empty cases keep 2 rows, L2+ paused, CDC link; reused populated filtered with a "latest update failed" bar; map tiles "—", panel unknown; trip.html: CDC data unavailable notice';
+  });
+
+  // ---- round 4, group 6 (#41 r5, with #46 #56 #60): a download record that does not POSITIVELY confirm a successful
+  // download (ok missing / null / "true" / 1, degraded not a boolean, listed in meta.json `degraded`) or whose time is
+  // later than this device's clock (fetched_at / attempted_at ahead by more than 5 min) never vouches for an EMPTY
+  // alerts.json: "cannot be determined", never "none" / 0. With a FULL file the levels stay, marked, and a "none" is
+  // dated or "cannot be confirmed". Every record is relative to the test's own clock (Date.now()) and the alerts.json
+  // mocks drop their own `source` record, so the outcome depends neither on the time of day nor on the data on disk.
+  const r5Rec = (kind) => {
+    const now = Date.now();
+    const r = { url: 'x', fetched_at: t8(now - 3600000), attempted_at: t8(now - 3600000 - 4000), ok: true, degraded: false };
+    const fut = (ms) => { r.fetched_at = t8(now + ms); r.attempted_at = t8(now + ms); };
+    if (kind === 'ok-missing') delete r.ok;
+    else if (kind === 'ok-null') r.ok = null;
+    else if (kind === 'ok-string') r.ok = 'true';
+    else if (kind === 'ok-1') r.ok = 1;
+    else if (kind === 'future-10m') fut(10 * 60000);
+    else if (kind === 'future-2h') fut(2 * 3600000);
+    else if (kind === 'future-3d') fut(72 * 3600000);
+    else if (kind === 'attempt-future') r.attempted_at = t8(now + 2 * 3600000);
+    else if (kind === 'fetch-after-attempt') r.attempted_at = t8(now - 3 * 3600000);
+    else if (kind === 'degraded-string') r.degraded = 'false';
+    else if (kind === 'date-only') r.fetched_at = t8(now).slice(0, 10);
+    else if (kind !== 'fresh' && kind !== 'listed') throw new Error(kind);
+    return r;
+  };
+  let r5Gen = Date.now(); // one publish time per check: the "Update" button then finds nothing newer
+  const r5Meta = (kind) => ({ generated_at: t8(r5Gen), degraded: kind === 'listed' ? ['alerts'] : [], sources: { alerts: r5Rec(kind), epidemics: r5Rec('fresh') } });
+  const r5Full = () => { // a full file without a row for r4NoRow (a worldwide notice may give every place a row)
+    const a = structuredClone(realAlerts);
+    delete a.source;
+    delete a.countries[r4NoRow];
+    for (const g of a.global || []) if (Array.isArray(g.unlisted)) g.unlisted = g.unlisted.filter((i) => i !== r4NoRow);
+    a.country_count = Object.keys(a.countries).length;
+    return a;
+  };
+  const R5_KINDS = ['ok-missing', 'ok-null', 'ok-string', 'ok-1', 'future-10m', 'future-2h', 'future-3d', 'attempt-future', 'fetch-after-attempt', 'degraded-string', 'listed', 'date-only'];
+
+  await check('#41 r5 quick check: unconfirmed / future download records with an EMPTY alerts.json → "cannot be determined" on card, home and search (traveller + officer, zh + en, 390 px; meta.json record and alerts.json `source` with meta.json 500); confirmed record → a real "none"', async () => {
+    r5Gen = Date.now();
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let kind = 'ok-missing';
+    let via = 'meta';
+    await pm.route('**/data/alerts.json*', (r) => jsonRoute(via === 'meta' ? r4Alerts('empty') : { ...r4Alerts('empty'), source: r5Rec(kind) })(r));
+    await pm.route('**/data/meta.json*', (r) => (via === 'meta' ? jsonRoute(r5Meta(kind))(r) : r.fulfill({ status: 500, body: 'down' })));
+    await pm.route('**/data/arrivals.json*', (r) => jsonRoute(mDoc({ flights: [['r1', 'BR 381', 20, l2iso]] }))(r));
+    const NONE = /目前沒有|None at the moment|未列出此地|does not list|未來 60 分鐘沒有|No flights from level 2\+ areas in the next 60|無建議|No notice\b/;
+    const go = async (hash, role, lang, v) => {
+      await pm.goto(new URL(`m.html?role=${role}&lang=${lang}&v=r5${v}${hash}`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    };
+    const one = async (role, lang, v) => {
+      await go(`#/c/${r4NoRow}`, role, lang, v);
+      await pm.waitForSelector('[data-testid="country-card"] .c-block', { timeout: 10000 });
+      const card = await pm.evaluate(() => { const b = document.querySelector('[data-testid="country-card"] .c-block'); return { failed: !!b.querySelector('[data-testid="levels-failed"]'), text: b.textContent.replace(/\s+/g, ' ') }; });
+      await pm.evaluate(() => { location.hash = '#/'; });
+      await pm.waitForSelector('#view-home .m-sec', { timeout: 10000 });
+      if (role === 'officer') await pm.waitForSelector('#view-home [data-testid="risky-unknown"]', { timeout: 5000 }).catch(() => {});
+      const home = await pm.evaluate(() => ({ failed: !!document.querySelector('#view-home [data-testid="levels-failed"]'), text: document.querySelector('#view-home').textContent.replace(/\s+/g, ' ') }));
+      await pm.fill('#m-q', lang === 'en' ? 'Isle of Man' : '馬恩島');
+      await pm.waitForSelector(`#m-results li[data-iso="${r4NoRow}"]`, { timeout: 5000 });
+      const sr = (await pm.locator(`#m-results li[data-iso="${r4NoRow}"]`).first().textContent()).replace(/\s+/g, ' ');
+      await pm.fill('#m-q', '');
+      return { card, home, sr };
+    };
+    const bad = [];
+    const seen = {};
+    let v = 0;
+    for (const k of R5_KINDS) {
+      kind = k;
+      via = 'meta';
+      for (const [role, lang] of [['public', 'zh'], ['officer', 'en']]) {
+        const r = await one(role, lang, v++);
+        seen[`${k}|${lang}`] = r.card.text.slice(0, 200);
+        if (!r.card.failed || NONE.test(r.card.text) || !r.home.failed || NONE.test(r.home.text) || NONE.test(r.sr)) bad.push({ k, via, role, lang, card: r.card.text.slice(0, 120), home: r.home.text.slice(0, 120), sr: r.sr });
+      }
+    }
+    // the same records as alerts.json's own `source`, read when meta.json fails (HTTP 500)
+    for (const k of ['ok-missing', 'ok-string', 'future-2h', 'degraded-string']) {
+      kind = k;
+      via = 'source';
+      for (const [role, lang] of [['officer', 'zh'], ['public', 'en']]) {
+        const r = await one(role, lang, v++);
+        if (!r.card.failed || NONE.test(r.card.text) || !r.home.failed || NONE.test(r.home.text) || NONE.test(r.sr)) bad.push({ k, via, role, lang, card: r.card.text.slice(0, 120), home: r.home.text.slice(0, 120), sr: r.sr });
+      }
+    }
+    // control: the confirmed record with the same empty file is a real "none" (no notice for the place)
+    kind = 'fresh';
+    via = 'meta';
+    const ctl = await one('public', 'zh', 'ctl');
+    await ctx.close();
+    assert(!bad.length, `unconfirmed / future record + empty file read as "none": ${JSON.stringify(bad)}`);
+    // the wording says why, without blaming Taiwan CDC for this device's clock or for an unconfirmed record
+    assert(/晚於本裝置時鐘/.test(seen['future-2h|zh']) && /later than this device’s clock/.test(seen['future-2h|en']) && !/疾管署最近一次更新失敗/.test(seen['future-2h|zh']), `future wording ${JSON.stringify([seen['future-2h|zh'], seen['future-2h|en']])}`);
+    assert(/無法確認疫情分級資料是否下載成功/.test(seen['ok-string|zh']) && /cannot be confirmed that the advisory levels were downloaded/.test(seen['ok-string|en']), `unconfirmed wording ${JSON.stringify([seen['ok-string|zh'], seen['ok-string|en']])}`);
+    assert(/疾管署最近一次更新失敗/.test(seen['listed|zh']), `listed-as-degraded wording ${seen['listed|zh']}`);
+    assert(!ctl.card.failed && /未列出此地/.test(ctl.card.text), `control (confirmed record, empty file) ${JSON.stringify(ctl.card)}`);
+    assert(!errs.length, errs[0]);
+    return `${R5_KINDS.length} records × 2 roles/langs + 4 via alerts.json source × 2: card / home / search "cannot be determined"; wording: future = "later than this device's clock", unconfirmed = "cannot confirm the download"; control: real "none"`;
+  });
+
+  await check('#41 r5 full file with a future / unconfirmed record: levels kept and marked (m.html card + home, zh + en, 390 px), a missing level is "cannot be confirmed" or dated, the "Update" button never says "latest"; board: rows + L2+ filter with a "later than this device\'s clock" bar, empty file → filter paused, no 0; map panel and freshness pill: no plain "none"', async () => {
+    r5Gen = Date.now();
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let kind = 'future-2h';
+    let empty = false;
+    // on the context: the board and map pages below are other pages of it
+    await ctx.route('**/data/alerts.json*', (r) => jsonRoute(empty ? r4Alerts('empty') : r5Full())(r));
+    await ctx.route('**/data/meta.json*', (r) => jsonRoute(r5Meta(kind))(r));
+    await ctx.route('**/data/arrivals.json*', (r) => jsonRoute(mDoc({ flights: [['b2', 'BR 2', 20, l2iso], ['b1', 'CI 1', 25, l1iso]] }))(r));
+    const out = [];
+    for (const [k, lang] of [['future-2h', 'zh'], ['future-2h', 'en'], ['ok-string', 'zh'], ['ok-missing', 'en'], ['attempt-future', 'zh']]) {
+      kind = k;
+      await pm.goto(new URL(`m.html?role=public&lang=${lang}&v=r5f${k}${lang}#/c/${l2iso}`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('[data-testid="country-card"] .c-level .badge', { timeout: 10000 });
+      const l2 = await pm.evaluate(() => { const b = document.querySelector('[data-testid="country-card"] .c-block'); const n = b.querySelector('[data-testid^="levels-"]'); return { badge: b.querySelector('.c-level .badge').className, notice: n ? `${n.dataset.testid}: ${n.textContent}` : '' }; });
+      await pm.evaluate((iso) => { location.hash = `#/c/${iso}`; }, r4NoRow);
+      await pm.waitForFunction((name) => document.querySelector('#view-card .c-head h2')?.textContent.includes(name), lang === 'en' ? 'Isle of Man' : '馬恩島', { timeout: 10000 });
+      const none = (await pm.locator('[data-testid="country-card"] .c-block').first().textContent()).replace(/\s+/g, ' ');
+      await pm.evaluate(() => { location.hash = '#/'; });
+      await pm.waitForSelector('[data-testid="m-databar"] [data-testid="m-data-refresh"]', { timeout: 10000 });
+      await pm.tap('[data-testid="m-databar"] [data-testid="m-data-refresh"]');
+      await pm.waitForFunction(() => document.querySelector('[data-testid="m-databar"]').dataset.state !== 'idle' && !document.querySelector('[data-testid="m-data-refresh"]').hasAttribute('aria-busy'), null, { timeout: 8000 }).catch(() => {});
+      const note = await pm.evaluate(() => document.querySelector('[data-testid="m-databar"] [data-testid="m-data-notice"]')?.textContent || '');
+      const wide = await pm.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      out.push({ k, lang, l2, none: none.slice(0, 700), note, wide });
+    }
+    const why = (o) => (o.k.startsWith('ok') ? 'unverified' : 'future');
+    const bad = out.filter((o) => !/lvl-2/.test(o.l2.badge) || !o.l2.notice.startsWith(`levels-${why(o)}`) || /^(目前沒有|None)/.test(o.none) || !/無法確認目前的疾管署資料是否為最新|cannot be confirmed that the Taiwan CDC data shown is the latest/.test(o.note) || o.wide
+      || (why(o) === 'future' ? !/無法確認（資料時間晚於本裝置時鐘|Cannot be confirmed \(the data time is later than this device’s clock/.test(o.none) : !/的資料中|In the data of/.test(o.none)));
+    // board (arrivals.html): full file + future record → filtered by L2 with a "later than this device's clock" bar;
+    // empty file → both rows kept, the filter paused, the CDC link, no 0
+    const pb = await ctx.newPage();
+    pb.on('pageerror', (e) => errs.push(e.message));
+    await pb.addInitScript(() => localStorage.setItem('safetravel.arrivals.cfg', JSON.stringify({ risk: true, win: 60 })));
+    const board = async (lang, v) => {
+      await pb.goto(new URL(`arrivals.html?lang=${lang}&v=r5b${v}`, BASE_URL).href, { waitUntil: 'load' });
+      await pb.waitForSelector('[data-testid="arrivals-levels-failed"]:not([hidden])', { timeout: 15000 });
+      return pb.evaluate(() => {
+        const bar = document.querySelector('[data-testid="arrivals-levels-failed"]');
+        const l2 = document.querySelector('[data-testid="arrivals-l2"]');
+        return { rows: [...document.querySelectorAll('#arrivals .arr-row')].map((r) => r.dataset.id).sort().join(), bar: bar.dataset.state, text: bar.textContent, link: bar.querySelector('a')?.href || '', l2: l2.hidden ? '' : l2.textContent.trim() };
+      });
+    };
+    kind = 'future-2h';
+    empty = false;
+    const bFull = await board('en', 'full');
+    empty = true;
+    const bEmpty = await board('zh', 'empty');
+    kind = 'ok-string';
+    const bUnv = await board('en', 'unv');
+    // map page (index): the panel of a place without a row, and the freshness pill, with the full file + future record
+    empty = false;
+    kind = 'future-2h';
+    const pmap = await ctx.newPage();
+    pmap.on('pageerror', (e) => errs.push(e.message));
+    await pmap.setViewportSize({ width: 1280, height: 800 });
+    await pmap.goto(new URL('./?lang=en&v=r5map', BASE_URL).href, { waitUntil: 'load' });
+    await pmap.waitForFunction(() => window.__safetravel?.openCountry, null, { timeout: 20000 });
+    await pmap.waitForSelector('#freshness[data-state]:not([data-state=""])', { timeout: 20000 }).catch(() => {});
+    await pmap.evaluate((iso) => window.__safetravel.openCountry(iso), r4NoRow);
+    await pmap.waitForSelector('[data-testid="country-panel"] [data-testid="panel-no-advisory"]', { timeout: 10000 }).catch(() => {});
+    const panel = await pmap.evaluate(() => ({ none: document.querySelector('[data-testid="country-panel"] [data-testid="panel-no-advisory"]')?.textContent || '',
+      badge: document.querySelector('[data-testid="country-panel"] .panel-head .badge')?.textContent || '', stamp: document.querySelector('[data-testid="country-panel"] [data-testid="cdc-stamp"]')?.textContent || '',
+      pill: document.querySelector('#freshness')?.dataset.state || '', pillText: document.querySelector('#freshness')?.textContent || '' }));
+    await ctx.close();
+    assert(!bad.length, `full file: ${JSON.stringify(bad)}`);
+    assert(bFull.rows === 'b2' && bFull.bar === 'stale' && /later than this device’s clock/.test(bFull.text) && !/Taiwan CDC update failed/.test(bFull.text), `board full + future ${JSON.stringify(bFull)}`);
+    assert(bEmpty.rows === 'b1,b2' && bEmpty.bar === 'failed' && /晚於本裝置時鐘/.test(bEmpty.text) && /cdc\.gov\.tw/.test(bEmpty.link) && bEmpty.l2 === '', `board empty + future ${JSON.stringify(bEmpty)}`);
+    assert(bUnv.rows === 'b1,b2' && bUnv.bar === 'failed' && /cannot be confirmed that the levels were downloaded/.test(bUnv.text), `board empty + unconfirmed ${JSON.stringify(bUnv)}`);
+    assert(/Cannot be confirmed/.test(panel.none) && !/^Taiwan CDC does not list/.test(panel.none) && panel.badge !== 'None' && /later than this device’s clock/.test(panel.stamp)
+      && panel.pill === 'future' && /ahead of this clock/.test(panel.pillText), `map panel / pill ${JSON.stringify(panel)}`);
+    assert(!errs.length, errs[0]);
+    return `m.html: ${out.length} cases L2 kept + levels-future / levels-unverified, missing level "cannot be confirmed" / dated, Update never "latest"; board: future bar + filter, empty → paused (zh + en); map panel "Cannot be confirmed", pill "future"`;
   });
 
   // #53: an English reader is told which text is a machine translation and which is the Chinese original shown because

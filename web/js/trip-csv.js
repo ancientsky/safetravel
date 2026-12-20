@@ -8,7 +8,7 @@
 // Human-readable Chinese / English label columns follow the machine columns (suffix _zh / _en).
 import zh from '../i18n/trip-zh-Hant.js';
 import en from '../i18n/trip-en.js';
-import { clean, ALERTS_STALE_HOURS } from './util.js';
+import { clean, cdcRecordCheck, ALERTS_STALE_HOURS } from './util.js';
 
 export const CSV_SCHEMA = 'safetravel-trip-csv/3';
 
@@ -53,20 +53,29 @@ export function cdcRowScope(x) {
 
 /**
  * Freshness of the CDC download from meta.json sources.alerts, judged at `now` (the export moment, not when the page
- * loaded its data): ok:false or degraded:true → "stale" / refresh_failed (the kept file is the last successful
- * download); no fetched_at → "unknown"; a successful download ALERTS_STALE_HOURS (26 h, the same rule as the page's
- * CDC stamp, util.cdcSourceState) old or more → "stale" / fetch_too_old (#46, #56).
+ * loaded its data) by THE rule of the pages (util.js cdcRecordCheck, #41 r5): a download or attempt time later than the
+ * export moment (beyond util.js CDC_CLOCK_SKEW_MIN) → "unknown" / fetch_time_future; ok:false, degraded:true or listed
+ * in meta.json `degraded` → "stale" / refresh_failed (the kept file is the last successful download); no readable
+ * fetched_at → "unknown" / fetch_time_unknown; a successful download ALERTS_STALE_HOURS (26 h) old or more → "stale" /
+ * fetch_too_old (#46, #56); any other record that does not positively confirm the download (ok not the boolean
+ * true, an unreadable attempted_at, a download that ends long after its attempt) → "unknown" / download_unconfirmed.
+ * Only a record cdcRecordCheck trusts is "current".
  */
 export function cdcFreshness(meta, now = Date.now()) {
   const s = obj(obj(meta?.sources)?.alerts);
   if (!s) return { freshness: 'unknown', reason: obj(meta) ? 'fetch_time_unknown' : 'meta_unavailable', fetched: '', attempted: '', url: '' };
-  const fetched = isoTaipei(s.fetched_at);
-  const attempted = isoTaipei(s.attempted_at);
+  const c = cdcRecordCheck(s, now, Array.isArray(meta.degraded) && meta.degraded.includes('alerts'));
+  // times as the record has them, '' when not a readable download time (a date alone, epoch 0, a number …)
+  const fetched = Number.isFinite(c.at) ? isoTaipei(s.fetched_at) : '';
+  const attempted = Number.isFinite(c.attempted) ? isoTaipei(s.attempted_at) : '';
   const url = typeof s.url === 'string' && /^https:\/\//.test(s.url) ? s.url : '';
-  if (s.ok === false || s.degraded === true) return { freshness: 'stale', reason: 'refresh_failed', fetched, attempted, url };
-  if (!fetched) return { freshness: 'unknown', reason: 'fetch_time_unknown', fetched, attempted, url };
-  if ((now - Date.parse(fetched)) / 3.6e6 >= ALERTS_STALE_HOURS) return { freshness: 'stale', reason: 'fetch_too_old', fetched, attempted, url };
-  return { freshness: 'current', reason: '', fetched, attempted, url };
+  const out = (freshness, reason) => ({ freshness, reason, fetched, attempted, url });
+  if (c.future) return out('unknown', 'fetch_time_future');
+  if (c.reused) return out('stale', 'refresh_failed');
+  if (!fetched) return out('unknown', 'fetch_time_unknown');
+  if (c.ageH >= ALERTS_STALE_HOURS) return out('stale', 'fetch_too_old');
+  if (!c.trusted) return out('unknown', 'download_unconfirmed');
+  return out('current', '');
 }
 
 /** Download name: `<base>-<export day, Taipei>.csv`, plus `-cdc-stale` / `-cdc-unknown` when the CDC part is not

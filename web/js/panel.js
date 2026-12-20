@@ -1,6 +1,7 @@
 // Country detail panel: advisories, MOFA/MAC travel warning, AI overview (typewriter), epidemic timeline.
 import {
   state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, levelsKnown, CDC_LEVELS_URL,
+  levelsState, levelsTime, noneKey,
 } from './state.js';
 import {
   t, isEn, countryName, countryAltName, diseaseName, levelFull, levelShort, levelInstruction,
@@ -10,7 +11,7 @@ import {
   esc, clean, reducedMotion, safeUrl, levelNum, $, storageGet, storageSet, todayTaipei, textScale,
 } from './util.js';
 import { toast } from './toast.js';
-import { cdcStampHtml } from './source-stamp.js';
+import { cdcStampHtml, mdhm } from './source-stamp.js';
 import { qrSvg } from './qr.js';
 import { flagParam } from './params.js';
 import { consumeBack, panelEntryId, markDeadPanel } from './backstack.js';
@@ -171,8 +172,17 @@ export function createPanel({ root, map }) {
     return `<div class="panel-rates">${mofaMode() ? mofa + cdc : cdc + mofa}</div>`;
   }
 
-  /** CDC level badge; "level unknown" (never "none") while alerts.json is missing or incomplete (#41). */
-  const cdcBadge = (lvl, cls) => (levelsKnown() ? badge(lvl, lvl ? levelShort(lvl) : t('level_short_0'), cls)
+  /** A "none" sentence for this place (#41 r5): plain only when the levels are trusted (state.js levelsState 'ok'),
+   *  else dated / "cannot be confirmed" (state.js noneKey, the same wording as m.html). */
+  const noneSentence = (plainKey) => {
+    if (levelsState() === 'ok') return t(plainKey);
+    const k = noneKey('m_no_advisory');
+    const { at } = levelsTime();
+    return t(k, { time: Number.isFinite(at) ? mdhm(new Date(at).toISOString()) : t('m_time_unknown') });
+  };
+  /** CDC level badge; "level unknown" (never "none") while alerts.json is missing or incomplete (#41); a level 0 from
+   *  data that is not trusted reads "no notice (to be confirmed)" (#41 r5). */
+  const cdcBadge = (lvl, cls) => (levelsKnown() ? badge(lvl, lvl ? levelShort(lvl) : t(levelsState() === 'ok' ? 'level_short_0' : 'm_no_level_unsure'), cls)
     : `<span class="badge lvl-unknown ${esc(cls)}" data-testid="panel-level-unknown">${esc(t('m_level_unknown'))}</span>`);
   const levelsFailedNote = (cls) => `<p class="${esc(cls)} levels-failed" role="status" data-testid="panel-levels-failed">${esc(t('m_levels_failed'))} <a href="${
     esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a></p>`;
@@ -296,7 +306,7 @@ export function createPanel({ root, map }) {
       ? t('panel_brief_health', {
         level: levelShort(lvl), full: noStop(levelFull(lvl)), instr: noStop(levelInstruction(lvl)), diseases: names.slice(0, 3).join(isEn() ? ', ' : '、'), n: names.length,
       })
-      : t('panel_brief_health_none');
+      : noneSentence('panel_brief_health_none');
     let safety = '';
     if (state.data.warnings) {
       const mac = warningOf(iso)?.source === 'mac';
@@ -471,7 +481,7 @@ export function createPanel({ root, map }) {
       <section class="psec" aria-labelledby="psec-${idx.toLowerCase()}">
         ${secHead(idx, 'panel_sec_advisories', levelsKnown() ? `<span class="count mono">${fmtNum(groups.length)}</span>` : '')}
         ${cdcStampHtml(state.data.meta, { cls: 'cdc-stamp empty', always: false }) /* #56: reused CDC snapshot */}
-        ${!levelsKnown() ? levelsFailedNote('empty') : list.length ? `<ol class="adv-list">${items}</ol>` : `<p class="empty">${esc(t('panel_no_advisory'))}</p>`}
+        ${!levelsKnown() ? levelsFailedNote('empty') : list.length ? `<ol class="adv-list">${items}</ol>` : `<p class="empty" data-testid="panel-no-advisory">${esc(noneSentence('panel_no_advisory'))}</p>`}
         ${hidden ? `<button type="button" class="btn show-all-groups">${esc(t('panel_show_all', { n: groups.length }))}</button>` : ''}
       </section>`;
   }

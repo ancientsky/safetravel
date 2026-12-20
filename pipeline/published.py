@@ -478,35 +478,76 @@ def _mofa_rows(warn: dict, level: int) -> list[dict]:
 
 # ------------------------------------------------------------------ #41 r4 / #60: may an empty list say "none"?
 STALE_HOURS = 26  # util.js ALERTS_STALE_HOURS
+CLOCK_SKEW_MIN = 5  # util.js CDC_CLOCK_SKEW_MIN: a source time this far after the publish time is still accepted
+_TIME_FLOOR = "2016-01-01T00:00:00+00:00"  # util.js CDC_TIME_FLOOR: an earlier time (epoch 0) is no download time
+_RECORD_TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$")
+
+
+def _record_time(v):
+    """datetime of a download-record time (util.js recordTime): a string in the pipeline's format with an offset, not
+    before 2016; else None (a date alone, a number, epoch 0, garbage)."""
+    if not isinstance(v, str) or not _RECORD_TS.match(v):
+        return None
+    try:
+        from .export import _ts
+        t = _ts(v.replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    return t if t >= _ts(_TIME_FLOOR) else None
+
+
+def record_vouches(rec, ref: str | None, max_age_h: float | None = STALE_HOURS) -> bool:
+    """THE rule of util.js cdcRecordCheck().trusted, at the publish time `ref` ("now" of a page built by the pipeline):
+    the record positively says the latest download succeeded — ok is the boolean True; degraded, when present, a boolean
+    and not True; fetched_at a readable time not later than `ref` + CLOCK_SKEW_MIN and (with max_age_h) under max_age_h
+    older than `ref`; attempted_at, when present, readable, not later than `ref` + the tolerance, and the download not
+    ending more than the tolerance after the attempt began (#41 r5)."""
+    from datetime import timedelta
+    if not isinstance(rec, dict) or rec.get("ok") is not True:
+        return False
+    if "degraded" in rec and not isinstance(rec["degraded"], bool) or rec.get("degraded") is True:
+        return False
+    fetched = _record_time(rec.get("fetched_at"))
+    if fetched is None:
+        return False
+    skew = timedelta(minutes=CLOCK_SKEW_MIN)
+    attempted = None
+    if rec.get("attempted_at") is not None:
+        attempted = _record_time(rec["attempted_at"])
+        if attempted is None or fetched > attempted + skew:
+            return False
+    now = _record_time(ref) if ref else None
+    if now is None:  # no publish time to judge against: nothing is vouched for
+        return False
+    if fetched > now + skew or (attempted is not None and attempted > now + skew):
+        return False
+    return max_age_h is None or (now - fetched).total_seconds() / 3600 < max_age_h
 
 
 def zero_state(doc_ok: bool, rec, empty: bool, ref: str | None, max_age_h: float | None = STALE_HOURS) -> tuple[str, str]:
     """THE rule of util.js alertsFreshness().trusted / alertsUsable, applied when the pages are generated, for one
     source's lists. Returns (state, time of the kept data as "M/D HH:MM" or ""):
 
-    - "ok": the download record `rec` says the latest download succeeded (ok not false), is not reused (degraded not
-      true) and has a download time (fetched_at), under `max_age_h` older than the publish time `ref` — an empty
-      list is a real "none" (目前沒有 / None at present);
-    - "dated": usable data that is not trusted (reused after a failed update, or old) with a known download time — an
-      empty list reads "none in the data of <time>, not confirmed as current";
-    - "unknown": no readable data, an EMPTY snapshot nobody vouches for (reused, never downloaded, no record), or
-      populated data without a download time where a list is empty — "cannot be determined" + the official page.
+    - "ok": the download record `rec` vouches for the data at the publish time `ref` (record_vouches: ok is True, not
+      reused, readable times not after the publish time beyond CLOCK_SKEW_MIN, fetched_at under `max_age_h` old) — an
+      empty list is a real "none" (目前沒有 / None at present);
+    - "dated": usable data that is not vouched for (reused after a failed update, old, or a record that does not confirm
+      the download) with a readable download time not after the publish time — an empty list reads "none in the data of
+      <time>, not confirmed as current";
+    - "unknown": no readable data, an EMPTY snapshot nobody vouches for (reused, never downloaded, no record, a record
+      that does not confirm the download or with a time after the publish time), or populated data without a usable
+      download time where a list is empty — "cannot be determined" + the official page.
     """
+    from datetime import timedelta
     if not doc_ok:
         return "unknown", ""
-    rec = rec if isinstance(rec, dict) else {}
-    fetched = rec.get("fetched_at") or None
-    reused = rec.get("ok") is False or rec.get("degraded") is True
-    trusted = bool(fetched) and not reused
-    if trusted and max_age_h is not None and ref:
-        try:
-            from .export import _ts
-            trusted = (_ts(ref) - _ts(fetched)).total_seconds() / 3600 < max_age_h
-        except (ValueError, TypeError):
-            trusted = False
-    if trusted:
+    if record_vouches(rec, ref, max_age_h):
         return "ok", ""
-    at = _md_hm(fetched) if fetched else ""
+    rec = rec if isinstance(rec, dict) else {}
+    fetched = _record_time(rec.get("fetched_at"))
+    now = _record_time(ref) if ref else None
+    # a download time after the publish time cannot date anything (#41 r5)
+    at = _md_hm(rec["fetched_at"]) if fetched is not None and (now is None or fetched <= now + timedelta(minutes=CLOCK_SKEW_MIN)) else ""
     if empty or not at:
         return "unknown", ""
     return "dated", at

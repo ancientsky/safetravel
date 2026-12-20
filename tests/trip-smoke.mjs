@@ -446,6 +446,61 @@ async function run(page, context) {
     return out.join(' · ');
   });
 
+  // #41 r5 (with #46, #56): a CDC download record that does not positively confirm the download, or whose time is
+  // later than the device clock, is never exported or labelled as current. Fake clock (Taipei) at T; records relative
+  // to T; alerts.json is the file on disk without its own `source` (its rows only), or emptied.
+  await check('#41 r5 header + CSV: future / unconfirmed CDC record → stamp says why (not "CDC failed"), CSV cdc_freshness unknown + reason, file name -cdc-unknown; empty file → CDC unavailable, no 0; confirmed → current', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
+    const T = Date.parse('2026-12-20T12:00:00+08:00');
+    const t8 = (ms) => `${new Date(ms + 8 * 3600e3).toISOString().slice(0, 19)}+08:00`;
+    const rec = (patch = {}) => ({ url: real.sources.alerts.url, rows: 1, fetched_at: t8(T - 3600e3), attempted_at: t8(T - 3600e3 - 4000), ok: true, degraded: false, ...patch });
+    const fut = { fetched_at: t8(T + 2 * 3600e3), attempted_at: t8(T + 2 * 3600e3) };
+    const CASES = [
+      ['future +2 h', 'zh', 390, rec(fut), false, 'unknown|fetch_time_future', /晚於本裝置時鐘/],
+      ['future +2 h', 'en', 320, rec(fut), false, 'unknown|fetch_time_future', /later than this device’s clock/],
+      ['ok "true"', 'zh', 390, rec({ ok: 'true' }), false, 'unknown|download_unconfirmed', /無法確認疾管署資料是否下載成功/],
+      ['ok missing', 'en', 390, (() => { const r = rec(); delete r.ok; return r; })(), false, 'unknown|download_unconfirmed', /Cannot confirm that the Taiwan CDC data was downloaded/],
+      ['future +3 days, empty file', 'zh', 390, rec({ fetched_at: t8(T + 72 * 3600e3), attempted_at: t8(T + 72 * 3600e3) }), true, 'unavailable', /晚於本裝置時鐘/],
+      ['confirmed (control)', 'zh', 390, rec(), false, 'current|', null],
+    ];
+    const out = [];
+    const bad = [];
+    for (const [label, lang, width, alertsRec, empty, want, stampRe] of CASES) {
+      const ctx = await context.browser().newContext({ ...PHONE, viewport: { width, height: width === 320 ? 640 : 844 }, timezoneId: 'Asia/Taipei', acceptDownloads: true });
+      const pc = await ctx.newPage();
+      await pc.clock.install({ time: new Date(T) });
+      const meta = { ...real, generated_at: t8(T - 30 * 60e3), degraded: [], sources: { ...real.sources, alerts: alertsRec, epidemics: rec() } };
+      await pc.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+      await pc.route('**/data/alerts.json*', async (r) => {
+        const res = await r.fetch();
+        const a = await res.json();
+        delete a.source;
+        if (empty) { a.countries = {}; a.country_count = 0; }
+        await r.fulfill({ response: res, json: a });
+      });
+      await pc.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}`, { waitUntil: 'load' });
+      await pc.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      const stamp = await pc.locator('[data-testid="stamp-cdc-failed"]').textContent({ timeout: 3000 }).catch(() => '');
+      const notices = (await pc.locator('#notices').textContent().catch(() => '')) || '';
+      await showView(pc, 'all', { tap: true });
+      const [dl] = await Promise.all([pc.waitForEvent('download', { timeout: 6000 }), pc.locator('[data-testid="export-csv"]').click()]);
+      const file = path.join(SHOTS_DIR, `trip-export-r5-${out.length}.csv`);
+      await dl.saveAs(file);
+      const { rows, col } = readCsv(file);
+      const wide = await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      await ctx.close();
+      const st = [...new Set(rows.map((r) => (empty ? `${r[col.cdc_status]}${r[col.cdc_level_max] ? `:${r[col.cdc_level_max]}` : ''}` : `${r[col.cdc_freshness]}|${r[col.cdc_reason]}`)))].join(' / ');
+      const name = dl.suggestedFilename();
+      const okName = want.startsWith('current') ? /-2026-12-20\.csv$/.test(name) : /-cdc-unknown\.csv$/.test(name) || (empty && /-cdc-(unknown|stale)\.csv$/.test(name));
+      const okStamp = stampRe ? stampRe.test(stamp) && !/更新失敗|could not be refreshed/.test(stamp) : !stamp;
+      const okNotice = !empty || /疾管署旅遊疫情建議資料暫時無法載入/.test(notices);
+      if (st !== want || !okName || !okStamp || !okNotice || wide) bad.push({ label, lang, width, st, name, stamp, notices: notices.slice(0, 80), wide });
+      out.push(`${label}/${lang}@${width}: ${st} ${name.replace(/^.*?-(2026)/, '$1')}`);
+    }
+    assert(!bad.length, JSON.stringify(bad));
+    return out.join(' · ');
+  });
+
   await check('weather section renders 80 city cards with CWA provenance', async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await showView(page, 'weather', { expand: true });

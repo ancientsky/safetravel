@@ -104,6 +104,25 @@ def _check_clock(v: V, w: str, k: str, s: dict, gen) -> None:
     fa, ca = t(s.get("fetched_at")) if s.get("fetched_at") else None, t(s.get("changed_at")) if s.get("changed_at") else None
     if ca and fa and ca > fa:
         v.err(w, f"{k}.changed_at is later than its fetched_at (content can only change with a successful download)")
+    _check_download_order(v, w, k, s)
+
+
+def _iso(x):
+    from datetime import datetime
+    return datetime.fromisoformat(str(x))
+
+
+def _check_download_order(v: V, w: str, k: str, s: dict) -> None:
+    """#41 r5: a successful download ends within published.CLOCK_SKEW_MIN of the attempt that made it, so a fetched_at
+    later than attempted_at + that tolerance is an inconsistent record (the pages would not trust it)."""
+    from datetime import datetime, timedelta
+    from .published import CLOCK_SKEW_MIN
+    try:
+        fa, aa = datetime.fromisoformat(str(s.get("fetched_at"))), datetime.fromisoformat(str(s.get("attempted_at")))
+    except ValueError:
+        return
+    if fa.tzinfo and aa.tzinfo and fa > aa + timedelta(minutes=CLOCK_SKEW_MIN):
+        v.err(w, f"{k}.fetched_at {s['fetched_at']} is more than {CLOCK_SKEW_MIN} min after its attempted_at {s['attempted_at']}")
 
 
 def check_meta(v: V, m):
@@ -183,6 +202,10 @@ def check_alerts(v: V, a):
             for k in ("fetched_at", "attempted_at"):
                 if s[k] is not None:
                     v.pat(w + ".source", s[k], TS, k)
+                    # #41 r5: never later than the publish time of the file that carries it
+                    if TS.match(str(s[k])) and TS.match(str(a.get("generated_at"))) and _iso(s[k]) > _iso(a["generated_at"]):
+                        v.err(w + ".source", f"{k} {s[k]} is later than generated_at {a['generated_at']}: a source time cannot come after the publish time")
+            _check_download_order(v, w + ".source", "source", s)
     v.pat(w, a["generated_at"], TS, "generated_at")
     if v.keys(w + ".levels", a["levels"], ["1", "2", "3"]):
         for k, lv in a["levels"].items():
