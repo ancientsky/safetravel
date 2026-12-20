@@ -488,6 +488,12 @@ export default {
   changes_cdc_unknown: 'Cannot be determined (the Taiwan CDC download cannot be confirmed; this does not mean nothing changed).',
   changes_cdc_empty_dated: 'No changes in the last 60 days in the older data kept here (not the latest).',
   csv_st_unknown: 'Cannot be determined (no entry in the data, but the download cannot be confirmed)',
+  mofa_unknown: 'Cannot be determined',
+  card_mofa_unconfirmed: 'Cannot be determined (the download cannot be confirmed)',
+  card_mofa_unconfirmed_note: 'The current MOFA travel warning data has no entry for this destination, but it cannot be confirmed that this data was downloaded successfully, so this does not mean it is not listed or has no warning. Check the Bureau of Consular Affairs website.',
+  card_mofa_future_note: 'The time of the MOFA travel warning data is later than this device’s clock, so it cannot be confirmed whether this destination is listed (check the device time). Check the Bureau of Consular Affairs website.',
+  card_mofa_dated_big: 'Not listed in older data',
+  card_mofa_none_dated: ({ time }) => `In the data of ${time}, the MOFA travel warning table does not list this destination; the data is not the latest and may have changed. Check the Bureau of Consular Affairs website.`,
   csv_rs_mofa_fetch_too_old: 'last successful MOFA download is more than 26 hours old; may not be current',
   // #62: a local CDC notice listed only by its area code (no area name)
   card_area_unnamed: 'Unnamed area',

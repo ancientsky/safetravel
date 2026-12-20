@@ -117,7 +117,7 @@ export function createTable({ root, onOpen, onPrint }) {
       const mofaCell = d.w
         ? [mofaChip(d.mofa, { size: 'sm', text: d.mofa == null ? t('mofa_regional_only') : undefined }),
           d.partial ? h('span', { class: 'partial', text: t('partial_level', { n: d.mofaMax }) }) : null]
-        : [mofaChip(null, { size: 'sm' })];
+        : [mofaChip(null, { size: 'sm', text: d.mofaUnknown ? t('mofa_unknown') : undefined })];
       const nDis = d.diseases.length;
       rows.set(d.iso, h('tr', { dataset: { iso: d.iso } },
         h('th', { scope: 'row', class: 'td-name' },

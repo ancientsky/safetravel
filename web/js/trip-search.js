@@ -81,7 +81,7 @@ export function createSearch({ input, listEl, statusEl, onOpen }) {
           h('span', { class: 'opt-alt', text: `${place.code ? `${place.code} · ` : ''}${nameOf(d)}` }))
         : h('span', { class: 'opt-names' }, h('span', { class: 'opt-name', text: nameOf(d) }), h('span', { class: 'opt-alt', text: `${altNameOf(d)} · ${d.iso}` })),
       h('span', { class: 'opt-chips' },
-        d.w ? mofaChip(d.mofa, { size: 'xs', text: d.mofa == null ? t('mofa_regional_only') : undefined }) : mofaChip(null, { size: 'xs' }),
+        d.w ? mofaChip(d.mofa, { size: 'xs', text: d.mofa == null ? t('mofa_regional_only') : undefined }) : mofaChip(null, { size: 'xs', text: d.mofaUnknown ? t('mofa_unknown') : undefined }),
         cdcChip(d.cdc, { size: 'xs' })))), ...(note ? [note] : []));
     }
     listEl.hidden = false;

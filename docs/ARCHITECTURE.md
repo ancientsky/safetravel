@@ -235,7 +235,7 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   and home, trip card). MOFA travel warnings on the m.html card follow `util.mofaAbsence(warnings)` — the same record
   check on warnings.json's own `sources.mofa` (`ok`, `fetched_at`; 26 h): a place without an entry is "no warning
   issued" (`none`), "none in the data of …" (`dated`, `wl-dated`) or "cannot be determined" (`unknown`, `wl-unknown`,
-  also an empty file nobody vouches for); a listed place keeps its level. `arrivalsStale` treats a flight data time more than 5 min later than the device clock as
+  also an empty file nobody vouches for); a listed place keeps its level. trip.html follows it too: trip-data `buildModel` sets `mofaUnknown` on a place without an entry when the verdict is `unknown` or warnings.json is missing (chips read "cannot be determined" in the table, search and map tooltip, never "not listed"), the card shows `card-mofa-none` / `card-mofa-dated` / `card-mofa-unconfirmed` / `card-mofa-nodata`, and trip-csv writes the verdict in `mofa_status` / `mofa_reason` (`mofaListing`). `arrivalsStale` treats a flight data time more than 5 min later than the device clock as
   `{stale, unknown, future}` (never "no flights"; the L2+ count reads "—"). trip.js uses `alertsUsable` too; `pipeline/published.py` `zero_state()` applies the same
   rule to static.html and static-brief.html (`data-none` / `data-dated` / `data-unknown`, checked by validate; `dated`
   only with `record_shows_download`, #41 r6). `places.placesState()` /

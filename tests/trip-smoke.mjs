@@ -694,6 +694,70 @@ async function run(page, context) {
     return out.join(' · ');
   });
 
+  // The card and the chips say the same as the CSV: "not listed by MOFA" only with a successful MOFA download on
+  // record; an older one is dated; none on record, or no warnings.json at all, is "cannot be determined".
+  await check('MOFA card and chips for a place without an entry (Greenland): not listed / dated with the time / cannot be determined (unconfirmed, device clock, file not loaded); Japan keeps its level', async () => {
+    const t8 = (ms) => `${new Date(ms + 8 * 3600e3).toISOString().slice(0, 19)}+08:00`;
+    const T = Date.parse('2026-03-02T12:00:00+08:00');
+    const H = 3600e3;
+    const rec = (at, ok = true) => ({ url: 'https://www.boca.gov.tw/sp-trwa-list-1.html', rss: 'https://www.boca.gov.tw/sp-trwa-rss-1.xml', fetched_at: at, items: 260, ok });
+    // [label, lang, width, record (null = warnings.json fails), publish time, note test id, big text, note text, chip text]
+    const CASES = [
+      ['control: downloaded an hour ago', 'zh', 390, rec(t8(T - H)), t8(T - 30 * 60e3), 'card-mofa-none', /^外交部未列出此地$/, /^外交部國外旅遊警示分級表未列出此地。$/, '未列入'],
+      ['control, English', 'en', 320, rec(t8(T - H)), t8(T - 30 * 60e3), 'card-mofa-none', /^Not listed by MOFA$/, /is not listed in the MOFA travel warning table/, 'Not listed'],
+      ['last successful download 30 h ago', 'zh', 320, rec(t8(T - 30 * H)), t8(T - 30 * H + 60e3), 'card-mofa-dated', /^舊資料中未列出$/, /^依 2026-03-01 06:00 的資料，外交部國外旅遊警示分級表未列出此地；資料不是最新/, '未列入'],
+      ['latest update failed, data of 5 h ago kept', 'en', 390, rec(t8(T - 5 * H), false), t8(T - 30 * 60e3), 'card-mofa-dated', /^Not listed in older data$/, /^In the data of 2026-03-02 07:00, the MOFA travel warning table does not list/, 'Not listed'],
+      ['fetched_at 2026-02-30T11:00', 'zh', 390, rec('2026-02-30T11:00:00+08:00'), t8(T - 30 * 60e3), 'card-mofa-unconfirmed', /^無法判定（無法確認資料下載成功）$/, /無法確認這份資料下載成功，不代表未列入或沒有警示/, '無法判定'],
+      ['ok is the string "true"', 'en', 320, rec(t8(T - H), 'true'), t8(T - 30 * 60e3), 'card-mofa-unconfirmed', /^Cannot be determined \(the download cannot be confirmed\)$/, /does not mean it is not listed or has no warning/, 'Cannot be determined'],
+      ['warnings.json three days older than its record', 'zh', 320, rec(t8(T - H)), t8(T - 72 * H), 'card-mofa-unconfirmed', /^無法判定（無法確認資料下載成功）$/, /無法確認這份資料下載成功/, '無法判定'],
+      ['download time 2 h ahead of the device clock', 'zh', 390, rec(t8(T + 2 * H)), t8(T + 2 * H + 60e3), 'card-mofa-unconfirmed', /^無法判定（無法確認資料下載成功）$/, /晚於本裝置時鐘.*請檢查裝置時間/, '無法判定'],
+      ['warnings.json does not load', 'zh', 390, null, '', 'card-mofa-nodata', /^無法判定$/, /^外交部旅遊警示資料暫時無法載入。$/, '無法判定'],
+    ];
+    const out = [];
+    const bad = [];
+    for (const [label, lang, width, mofaRec, gen, id, bigRe, noteRe, chipText] of CASES) {
+      const ctx = await context.browser().newContext({ ...PHONE, viewport: { width, height: width === 320 ? 640 : 844 }, timezoneId: 'Asia/Taipei' });
+      const pc = await ctx.newPage();
+      await pc.clock.install({ time: new Date(T) });
+      await pc.route('**/data/warnings.json*', async (r) => {
+        if (!mofaRec) return r.fulfill({ status: 503, body: 'x' });
+        const res = await r.fetch();
+        const w = await res.json();
+        delete w.countries.GL;
+        w.sources = { ...w.sources, mofa: mofaRec };
+        w.generated_at = gen;
+        return r.fulfill({ response: res, json: w });
+      });
+      await pc.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}#GL`, { waitUntil: 'load' });
+      await pc.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await pc.waitForSelector('.rate-mofa', { timeout: 10000 });
+      const bigN = (await pc.locator('.rate-mofa .big-n').first().textContent()).trim();
+      const bigT = (await pc.locator('.rate-mofa .big-t').first().textContent()).trim();
+      const notes = await pc.locator('.rate-mofa [data-testid^="card-mofa-"]').evaluateAll((els) => els.map((e) => `${e.dataset.testid}|${e.textContent.trim()}`));
+      const link = await pc.locator('.rate-mofa a.rate-link').first().getAttribute('href');
+      const wideCard = await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      // a listed place on the same data keeps its level (not with the file missing: every place is unknown then)
+      let jp = 'n/a';
+      if (mofaRec) {
+        await pc.evaluate(() => { location.hash = '#JP'; });
+        await pc.waitForFunction(() => /\d/.test(document.querySelector('.rate-mofa .big-n')?.textContent || ''), null, { timeout: 8000 }).catch(() => {});
+        jp = (await pc.locator('.rate-mofa .big-n').first().textContent()).trim();
+      }
+      await pc.keyboard.press('Escape').catch(() => {});
+      await showView(pc, 'all', { tap: true });
+      const chip = (await pc.locator('#dest-table tbody tr[data-iso="GL"] td .mchip .chip-t').first().textContent({ timeout: 5000 }).catch(() => '?')).trim();
+      const chipN = (await pc.locator('#dest-table tbody tr[data-iso="GL"] td .mchip .chip-n').first().textContent({ timeout: 5000 }).catch(() => '?')).trim();
+      const wide = wideCard || await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      await ctx.close();
+      const ok = bigN === '–' && bigRe.test(bigT) && notes.length === 1 && notes[0].startsWith(`${id}|`) && noteRe.test(notes[0].slice(id.length + 1))
+        && /^https:\/\/www\.boca\.gov\.tw\//.test(link || '') && chip === chipText && chipN === '–' && (mofaRec ? /^[0-4]$/.test(jp) : true) && !/02-30|03-02 11:00/.test(id === 'card-mofa-unconfirmed' ? notes[0] : '');
+      if (!ok || wide) bad.push({ label, lang, width, bigN, bigT, notes, link, chip, chipN, jp, wide });
+      out.push(`${label}/${lang}@${width}: "${bigT}", chip "${chip}", JP ${jp}`);
+    }
+    assert(!bad.length, JSON.stringify(bad));
+    return out.join(' · ');
+  });
+
   await check('weather section renders 80 city cards with CWA provenance', async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await showView(page, 'weather', { expand: true });

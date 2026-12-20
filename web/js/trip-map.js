@@ -172,7 +172,7 @@ export function createMap({ box, svgEl, tipEl, onOpen }) {
         h('span', { class: 'tip-k', text: d.source === 'mac' ? t('tip_mac') : t('tip_mofa') }),
         d.w
           ? mofaChip(d.mofa, { size: 'sm', text: d.mofa == null ? t('mofa_regional_only') : mofaFull(d.mofa, d.source) })
-          : mofaChip(null, { size: 'sm' })),
+          : mofaChip(null, { size: 'sm', text: d.mofaUnknown ? t('mofa_unknown') : undefined })),
       d.partial ? h('span', { class: 'tip-row tip-sub' }, h('span', { class: 'tip-k' }),
         mofaChip(d.mofaMax, { size: 'sm', text: t('partial_level', { n: d.mofaMax }) })) : null,
       h('span', { class: 'tip-row' },

@@ -489,6 +489,13 @@ export default {
   changes_cdc_empty_dated: '依目前保留的舊資料，最近 60 天沒有變動（資料不是最新）。',
   csv_st_unknown: '無法判定（資料中沒有此地，但無法確認下載成功）',
   // research CSV, MOFA columns: a place without an entry is judged by warnings.json's own download record
+  // trip card and chips: a place without a MOFA entry, judged by warnings.json's own download record
+  mofa_unknown: '無法判定',
+  card_mofa_unconfirmed: '無法判定（無法確認資料下載成功）',
+  card_mofa_unconfirmed_note: '目前的外交部旅遊警示資料沒有此地，但無法確認這份資料下載成功，不代表未列入或沒有警示；請以外交部領事事務局網站為準。',
+  card_mofa_future_note: '外交部旅遊警示資料的時間晚於本裝置時鐘，無法確認此地是否列入（請檢查裝置時間）；請以外交部領事事務局網站為準。',
+  card_mofa_dated_big: '舊資料中未列出',
+  card_mofa_none_dated: ({ time }) => `依 ${time} 的資料，外交部國外旅遊警示分級表未列出此地；資料不是最新，可能已變動，請以外交部領事事務局網站為準。`,
   csv_rs_mofa_fetch_too_old: '外交部資料最後一次成功下載已超過 26 小時，可能不是最新',
   // #62: a local CDC notice listed only by its area code (no area name)
   card_area_unnamed: '未具名地區',

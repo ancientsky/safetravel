@@ -5,7 +5,7 @@ import {
   t, isEn, nameOf, altNameOf, mofaFull, cdcFull, cdcShort, cdcInstruction, diseaseName, fmtDay, fmtStamp,
 } from './trip-i18n.js';
 import { loadWarningsText, loadEpidemics, safeHref, mofaLv, cdcLv, dayAgo } from './trip-data.js';
-import { clean, alertsFreshness, cdcDatasetAbsence } from './util.js';
+import { clean, alertsFreshness, cdcDatasetAbsence, mofaAbsence } from './util.js';
 import { medSection } from './trip-med.js';
 
 const CDC_COUNTRY_URL = 'https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09';
@@ -77,11 +77,20 @@ function mofaBlock(d, model) {
     h('p', { class: 'rate-what', text: t('card_mofa_what') }));
   const block = h('article', { class: 'rate rate-mofa', 'aria-label': mac ? t('card_mac_kicker') : t('card_mofa_kicker') }, head);
   if (!w) {
-    block.append(
-      big('m', null, t('mofa_nolist_full')),
-      h('p', { class: 'rate-note', text: model.warnings ? t('card_no_mofa') : t('card_no_mofa_data') }),
-      extLink('https://www.boca.gov.tw/sp-trwa-list-1.html', t('foot_boca'), 'ext rate-link'),
-    );
+    // a place WITHOUT an entry is "not listed" only when warnings.json's own download record vouches for the file
+    // (util.js mofaAbsence, the rule of the quick check and the CSV); a past successful download dates it; with no
+    // successful download on record, or no warnings.json at all, it cannot be determined — never "not listed"
+    const gone = model.warnings ? mofaAbsence(model.warnings) : null;
+    const note = (id, text) => h('p', { class: 'rate-note', 'data-testid': id, text });
+    if (!gone) block.append(big('m', null, t('mofa_unknown')), note('card-mofa-nodata', t('card_no_mofa_data')));
+    else if (gone.absence === 'unknown') {
+      block.append(big('m', null, t('card_mofa_unconfirmed')),
+        note('card-mofa-unconfirmed', t(gone.why === 'future' ? 'card_mofa_future_note' : 'card_mofa_unconfirmed_note')));
+    } else if (gone.absence === 'dated') {
+      block.append(big('m', null, t('card_mofa_dated_big')),
+        note('card-mofa-dated', t('card_mofa_none_dated', { time: fmtStamp(new Date(gone.at).toISOString()) || t('stamp_unknown') })));
+    } else block.append(big('m', null, t('mofa_nolist_full')), note('card-mofa-none', t('card_no_mofa')));
+    block.append(extLink('https://www.boca.gov.tw/sp-trwa-list-1.html', t('foot_boca'), 'ext rate-link'));
     return block;
   }
   const lv = d.mofa;
