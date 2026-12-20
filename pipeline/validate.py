@@ -302,14 +302,17 @@ def check_alerts(v: V, a):
                 continue
             k = (x.get("disease"), x.get("level"))
             # #62: only the national rows of the declared notice version (global[].effective) are worldwide
-            same = x.get("effective") == geff.get(k) and not x.get("area_zh")
+            # a local row has an area name or an area code (an area CDC did not name, #62 r6)
+            local = bool(x.get("area_zh") or x.get("iso_sub"))
+            same = x.get("effective") == geff.get(k) and not local
             if k in gkeys and iso not in gexcl.get(k, ()) and same and not x.get("global"):
                 v.err(cw, f"global advisory {x.get('disease')!r} must carry global: true")
             if x.get("global") and (k not in gkeys or iso in gexcl.get(k, ())):
                 v.err(cw, f"{x.get('disease')!r} level {x.get('level')} carries global: true without a confirmed "
                           "declaration in alerts.json global (#62)")
-            elif x.get("global") and x.get("area_zh"):
-                v.err(cw, f"{x.get('disease')!r} level {x.get('level')} for the area {x.get('area_zh')!r} carries "
+            elif x.get("global") and local:
+                v.err(cw, f"{x.get('disease')!r} level {x.get('level')} for the area "
+                          f"{x.get('area_zh') or x.get('iso_sub')!r} carries "
                           "global: true; a sub-national row is never the worldwide notice (#62)")
             elif x.get("global") and not same:
                 v.err(cw, f"{x.get('disease')!r} level {x.get('level')} effective {x.get('effective')} carries global: "

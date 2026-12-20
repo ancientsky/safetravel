@@ -377,17 +377,18 @@ def cdc_changes(conn, since: date) -> list[dict]:
         if lvl is None or X.withdrawn(r, latest):  # a row CDC withdrew is no change (#56)
             continue
         iso = X.resolve_iso(r, territories)
-        hist[(r["alert_disease"], iso or r["areaDesc"], r["areaDetail"])].append((X._ts(r["effective"]), lvl, iso, r))
+        # the version key of alerts.json (#62): a row with an area code but no name is its own local key
+        hist[X.alert_key(r, iso)].append((X._ts(r["effective"]), lvl, iso, r))
     resolved = {k["key"]: k["chosen"]["id"] for k in X.resolve_alerts(conn) if k["basis"] == "maintainer_resolution"}
     out = []
-    for (disease, _k, area), rows in hist.items():
+    for (disease, _k, area, code), rows in hist.items():
         # the same version order as alerts.json (export.version_key, #62): on a shared timestamp the row CDC's latest
         # file states comes last, never the higher level, so the newest change ends at the level in force
         eff = X._eff_keys([x[3] for x in rows])
         rows.sort(key=lambda x: X.version_key(x[3], eff[x[3]["id"]], latest))
         # a maintainer resolution of a same-time tie (alert_resolutions.json) puts its row last among the rows of
         # that time, as alerts.json chooses it
-        rid = resolved.get((disease, _k, area))
+        rid = resolved.get((disease, _k, area, code))
         i = next((j for j, x in enumerate(rows) if x[3]["id"] == rid), None)
         if i is not None:
             x = rows.pop(i)
@@ -406,8 +407,10 @@ def cdc_changes(conn, since: date) -> list[dict]:
         for d, (lvl, iso) in day_end.items():
             if d < since or not iso or before[d] == lvl:
                 continue
-            out.append({"date": d.isoformat(), "iso": iso, "disease": disease, "area_zh": area or "",
-                        "from": before[d], "to": lvl})
+            c = {"date": d.isoformat(), "iso": iso, "disease": disease, "area_zh": area or ""}
+            if code:  # #62: a local notice whose area CDC did not name (only its code): never a national change
+                c["iso_sub"] = code
+            out.append({**c, "from": before[d], "to": lvl})
     counts = defaultdict(set)  # drop global background advisories (same disease applied to >= 150 countries)
     for c in out:
         counts[(c["disease"], c["date"])].add(c["iso"])

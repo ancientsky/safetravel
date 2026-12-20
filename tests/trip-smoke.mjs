@@ -12,7 +12,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { declaredAlerts, staleLiftedAlerts, CDC_LEVELS_URL } from './global-declared.mjs';
+import { declaredAlerts, staleLiftedAlerts, codeOnlyAlerts, CDC_LEVELS_URL } from './global-declared.mjs';
 
 const PAGE_URL = new URL(process.argv[2] || 'http://localhost:8080/trip.html').href;
 const SHOTS_DIR = path.resolve(process.env.SHOTS_DIR || path.join('tests', 'shots'));
@@ -1939,6 +1939,45 @@ async function run(page, context) {
         assert(!r.JP.global && !/全球|worldwide|Global notice/i.test(r.JP.cdc), `${tag}: JP still global: ${r.JP.cdc.slice(0, 200)}`);
         assert(!r.PS.global && (lang === 'en' ? /does not list a travel health notice/ : /疾管署未列出此地/).test(r.PS.cdc), `${tag}: PS ${r.PS.cdc.slice(0, 200)}`);
         assert(!r.JP.over && !r.PS.over, `${tag}: overflow`);
+        out.push(tag);
+      }
+    }
+    return out.join(' ');
+  });
+
+  // #62 round 6: a local CDC notice with an area code but no area name (KH 登革熱 L3 for KH-12 only; the national row is
+  // L2): the card lists it under "areas" as an unnamed area with its code, never as the whole country; the CSV scope is
+  // "area" and the national level stays 2.
+  await check('#62 r6 code-only local notice: KH card shows "unnamed area KH-12" (not whole country), CSV national level 2 (zh/en, 320/390)', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const body = JSON.stringify(codeOnlyAlerts(real));
+    const out = [];
+    for (const width of [320, 390]) {
+      for (const lang of ['zh', 'en']) {
+        const ctx = await context.browser().newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+        await ctx.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body }));
+        const p = await ctx.newPage();
+        p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+        await p.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}&v=r6#KH`, { waitUntil: 'load' });
+        await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+        await p.waitForSelector('#card .rate-cdc .advs', { timeout: 10000 });
+        const r = await p.evaluate(async () => {
+          const c = document.querySelector('#card .rate-cdc');
+          const first = c.querySelector('.advs .adv');
+          const D = await import('./js/trip-data.js');
+          const C = await import('./js/trip-csv.js');
+          const row = { disease: '登革熱', level: 3, effective: '2026-12-21', area_zh: '', area_en: '', iso_sub: 'KH-12' };
+          const nat = D.cdcNational([row, { ...row, level: 2, iso_sub: '' }]);
+          return { big: c.querySelector('.big-n')?.textContent, first: first?.innerText || '', scope: C.cdcRowScope(row),
+            nat, over: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+        });
+        await ctx.close();
+        const tag = `${width}/${lang}`;
+        const UN = lang === 'en' ? /Unnamed area KH-12/ : /未具名地區 KH-12/;
+        const WHOLE = lang === 'en' ? /Whole country/ : /全境/;
+        assert(r.big === '3' && UN.test(r.first) && !WHOLE.test(r.first), `${tag}: KH ${r.big} ${r.first.slice(0, 200)}`);
+        assert(r.scope === 'area' && r.nat === 2, `${tag}: CSV scope ${r.scope}, national ${r.nat}`);
+        assert(!r.over, `${tag}: overflow`);
         out.push(tag);
       }
     }

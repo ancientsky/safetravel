@@ -92,6 +92,33 @@ def resolve_iso(row, territories: dict) -> str:
     return ""
 
 
+# what CDC prints in areaDetail / ISO3166_2 when there is no area (compared upper-case, after NFKC)
+_NO_AREA = {"", "-", "--", "—", "–", "_", ".", "NA", "N/A", "NONE", "NULL", "無", "空白"}
+
+
+def row_area(r, iso: str = "") -> tuple[str, str]:
+    """(area name, area code) of one CDC level row (#62). ("", "") is a NATIONAL row; anything else is a local
+    (sub-national) notice. The name is areaDetail; blank, "-" or "NA" is no name. The code is ISO3166_2; blank, a
+    placeholder, or the country's own code (ISO3166 or the resolved place, e.g. "NA" on a Namibian row: Namibia's code
+    is NA, read as a code, never as a missing value) is no code. So a row with an area CODE but no NAME is local, with
+    an area CDC did not name: never national, never the worldwide notice. NULL columns (older databases) read as ""."""
+    name = C.nfkc(r["areaDetail"])
+    if name.upper() in _NO_AREA:
+        name = ""
+    code = C.nfkc(r["ISO3166_2"]).upper()
+    if code in _NO_AREA or code in {C.nfkc(r["ISO3166"]).upper(), (iso or "").upper()}:
+        code = ""
+    return name, code
+
+
+def alert_key(r, iso: str) -> tuple:
+    """Version key of a CDC level row (#62): (disease, place, area name, area code of an unnamed area). Rows of one key
+    are versions of one notice (version_key). A local row with only a code is its own key: it never competes with
+    (or replaces) the national row of the same disease, nor with another unnamed area."""
+    name, code = row_area(r, iso)
+    return (r["alert_disease"], iso or r["areaDesc"], name, "" if name else code)
+
+
 _DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -244,7 +271,7 @@ def resolve_alerts(conn, now: datetime | None = None, stale: list | None = None)
             C.log.warning("unknown severity_level %r", r["severity_level"])
             continue
         iso = resolve_iso(r, territories)
-        key = (r["alert_disease"], iso or r["areaDesc"], r["areaDetail"])
+        key = alert_key(r, iso)
         keys.setdefault(key, {"key": key, "iso": iso, "rows": []})["rows"].append(r)
     out = []
     for k in keys.values():
@@ -271,7 +298,8 @@ def resolve_alerts(conn, now: datetime | None = None, stale: list | None = None)
             k["ambiguous"] = differ and (k["basis"] == "same_effective_csv_order_conflict" or k["date_only_tie"])
         # a maintainer's record of the CDC site settles a tie of two levels at one time, only while it still describes
         # that tie (alert_resolutions.json, #62)
-        x = resolutions.get((k["key"][0], k["iso"], k["key"][2])) if k["iso"] else None
+        # (a record names an area by its name: an unnamed area, key[3], is never matched)
+        x = resolutions.get((k["key"][0], k["iso"], k["key"][2])) if k["iso"] and not k["key"][3] else None
         k["resolution"] = None
         if x:
             used.add((k["key"][0], k["iso"], k["key"][2]))
@@ -304,9 +332,11 @@ def latest_alerts(conn, now: datetime | None = None) -> list[dict]:
     out = []
     for k in resolve_alerts(conn, now):
         r = k["chosen"]
+        name, code = row_area(r, k["iso"])
         out.append({"ts": _ts(r["effective"]), "level": C.LEVEL_OF[r["severity_level"]], "iso": k["iso"], "row": r,
                     "disease": r["alert_disease"], "k": k["iso"] or r["areaDesc"], "basis": k["basis"],
-                    "ambiguous": k["ambiguous"]})
+                    "ambiguous": k["ambiguous"], "area_zh": name, "iso_sub": code,
+                    "local": bool(name or code)})  # #62: a code without a name is local too
     return out
 
 
@@ -320,8 +350,8 @@ def alerts_report(conn, now: datetime | None = None) -> list[dict]:
     latest = latest_load(conn)
     out = []
     for k in resolve_alerts(conn, now):
-        d, _, detail = k["key"]
-        out.append({"disease": d, "iso": k["iso"], "area": k["key"][1], "area_detail": detail,
+        d, _, detail, code = k["key"]
+        out.append({"disease": d, "iso": k["iso"], "area": k["key"][1], "area_detail": detail, "area_code": code,
                     "level": C.LEVEL_OF[k["chosen"]["severity_level"]], "effective": k["chosen"]["effective"],
                     "basis": k["basis"], "ambiguous": k["ambiguous"], "date_only_tie": k["date_only_tie"],
                     "resolution": {f: k["resolution"][f] for f in ("effective", "level", "source_url", "source_text",
@@ -329,7 +359,7 @@ def alerts_report(conn, now: datetime | None = None) -> list[dict]:
                     "chosen_id": k["chosen"]["id"], "rows": [raw(r) for r in k["rows"]],
                     "not_yet_effective": [r["id"] for r in k["future"]],
                     "withdrawn": [r["id"] for r in k["withdrawn"]]})
-    out.sort(key=lambda x: (x["disease"], x["area"], x["area_detail"]))
+    out.sort(key=lambda x: (x["disease"], x["area"], x["area_detail"], x["area_code"]))
     return out
 
 
@@ -409,7 +439,7 @@ def declaration_status(act: list[dict], decl: dict[tuple, dict]) -> tuple[dict[t
     for k, x in decl.items():
         rows = [a for a in act if (a["disease"], a["level"]) == k]
         # the worldwide notice is the NATIONAL rows of that day; a sub-national row never counts (nor is it marked)
-        same = {a["k"] for a in rows if a["ts"].date().isoformat() == x["effective"] and not a["row"]["areaDetail"]}
+        same = {a["k"] for a in rows if a["ts"].date().isoformat() == x["effective"] and not a["local"]}
         if len(same) >= C.GLOBAL_MIN_COUNTRIES:
             current[k] = x
             continue
@@ -532,15 +562,16 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
                 direct[iso] = (t, r["areaDesc"], r["areaDesc_EN"])
 
     def item(a):
-        r = a["row"]
+        # #62: area_zh / iso_sub as row_area reads them: an unnamed area has area_zh "" and its code in iso_sub (the
+        # pages show it as a local notice whose area is not named); a national row has both "" (never NULL)
         it = {"disease": a["disease"], "level": a["level"], "effective": a["ts"].date().isoformat(),
-              "area_zh": r["areaDetail"], "area_en": names.area_en(r["areaDetail"]) if r["areaDetail"] else "",
-              "iso_sub": r["ISO3166_2"]}
+              "area_zh": a["area_zh"], "area_en": names.area_en(a["area_zh"]) if a["area_zh"] else "",
+              "iso_sub": a["iso_sub"]}
         x = confirmed.get((a["disease"], a["level"]))
         # only the national rows of the declared notice version: a row of the same disease + level with another
         # effective day (a re-issue for that place), or a sub-national row even of the same day (a local notice that
         # happens to start with the worldwide one), is an ordinary national / sub-national row (#62)
-        if x and a["iso"] not in x["exclude"] and it["effective"] == x["effective"] and not r["areaDetail"]:
+        if x and a["iso"] not in x["exclude"] and it["effective"] == x["effective"] and not a["local"]:
             it["global"] = True
         return it
 

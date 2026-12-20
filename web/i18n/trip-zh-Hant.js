@@ -488,4 +488,6 @@ export default {
   changes_cdc_unknown: '無法判定（無法確認疾管署資料下載成功，不代表沒有變動）。',
   changes_cdc_empty_dated: '依目前保留的舊資料，最近 60 天沒有變動（資料不是最新）。',
   csv_st_unknown: '無法判定（資料中沒有此地，但無法確認下載成功）',
+  // #62: a local CDC notice listed only by its area code (no area name)
+  card_area_unnamed: '未具名地區',
 };

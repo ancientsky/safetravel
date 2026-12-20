@@ -728,4 +728,6 @@ export default {
   m_news_none_all_unknown: 'Cannot be determined whether there is outbreak news in the last 60 days (it cannot be confirmed that the outbreak data was downloaded; this does not mean there is none). Check the Taiwan CDC website.',
   arr_time_future: 'data time later than this device’s clock',
   arr_time_future_bar: ({ time }) => `The flight data time (${time}) is later than this device’s clock, so it cannot be confirmed as current. Check the device time and the airport's own displays.`,
+  // #62: a local CDC notice listed only by its area code (no area name)
+  area_unnamed: 'Unnamed area',
 };

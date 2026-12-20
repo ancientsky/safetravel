@@ -82,7 +82,9 @@ export function renderChanges(root, model, onOpen) {
     else change = [cdcChip(from, { size: 'sm' }), arrow(), cdcChip(to, { size: 'sm' })];
     const iso = String(c.iso || '');
     let area = areaText(c.area_zh);
-    if (area && isEn()) {
+    // #62: a change of a local notice whose area Taiwan CDC lists only by its code
+    if (!area && clean(c.iso_sub)) area = `${t('card_area_unnamed')} ${clean(c.iso_sub)}`;
+    else if (area && isEn()) {
       const row = model.dests.get(iso)?.alerts.find((r) => clean(r.area_zh) === area && clean(r.area_en));
       if (row) area = clean(row.area_en);
     }

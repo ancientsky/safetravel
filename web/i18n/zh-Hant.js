@@ -725,4 +725,6 @@ export default {
   m_news_none_all_unknown: '無法判定近 60 天是否有疫情快訊（無法確認疫情資料是否下載成功，不代表沒有）；請以疾管署網站為準。',
   arr_time_future: '資料時間晚於本裝置時鐘',
   arr_time_future_bar: ({ time }) => `航班資料時間（${time}）晚於本裝置時鐘，無法確認是否為最新；請檢查裝置時間，班機時間請以機場公告為準。`,
+  // #62: a local CDC notice listed only by its area code (no area name)
+  area_unnamed: '未具名地區',
 };

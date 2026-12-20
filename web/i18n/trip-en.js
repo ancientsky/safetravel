@@ -488,4 +488,6 @@ export default {
   changes_cdc_unknown: 'Cannot be determined (the Taiwan CDC download cannot be confirmed; this does not mean nothing changed).',
   changes_cdc_empty_dated: 'No changes in the last 60 days in the older data kept here (not the latest).',
   csv_st_unknown: 'Cannot be determined (no entry in the data, but the download cannot be confirmed)',
+  // #62: a local CDC notice listed only by its area code (no area name)
+  card_area_unnamed: 'Unnamed area',
 };
