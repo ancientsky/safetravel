@@ -128,7 +128,7 @@ Rules:
     `source_url`, `source_text`, `verified_by`, `verified_at` and `excluded`, its `effective` is the declared notice
     version (a candidate's `effective` is its newest row), and every row of that version (same effective day) of a
     listed, not excluded country carries `"global": true` (and still counts toward `max_level`); a row of the same
-    disease + level with another effective day (a re-issue for that place) is an ordinary row without `global`. A sub-national row is never the worldwide notice, even with the same effective day (a local notice): no `global`, not counted toward the 150 places, and `pipeline validate` rejects one that carries `global`. Currently one: 新冠併發重症 L1,
+    disease + level with another effective day (a re-issue for that place) is an ordinary row without `global`. A sub-national row is never the worldwide notice, even with the same effective day (a local notice): no `global`, not counted toward the 150 places, and `pipeline validate` rejects one that carries `global`. A row is sub-national when it has an area name or an area code (`export.row_area`): a CSV row with `ISO3166_2` but no `areaDetail` (blank, "-", "NA") gives an item with `area_zh` "" and the code in `iso_sub` (an area CDC did not name; pages show 「未具名地區 CN-GD」 / "Unnamed area CN-GD", never nationwide); `iso_sub` is "" for a national row and never repeats the country's own code (Namibia `NA` stays national). `warnings.json` `changes.cdc[]` adds `iso_sub` for such a row. Currently one: 新冠併發重症 L1,
     registered by the maintainer on 2026-12-20 from the CDC level page, which lists 國家/區域 「全球」 for it.
   - `applied_to_all`: `false` unless the declaration has `apply_to_unlisted: true`. Then it is `true` and the entry
     adds `unlisted`: the sorted ISO codes of the places in `web/data/countries.json` that CDC's file never names for
@@ -154,7 +154,7 @@ Rules:
   = `util.cdcRecordCheck`, #41 r5); otherwise the levels are unknown. A populated untrusted file is shown with its
   date, never as a plain "none". validate rejects a `source` time later than this file's `generated_at`, a non-boolean
   `ok` / `degraded`, and a `fetched_at` more than 5 min after `attempted_at`.
-- Resolution (`export.resolve_alerts`), per (disease, ISO or area, areaDetail): a row whose `effective` is still in the
+- Resolution (`export.resolve_alerts`), per (disease, ISO or area, areaDetail, area code of an unnamed area; `alerts-report` `area_code`): a row whose `effective` is still in the
   future (Asia/Taipei) is not current yet and takes over on the first export at or after that time; among the others
   the latest `effective` wins (a date-only stamp ties with every timed stamp of the same Taipei day); on an equal
   `effective`: (1) a row CDC's latest file still lists beats one it no longer lists, so a lift that CDC withdraws

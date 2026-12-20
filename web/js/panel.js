@@ -430,7 +430,8 @@ export function createPanel({ root, map }) {
   });
 
   function areaLabel(r) {
-    return clean(isEn() ? r.area_en || r.area_zh : r.area_zh || r.area_en);
+    // #62: an area Taiwan CDC lists only by its code (shown next to the label) is "unnamed area", never nationwide
+    return clean(isEn() ? r.area_en || r.area_zh : r.area_zh || r.area_en) || t('area_unnamed');
   }
 
   function areaChip(r, extra = false) {

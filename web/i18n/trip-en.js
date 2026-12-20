@@ -476,4 +476,6 @@ export default {
   stamp_cdc_unverified: ({ time }) => `Cannot confirm that the Taiwan CDC data was downloaded successfully (data time ${time})`,
   csv_rs_fetch_time_future: 'download time is later than the device clock at export; cannot be confirmed as current',
   csv_rs_download_unconfirmed: 'the download record does not confirm a successful download; cannot be confirmed as current',
+  // #62: a local CDC notice listed only by its area code (no area name)
+  card_area_unnamed: 'Unnamed area',
 };

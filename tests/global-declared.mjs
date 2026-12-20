@@ -76,3 +76,24 @@ export function staleLiftedAlerts(real) {
   a.country_count = Object.keys(a.countries).length;
   return a;
 }
+
+// #62 round 6: CDC lists a local notice with an administrative-area CODE but no area NAME (areaDetail empty). The export
+// writes it as its own item with area_zh "" and the code in iso_sub: a local notice whose area is not named, never
+// the whole country, never worldwide. Mocked as the export writes it: KH keeps its national 登革熱 L2 row and gets a
+// code-only 登革熱 L3 row (KH-12); CN gets a code-only 新冠併發重症 L1 row (CN-GD) on the worldwide notice's own day.
+export const CODE_ONLY_DAY = '2026-12-21';
+export function codeOnlyAlerts(real) {
+  const a = declaredAlerts(real);
+  const kh = a.countries.KH;
+  kh.alerts = kh.alerts.filter((r) => !(r.disease === '登革熱' && r.iso_sub));
+  if (!kh.alerts.some((r) => r.disease === '登革熱' && !r.iso_sub && !r.area_zh)) {
+    kh.alerts.push({ disease: '登革熱', level: 2, effective: '2026-12-04', area_zh: '', area_en: '', iso_sub: '' });
+  }
+  kh.alerts.unshift({ disease: '登革熱', level: 3, effective: CODE_ONLY_DAY, area_zh: '', area_en: '', iso_sub: 'KH-12' });
+  kh.max_level = 3;
+  const cn = a.countries.CN;
+  const g = (a.global || []).find((x) => x.disease === COVID && Number(x.level) === 1);
+  cn.alerts.push({ disease: COVID, level: 1, effective: g?.effective || '2023-11-01', area_zh: '', area_en: '', iso_sub: 'CN-GD' });
+  cn.alerts.sort((x, y) => y.level - x.level || y.effective.localeCompare(x.effective));
+  return a;
+}

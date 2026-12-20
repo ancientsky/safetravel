@@ -521,7 +521,8 @@ function renderCard() {
   const listSep = isEn() ? ', ' : '、';
   /** Where a disease row applies: 全境, the area names, or "a, b, c … N areas" (#40). */
   const scope = (g) => {
-    const names = g.areas.map(areaName).filter(Boolean);
+    // #62: an area Taiwan CDC lists only by its code reads "unnamed area CN-GD", never as the whole country
+    const names = g.areas.map((r) => areaName(r) || `${t('area_unnamed')} ${r.iso_sub || ''}`.trim());
     const areas = names.length > 3 ? `${names.slice(0, 3).join(listSep)} … ${t('panel_areas', { n: names.length })}` : names.join(listSep);
     // #62: a worldwide notice is attributed to Taiwan CDC's website on the scope line
     // one short label instead of "全境" + the source sentence: the card's next steps stay on the early screens at 320 px

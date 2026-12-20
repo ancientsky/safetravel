@@ -711,4 +711,6 @@ export default {
   // #53: an AI overview held for a person's review (not the same as one being regenerated)
   ov_held_chip: 'AI 概況待人工確認',
   spot_ov_held: '待人工確認',
+  // #62: a local CDC notice listed only by its area code (no area name)
+  area_unnamed: '未具名地區',
 };

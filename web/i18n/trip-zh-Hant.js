@@ -476,4 +476,6 @@ export default {
   stamp_cdc_unverified: ({ time }) => `無法確認疾管署資料是否下載成功（資料時間 ${time}）`,
   csv_rs_fetch_time_future: '下載時間晚於匯出時的裝置時鐘，無法確認是否為最新',
   csv_rs_download_unconfirmed: '下載紀錄未確認成功，無法確認是否為最新',
+  // #62: a local CDC notice listed only by its area code (no area name)
+  card_area_unnamed: '未具名地區',
 };

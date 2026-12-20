@@ -157,6 +157,14 @@ export function alertsOf(iso) {
   return state.data.alerts?.countries?.[iso]?.alerts || [];
 }
 /**
+ * Is this alerts.json row a local (sub-national) notice? It names an area, or carries only an area code (`iso_sub`,
+ * e.g. CN-GD) with no name: a local notice whose area Taiwan CDC did not name, never the whole country (#62).
+ */
+export function isAreaRow(r) {
+  const s = (v) => String(v ?? '').trim();
+  return !!(r && (s(r.area_zh) || s(r.area_en) || s(r.iso_sub)));
+}
+/**
  * Is this a nationwide notice Taiwan CDC lists for nearly every place? Either a confirmed worldwide advisory (row flag
  * `global`, also on the `unlisted` items a declaration adds to places CDC's country list leaves out) or a candidate in alerts.json `global` (the same disease + level listed for 150 places or more, scope not
  * confirmed, #62). Such a notice says nothing about one origin in particular, so the board's three disease chips and
@@ -166,7 +174,7 @@ export function alertsOf(iso) {
 export function isBackgroundRow(r) {
   if (!r) return false;
   if (r.global === true) return true;
-  if (r.area_zh || r.iso_sub) return false;
+  if (isAreaRow(r)) return false;
   // a candidate (count only, scope not confirmed) covers the national rows of its disease + level. A CONFIRMED entry
   // covers exactly the rows the export marked `global` (the notice version the maintainer checked): another national
   // row of that disease + level is the place's own notice (e.g. re-issued for it) and keeps its chip.
@@ -191,8 +199,8 @@ export function groupAlerts(iso) {
   const groups = [...byKey.values()];
   for (const g of groups) {
     g.rows.sort((x, y) => (y.effective || '').localeCompare(x.effective || ''));
-    g.areas = g.rows.filter((r) => r.area_zh || r.area_en);
-    g.national = g.rows.some((r) => !(r.area_zh || r.area_en));
+    g.areas = g.rows.filter(isAreaRow); // #62: a code-only row is an (unnamed) area, not the whole country
+    g.national = g.rows.some((r) => !isAreaRow(r));
   }
   groups.sort((a, b) => b.level - a.level || b.effective.localeCompare(a.effective));
   return groups;

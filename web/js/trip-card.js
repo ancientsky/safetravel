@@ -151,7 +151,9 @@ function cdcBlock(d, model) {
     const key = `${r.disease}|${lv}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { disease: r.disease, level: lv, whole: false, areas: [], latest: '' }));
-    const area = isEn() ? clean(r.area_en) || clean(r.area_zh) : clean(r.area_zh);
+    let area = isEn() ? clean(r.area_en) || clean(r.area_zh) : clean(r.area_zh);
+    // #62: an area Taiwan CDC lists only by its code is a local notice ("unnamed area CN-GD"), not the whole country
+    if (!area && clean(r.iso_sub)) area = `${t('card_area_unnamed')} ${clean(r.iso_sub)}`;
     if (area) g.areas.push(area); else g.whole = true;
     const eff = fmtDay(r.effective);
     if (eff > g.latest) g.latest = eff;

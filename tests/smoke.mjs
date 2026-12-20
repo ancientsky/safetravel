@@ -12,7 +12,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { declaredAlerts, undeclaredAlerts, staleLiftedAlerts, REISSUED, CDC_LEVELS_URL } from './global-declared.mjs';
+import { declaredAlerts, undeclaredAlerts, staleLiftedAlerts, codeOnlyAlerts, REISSUED, CDC_LEVELS_URL } from './global-declared.mjs';
 
 const BASE_URL = new URL(process.argv[2] || 'http://localhost:8080/').href;
 const SHOTS_DIR = path.resolve(process.env.SHOTS_DIR || path.join('tests', 'shots'));
@@ -4668,6 +4668,66 @@ async function run(browser) {
             `${tag} m ${role} JP: ${JSON.stringify(a.areas)} ${a.text.slice(0, 200)}`);
           assert(NONE[lang].test(b.text) && !b.src && !WORLD.test(b.text), `${tag} m ${role} PS: ${b.text.slice(0, 200)}`);
           assert(!a.over && !b.over, `${tag} m ${role} overflow`);
+        }
+        out.push(tag);
+      }
+    }
+    return out.join(' ');
+  });
+
+  // #62 round 6: a local CDC notice listed with an area CODE but no area NAME (tests/global-declared.mjs codeOnlyAlerts):
+  // KH 登革熱 L3 only for KH-12 (national row L2), CN 新冠併發重症 L1 for CN-GD on the worldwide notice's day. The map panel
+  // and m.html show it as an unnamed area with its code, never as nationwide or worldwide; it takes the board chip.
+  await check('#62 r6 code-only local notice: "unnamed area KH-12" (not nationwide) in map panel + m.html public/officer, CN-GD not worldwide; zh/en, 320/390', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const body = JSON.stringify(codeOnlyAlerts(real));
+    const UN = { zh: /未具名地區/, en: /Unnamed area/ };
+    const WHOLE = { zh: /全境/, en: /Nationwide/ };
+    const out = [];
+    for (const width of [320, 390]) {
+      for (const lang of ['zh', 'en']) {
+        const tag = `${width}/${lang}`;
+        const ctx = await page.context().browser().newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+        await ctx.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body }));
+        const ph = await ctx.newPage();
+        ph.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+        await ph.goto(new URL(`?lang=${lang}&v=r6KH#/country/KH`, BASE_URL).href, { waitUntil: 'load' });
+        await ph.waitForFunction(() => window.__safetravel, null, { timeout: 30000 });
+        await ph.waitForFunction((P) => document.querySelector(P)?.querySelector('.adv-list'), PANEL, { timeout: 15000 });
+        const panel = await ph.evaluate(async (P) => {
+          const el = document.querySelector(P);
+          const first = el.querySelector('.adv-list .adv');
+          const S = await import('./js/state.js');
+          const g3 = S.groupAlerts('KH').find((g) => g.level === 3);
+          const cn = S.groupAlerts('CN').find((g) => g.disease === '新冠併發重症');
+          const cnRow = S.alertsOf('CN').find((r) => r.iso_sub === 'CN-GD');
+          return { first: first?.innerText || '', badge: first?.querySelector('.badge')?.textContent || '',
+            g3: g3 && { national: g3.national, areas: g3.areas.length }, cn: cn && { national: cn.national, areas: cn.areas.length },
+            bg: S.isBackgroundRow(cnRow), over: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+        }, PANEL);
+        const m = {};
+        for (const role of ['public', 'officer']) {
+          await ph.goto(new URL(`m.html?role=${role}&lang=${lang}&v=r6${role}#/c/KH`, BASE_URL).href, { waitUntil: 'load' });
+          await ph.waitForFunction(() => document.querySelector('[data-testid="country-card"] .c-list'), null, { timeout: 15000 });
+          m[role] = await ph.evaluate(() => {
+            const el = document.querySelector('[data-testid="country-card"]');
+            const li = el.querySelector('.c-list li');
+            return { first: li?.innerText || '', area: li?.querySelector('.d-area')?.textContent || '',
+              partial: !!el.querySelector('[data-testid="cdc-partial"]'),
+              over: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+          });
+        }
+        await ctx.close();
+        assert(/3|第三級/.test(panel.badge) && UN[lang].test(panel.first) && /KH-12/.test(panel.first) && !WHOLE[lang].test(panel.first),
+          `${tag} panel KH first group: ${panel.badge} ${panel.first.slice(0, 200)}`);
+        assert(panel.g3 && panel.g3.national === false && panel.g3.areas === 1, `${tag} groupAlerts KH L3: ${JSON.stringify(panel.g3)}`);
+        assert(panel.cn && panel.cn.national === true && panel.cn.areas === 1 && panel.bg === false, `${tag} CN: ${JSON.stringify(panel)}`);
+        assert(!panel.over, `${tag} panel overflow`);
+        for (const role of ['public', 'officer']) {
+          const a = m[role];
+          assert(UN[lang].test(a.area) && /KH-12/.test(a.area) && !WHOLE[lang].test(a.area) && a.partial,
+            `${tag} m ${role} KH: ${JSON.stringify(a)}`);
+          assert(!a.over, `${tag} m ${role} overflow`);
         }
         out.push(tag);
       }

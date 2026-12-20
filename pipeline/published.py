@@ -458,6 +458,8 @@ def _cdc_rows(alerts: dict, level: int) -> list[dict]:
             if a.get("level") != level:
                 continue
             area_zh, area_en = a.get("area_zh") or "", a.get("area_en") or a.get("area_zh") or ""
+            if not area_zh and a.get("iso_sub"):  # #62: a local notice whose area CDC did not name (only its code)
+                area_zh, area_en = f"未具名地區 {a['iso_sub']}", f"Unnamed area {a['iso_sub']}"
             en = (names.get(a["disease"]) or {}).get("en") or a["disease"]
             dz.append(a["disease"] + (f"（{area_zh}）" if area_zh else ""))
             de.append(en + (f" ({area_en})" if area_en else ""))
