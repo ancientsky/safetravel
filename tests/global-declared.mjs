@@ -53,3 +53,26 @@ export function undeclaredAlerts(real) {
   a.country_count = Object.keys(a.countries).length;
   return a;
 }
+
+// #62 round 4: alerts.json as the export writes it after Taiwan CDC lifts the worldwide notice (every 新冠併發重症 L1
+// row 解除) and issues a NEW Level 1 notice of the same disease for three countries only (effective 2026-12-21). The
+// declaration in global_scope.json covers the 2023-11-01 notice it was checked against, so it is stale: no row carries
+// `global`, no place CDC does not list gets an item, and alerts.json `global` has no entry (3 places: not a candidate).
+export const REISSUED = ['JP', 'TH', 'US'];
+export const REISSUED_DAY = '2026-12-21';
+export function staleLiftedAlerts(real) {
+  const a = structuredClone(real);
+  a.global = (a.global || []).filter((g) => !(g.disease === COVID && Number(g.level) === 1));
+  for (const [iso, c] of Object.entries(a.countries)) {
+    c.alerts = c.alerts.filter((r) => !(r.disease === COVID && Number(r.level) === 1) && r.unlisted !== true);
+    for (const r of c.alerts) delete r.global;
+    if (REISSUED.includes(iso)) {
+      c.alerts.push({ disease: COVID, level: 1, effective: REISSUED_DAY, area_zh: '', area_en: '', iso_sub: '' });
+      c.alerts.sort((x, y) => (Number(y.level) - Number(x.level)) || String(y.effective).localeCompare(String(x.effective)));
+    }
+    if (!c.alerts.length) delete a.countries[iso];
+    else c.max_level = Math.max(...c.alerts.map((r) => Number(r.level) || 0));
+  }
+  a.country_count = Object.keys(a.countries).length;
+  return a;
+}

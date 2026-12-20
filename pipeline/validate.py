@@ -201,7 +201,7 @@ def check_alerts(v: V, a):
         v.err(w, "diseases must be an object")
         dis = {}
     gl = a["global"]
-    gkeys, gexcl, gall, gunl = set(), {}, set(), {}
+    gkeys, gexcl, gall, gunl, geff = set(), {}, set(), {}, {}
     if isinstance(gl, list):
         for i, g in enumerate(gl):
             gw = f"{w}.global[{i}]"
@@ -228,6 +228,7 @@ def check_alerts(v: V, a):
                         ex = []
                     gkeys.add((g["disease"], g["level"]))
                     gexcl[(g["disease"], g["level"])] = set(ex)
+                    geff[(g["disease"], g["level"])] = g["effective"]  # the notice version declared (#62)
                 elif g.get("status") == "unconfirmed":
                     if not isinstance(g.get("basis"), str) or not g.get("basis"):
                         v.err(gw, "unconfirmed global candidate needs a basis (the evidence it was listed on)")
@@ -277,11 +278,16 @@ def check_alerts(v: V, a):
             if not isinstance(x, dict):
                 continue
             k = (x.get("disease"), x.get("level"))
-            if k in gkeys and iso not in gexcl.get(k, ()) and not x.get("global"):
+            # #62: only the rows of the declared notice version (global[].effective) are worldwide
+            same = x.get("effective") == geff.get(k)
+            if k in gkeys and iso not in gexcl.get(k, ()) and same and not x.get("global"):
                 v.err(cw, f"global advisory {x.get('disease')!r} must carry global: true")
             if x.get("global") and (k not in gkeys or iso in gexcl.get(k, ())):
                 v.err(cw, f"{x.get('disease')!r} level {x.get('level')} carries global: true without a confirmed "
                           "declaration in alerts.json global (#62)")
+            elif x.get("global") and not same:
+                v.err(cw, f"{x.get('disease')!r} level {x.get('level')} effective {x.get('effective')} carries global: "
+                          f"true but the declared worldwide notice is effective {geff.get(k)} (#62)")
             if x.get("unlisted") is True:
                 if iso not in gunl.get(k, ()):
                     v.err(cw, f"{x.get('disease')!r} level {x.get('level')} unlisted item without a confirmed global "
@@ -1251,6 +1257,18 @@ def resolution_warnings(conn=None) -> list[str]:
             return []
         conn = db.connect()
     return export.resolution_warnings(conn)
+
+
+def global_scope_warnings(conn=None) -> list[str]:
+    """Worldwide declarations (global_scope.json, #62) whose checked notice version CDC has since lifted, withdrawn or
+    re-issued: ignored by the export and reported here. Never a violation. Empty when there is no database."""
+    from . import common as C
+    from . import db, export
+    if conn is None:
+        if not C.db_path().exists():
+            return []
+        conn = db.connect()
+    return export.global_scope_warnings(conn)
 
 
 def alert_order_warnings(conn=None) -> list[str]:

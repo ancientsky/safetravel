@@ -12,7 +12,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { declaredAlerts, CDC_LEVELS_URL } from './global-declared.mjs';
+import { declaredAlerts, staleLiftedAlerts, CDC_LEVELS_URL } from './global-declared.mjs';
 
 const PAGE_URL = new URL(process.argv[2] || 'http://localhost:8080/trip.html').href;
 const SHOTS_DIR = path.resolve(process.env.SHOTS_DIR || path.join('tests', 'shots'));
@@ -1783,6 +1783,43 @@ async function run(page, context) {
           assert(!ps.blockOver && !r.DE.blockOver, `${tag}: CDC block overflows (PS ${ps.blockOver}, DE ${r.DE.blockOver})`);
           out.push(tag);
         }
+      }
+    }
+    return out.join(' ');
+  });
+
+  // #62 round 4: CDC lifted the worldwide notice and issued a new Level 1 notice of the same disease for JP / TH / US
+  // only; the declaration (checked against the 2023-11-01 version) is stale. JP's card lists an ordinary Level 1 row
+  // and no global note; PS (never in CDC's list) says "CDC lists no notice" again.
+  await check('#62 r4 stale declaration: JP card shows an ordinary Level 1 row without the global note, PS no advisory (zh/en, 320/390)', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const body = JSON.stringify(staleLiftedAlerts(real));
+    const out = [];
+    for (const width of [320, 390]) {
+      for (const lang of ['zh', 'en']) {
+        const ctx = await context.browser().newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+        await ctx.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body }));
+        const p = await ctx.newPage();
+        p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+        const r = {};
+        for (const iso of ['JP', 'PS']) {
+          await p.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}&v=r4${iso}#${iso}`, { waitUntil: 'load' });
+          await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+          await p.waitForSelector('#card .rate-cdc', { timeout: 10000 });
+          r[iso] = await p.evaluate(() => {
+            const c = document.querySelector('#card .rate-cdc');
+            return { big: c.querySelector('.big-n')?.textContent, cdc: c.textContent, advs: c.querySelectorAll('.advs .adv').length,
+              global: !!c.querySelector('[data-testid="card-global"], [data-testid="card-unlisted"]'),
+              over: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+          });
+        }
+        await ctx.close();
+        const tag = `${width}/${lang}`;
+        assert(r.JP.big === '1' && r.JP.advs === 1 && /新冠併發重症|COVID-19/.test(r.JP.cdc), `${tag}: JP ${r.JP.big} ${r.JP.advs} ${r.JP.cdc.slice(0, 160)}`);
+        assert(!r.JP.global && !/全球|worldwide|Global notice/i.test(r.JP.cdc), `${tag}: JP still global: ${r.JP.cdc.slice(0, 200)}`);
+        assert(!r.PS.global && (lang === 'en' ? /does not list a travel health notice/ : /疾管署未列出此地/).test(r.PS.cdc), `${tag}: PS ${r.PS.cdc.slice(0, 200)}`);
+        assert(!r.JP.over && !r.PS.over, `${tag}: overflow`);
+        out.push(tag);
       }
     }
     return out.join(' ');

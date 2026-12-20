@@ -42,7 +42,8 @@ def _declare(root, *decls):
 
 
 DECL = {"disease": COVID, "level": 1, "scope": "global", "source_url": "https://www.cdc.gov.tw/CountryEpidLevel/Index/x",
-        "source_text": "全球：第一級注意", "verified_by": "CDC staff (test)", "verified_at": "2026-10-01"}
+        "source_text": "全球：第一級注意", "verified_by": "CDC staff (test)", "verified_at": "2026-10-01",
+        "effective": "2023-11-01"}
 
 
 def _exported(conn, tmp_path):
@@ -98,24 +99,29 @@ def test_declaration_with_explicit_exclusions(conn, root, tmp_path):
     assert _violations(a) == []
 
 
-def test_declaration_needs_no_count_and_an_incomplete_one_is_ignored(conn, root, tmp_path):
+def test_declaration_for_a_handful_of_places_is_stale_and_an_incomplete_one_is_ignored(conn, root, tmp_path):
+    # #62 round 4: a declaration applies only while its notice version still covers >= GLOBAL_MIN_COUNTRIES places
     for iso in ("JP", "KR", "TH"):
         _alert(conn, iso, "麻疹", 1, "2026-01-01T00:00:00+08:00")
     _many(conn, 160)
-    _declare(root, dict(DECL, disease="麻疹"), {k: v for k, v in DECL.items() if k != "verified_by"})
+    _declare(root, dict(DECL, disease="麻疹", effective="2026-01-01"),
+             {k: v for k, v in DECL.items() if k != "verified_by"})
     decl, problems = export.global_declarations()
     assert list(decl) == [("麻疹", 1)] and len(problems) == 1 and "verified_by" in problems[0]
     a = _exported(conn, tmp_path)
     st = {g["disease"]: g["status"] for g in a["global"]}
-    assert st == {"麻疹": "confirmed", COVID: "unconfirmed"}
-    assert all(x.get("global") for x in a["countries"]["JP"]["alerts"] if x["disease"] == "麻疹")
-    assert not any(x.get("global") for x in a["countries"]["JP"]["alerts"] if x["disease"] == COVID)
+    assert st == {COVID: "unconfirmed"}
+    assert not any(x.get("global") for c in a["countries"].values() for x in c["alerts"])
+    (w,) = export.global_scope_warnings(conn)
+    assert "麻疹 level 1" in w and "only 3 place(s) still carry the 2026-01-01 notice" in w
 
 
 @pytest.mark.parametrize("bad", [
     {"scope": "many"}, {"level": 4}, {"source_url": "http://www.cdc.gov.tw/x"}, {"source_url": "https://example.com/x"},
     {"verified_at": "2027-01-01"}, {"verified_at": "soon"}, {"exclude": ["jp"]}, {"source_text": ""},
     {"apply_to_unlisted": "yes"}, {"apply_to_unlisted": 1}, {"apply_to_unlisted": None},
+    {"effective": ""}, {"effective": None}, {"effective": "2023-11-1"}, {"effective": "2023-02-30"},
+    {"effective": 20231101}, {"effective": "2023-11-01T00:00:00+08:00"},
 ])
 def test_invalid_declarations_are_ignored(root, bad):
     _declare(root, dict(DECL, **bad))
