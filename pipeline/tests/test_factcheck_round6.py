@@ -250,3 +250,80 @@ def test_overview_paths_hold_a_swap_and_offer_it_again(conn, bad):
     ov = export.build_epidemics(conn, "x", export.Names(conn))["overviews"]["TH"]
     assert ov["ai"] is True and "held" not in ov
     assert "TH" not in {x["iso"] for x in gemini.overviews_pending(conn, C.window_start())}
+
+
+# ------------------------------------------------------------------ deaths, severe cases and hospital stays
+# A death / severe / hospitalised count written after a country's case count (越南累計120例,其中3例死亡 /
+# 越南120例及3例死亡 / Vietnam: 120 cases, 3 deaths) is that country's, as the case count is; moving it to another
+# country is held. A total for the whole notice (共3例死亡), a list of countries before it (泰國45例、越南120例,
+# 其中3例死亡) and the same number for two countries are not compared.
+D1 = "泰國累計45例,其中1例死亡;越南累計120例,其中3例死亡。"
+D3 = "泰國累計45例、1例死亡;越南累計120例、3例死亡。"
+D4 = "泰國今年累計報告45例登革熱病例,越南累計報告120例,其中3例死亡。"
+D5 = "泰國報告45例,越南報告120例及3例死亡。"
+D6 = "泰國報告45例;越南報告120例,3例死亡。"
+DEATHS = [
+    (D1, "Thailand: 45 cases, 3 deaths; Vietnam: 120 cases, 1 death.", "en", True),
+    (D1, "Thailand: 45 cases, 1 death; Vietnam: 120 cases, 3 deaths.", "en", False),
+    (D1, "泰國45例、3例死亡;越南120例、1例死亡", "zh", True),
+    (D1, "泰國45例、1例死亡;越南120例、3例死亡", "zh", False),
+    (D3, "Thailand: 45 cases, 3 deaths; Vietnam: 120 cases, 1 death.", "en", True),
+    (D3, "Thailand: 45 cases, 1 death; Vietnam: 120 cases, 3 deaths.", "en", False),
+    (D4, "Thailand has reported 45 cases including 3 deaths.", "en", True),
+    (D4, "泰國累計45例、3例死亡", "zh", True),
+    (D4, "Thailand has reported 45 cases; Vietnam 120, including 3 deaths.", "en", False),
+    (D4, "越南累計120例、3例死亡", "zh", False),
+    (D5, "Thailand reported 45 cases and 3 deaths.", "en", True),
+    (D5, "泰國報告45例及3例死亡", "zh", True),
+    (D5, "Vietnam reported 120 cases and 3 deaths.", "en", False),
+    (D6, "Thailand reported 3 deaths.", "en", True),
+    (D6, "泰國3例死亡", "zh", True),
+    (D6, "Vietnam reported 3 deaths.", "en", False),
+    # word order: the place after the count
+    (D1, "45 cases and 3 deaths in Thailand; 120 cases in Vietnam.", "en", True),
+    (D1, "45 cases in Thailand; 120 cases and 3 deaths in Vietnam.", "en", False),
+    (D1, "3 deaths in Vietnam, 1 in Thailand.", "en", False),
+    # severe cases and hospital stays
+    ("泰國累計45例,其中5例重症;越南累計120例,其中8例住院。", "Thailand: 45 cases, 8 hospitalised; Vietnam: 120 cases.", "en", True),
+    ("泰國累計45例,其中5例重症;越南累計120例,其中8例住院。", "Thailand: 45 cases, 5 severe; Vietnam: 120, 8 hospitalised.", "en", False),
+    ("泰國累計45例,重症5例;越南累計120例,死亡7例。", "泰國45例、死亡7例", "zh", True),
+    # three countries
+    ("泰國累計45例,其中2例死亡;越南累計120例,其中3例死亡;寮國累計30例,其中4例死亡。",
+     "Thailand 45 cases (2 deaths), Vietnam 120 (4 deaths), Laos 30 (3 deaths).", "en", True),
+    ("泰國累計45例,其中2例死亡;越南累計120例,其中3例死亡;寮國累計30例,其中4例死亡。",
+     "Thailand 45 cases (2 deaths); Vietnam 120 (3 deaths); Laos 30 (4 deaths).", "en", False),
+    # not compared: the same number for two countries, a total for the notice, a list of countries before it
+    ("泰國累計45例,其中3例死亡;越南累計120例,其中3例死亡。", "Thailand: 45 cases, 3 deaths; Vietnam: 120 cases, 3 deaths.", "en", False),
+    ("泰國累計3例,其中1例死亡;越南累計45例,其中3例死亡。", "Thailand: 3 cases; Vietnam: 45 cases, 1 death.", "en", False),
+    ("泰國累計45例,越南累計120例,共3例死亡。", "Thailand reported 45 cases and 3 deaths.", "en", False),
+    ("泰國累計45例,越南累計120例,共3例死亡。", "泰國45例、3例死亡", "zh", False),
+    ("泰國45例、越南120例,其中3例死亡。", "Thailand reported 45 cases and 3 deaths.", "en", False),
+    (D1, "Thailand and Vietnam reported 45 and 120 cases, with 3 deaths.", "en", False),
+    (D1, "Thailand 45 cases, Vietnam 120; 3 deaths in total.", "en", False),
+]
+
+
+@pytest.mark.parametrize("src,text,lang,hold", DEATHS, ids=[f"{l}:{s[:6]}:{t[:30]}" for s, t, l, _h in DEATHS])
+def test_summary_death_count_pairing(src, text, lang, hold):
+    notes = F.summary_notes(src, text, lang)
+    assert bool([n for n in notes if NOTE in n]) is hold, notes
+
+
+@pytest.mark.parametrize("src,text", [(s, t) for s, t, l, h in DEATHS if l == "en" and h])
+def test_translation_death_count_pairing(src, text):
+    assert [n for n in F.risk_notes(src, text) if NOTE in n]
+
+
+OV_DEATHS = ("近兩年 2年 notice_count 2 則\n2026年3月2日 登革熱 泰國累計45例 泰國-登革熱 泰國今年累計45例登革熱確定病例,其中1例死亡。\n"
+             "2026年3月9日 登革熱 越南累計120例 越南-登革熱 越南今年累計120例登革熱確定病例,其中3例死亡。")
+
+
+@pytest.mark.parametrize("zh,en,hold", [
+    ("近兩年共2則通報。泰國45例、1例死亡;越南120例、3例死亡。", "2 notices. Thailand: 45 cases, 1 death; Vietnam: 120 cases, 3 deaths.", False),
+    ("近兩年共2則通報。泰國45例、3例死亡;越南120例、1例死亡。", "2 notices. Thailand: 45 cases, 1 death; Vietnam: 120 cases, 3 deaths.", True),
+    ("近兩年共2則通報。泰國45例、1例死亡;越南120例、3例死亡。", "2 notices. Thailand: 45 cases, 3 deaths; Vietnam: 120 cases, 1 death.", True),
+    ("近兩年共2則通報。泰國45例,越南120例及3例死亡。", "2 notices. Thailand reported 45 cases and 3 deaths; Vietnam 120.", True),
+], ids=["good", "zh deaths moved", "en deaths moved", "en deaths given to Thailand"])
+def test_overview_death_count_pairing(zh, en, hold):
+    notes = F.overview_notes(OV_DEATHS, zh, en)
+    assert bool([n for n in notes if NOTE in n]) is hold, notes

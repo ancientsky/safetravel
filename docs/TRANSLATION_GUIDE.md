@@ -87,7 +87,9 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    - summaries (`summary_zh`, `summary_en`) and overviews: reversals and numbers not in the notice, since a summary may
      leave things out; and (round 6) a count given to another place, area, year (今年 / 去年 / 2025年) or disease than
      the notice gives it: 泰國45例、越南120例 → "Thailand 120 cases, Vietnam 45" or "Vietnam: 45 cases"
-     (`45 belongs to 泰國 in the Chinese source, to 越南 in the summary`; full translations too). Leaving a place out,
+     (`45 belongs to 泰國 in the Chinese source, to 越南 in the summary`; full translations too). A death, severe-case
+     or hospital count written after a country's case count is that country's (越南120例,其中3例死亡 → "Thailand: 3
+     deaths" is held); a total for the notice (共3例死亡) or a count after a list of countries is not compared. Leaving a place out,
      rounding (about 1,200) and listing the places in another order with their own numbers pass.
 
    Every flagged item is printed as `blocked: <key> <id or kind> <field>: <English> | <reason>`. Compare it with the
@@ -189,7 +191,7 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
   notice (rounded only towards its 逾 / 近: 逾13萬 for 130,355, never 逾3000 for 2,746), with the same noun (cases stay
   cases, deaths stay deaths); a total of two or three listed counts is accepted. Each number stays with its own
   country, area, year and disease: never move a count to another place of the notice (泰國45例、越南120例 is never
-  "Thailand 120, Vietnam 45").
+  "Thailand 120, Vietnam 45"), and deaths, severe cases and hospital stays stay with the country they follow.
 
 ## Overview rules
 
