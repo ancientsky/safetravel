@@ -291,7 +291,8 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   `?role=` link > stored role > traveller (not stored on a first visit); on reload / back-forward the stored role wins.
   `?role=` is removed with `replaceState` once a link's role is applied and stored (a copied link carries no role) and
   after a manual change; kiosk sessions (`?osk=1`, `?reset=N`, or their sessionStorage flags) keep it, because
-  `osk.js` compares the address with the kiosk's start address. The officer home follows `safetravel.m.flights.airport` /
+  `osk.js` compares the address with the kiosk's start address. A browser that could not store the role keeps it
+  too, so a reload still opens the same view. The officer home follows `safetravel.m.flights.airport` /
   `.cps`.
 - **Boot guard** (`js/boot-guard.js`): re-downloading a broken page's code has an 8 s overall deadline; on timeout, after
   two recovery reloads or with session storage blocked it shows a bilingual notice linking the Taiwan CDC site and

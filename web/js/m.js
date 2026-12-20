@@ -1031,13 +1031,16 @@ async function main() {
   // ?role= from a link sets the role (and is remembered); a reload or Back / Forward keeps the role stored since,
   // so a role changed by hand is not undone by an old address (#69). No role at all: traveller, no chooser (#68).
   // Once applied and stored, ?role= leaves the address: a link copied from here does not change the role on the
-  // phone that opens it (kiosk screens keep their start address).
+  // phone that opens it (kiosk screens keep their start address; so does a browser that cannot store the role).
   const qRole = new URLSearchParams(location.search).get('role');
   const stored = storageGet(ROLE_KEY);
   const storedOk = stored === 'officer' || stored === 'public';
   const navType = performance.getEntriesByType?.('navigation')?.[0]?.type;
   const revisit = navType === 'reload' || navType === 'back_forward';
-  if ((qRole === 'officer' || qRole === 'public') && !(revisit && storedOk)) { setRole(qRole); if (!kioskSession()) dropRoleParam(); }
+  if ((qRole === 'officer' || qRole === 'public') && !(revisit && storedOk)) {
+    setRole(qRole);
+    if (storageGet(ROLE_KEY) === qRole && !kioskSession()) dropRoleParam(); // storage blocked: the address keeps it
+  }
   else if (storedOk) setRole(stored, { save: false, manual: !!qRole && qRole !== stored });
   else setRole('public', { save: false });
   { // reloaded on a step that was left for a chosen result: the query comes back too

@@ -1595,6 +1595,17 @@ async function run(browser) {
     await pk.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
     const kiosk = await pk.evaluate(() => ({ search: location.search, role: document.documentElement.dataset.role }));
     await ctx3.close();
+    // a browser that cannot store the role keeps ?role= in the address, so a reload still opens the staff view
+    const ctx4 = await page.context().browser().newContext({ viewport: { width: 390, height: 844 } });
+    const pn = await ctx4.newPage();
+    await pn.addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('blocked'); }; });
+    await pn.goto(new URL('m.html?role=officer', BASE_URL).href, { waitUntil: 'load' });
+    await pn.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    await pn.reload({ waitUntil: 'load' });
+    await pn.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const blocked = await pn.evaluate(() => ({ search: location.search, role: document.documentElement.dataset.role }));
+    await ctx4.close();
+    assert(blocked.search === '?role=officer' && blocked.role === 'officer', `storage blocked ${JSON.stringify(blocked)}`);
     assert(none, 'help.html: the menu has a role section');
     assert(link.url === 'm.html#/c/JP' && link.role === 'officer' && link.stored === 'officer', `link with ?role= ${JSON.stringify(link)}`);
     assert(kiosk.search === '?role=officer&reset=5' && kiosk.role === 'officer', `kiosk start address ${JSON.stringify(kiosk)}`);

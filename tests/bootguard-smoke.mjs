@@ -16,7 +16,9 @@ async function page(lang) {
   const pg = await ctx.newPage();
   await pg.clock.install({ time: new Date('2026-12-19T06:00:00Z') });
   let navs = 0;
-  pg.on('framenavigated', (f) => { if (f === pg.mainFrame()) navs += 1; });
+  // loads of the page itself (the first one and any reload). Not `framenavigated`: that also fires when the page only
+  // rewrites its own address (history.replaceState, as m.html does once a link's ?role= is applied and stored)
+  pg.on('request', (r) => { if (r.isNavigationRequest() && r.frame() === pg.mainFrame()) navs += 1; });
   return { ctx, pg, navs: () => navs, url: `${base}m.html?lang=${lang}&role=public` };
 }
 const fb = (pg) => pg.evaluate(() => {
