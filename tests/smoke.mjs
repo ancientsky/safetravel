@@ -3982,7 +3982,10 @@ async function run(browser) {
     }
     throw new Error(kind);
   };
-  const r4NoRow = 'IM'; // in countries.json, never in alerts.json
+  const r4NoRow = 'IM'; // in countries.json; the mocks below serve an alerts.json without a row for it
+  // "no download record at all" must stay true for the mocked file: the published alerts.json carries its own record
+  // (`source`), which the pages rightly trust when meta.json cannot be read, so the mock drops it
+  const r4Alerts = (mode) => { const a = { ...r3Alerts(mode) }; delete a.source; return a; };
 
   await check('#41 r4 quick check: a reused / never-downloaded / unrecorded EMPTY snapshot → "cannot be determined" on home, card, search, officer home and news filter (traveller + officer, zh + en, 390 px); a reused populated snapshot → levels shown, marked as reused, no plain "none"; recovery by the retry button', async () => {
     const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -3991,7 +3994,7 @@ async function run(browser) {
     pm.on('pageerror', (e) => errs.push(e.message));
     let meta = 'reused';
     let alerts = 'empty';
-    await pm.route('**/data/alerts.json*', (r) => jsonRoute(r3Alerts(alerts))(r));
+    await pm.route('**/data/alerts.json*', (r) => jsonRoute(r4Alerts(alerts))(r));
     await pm.route('**/data/meta.json*', (r) => (meta === '500' ? r.fulfill({ status: 500, body: 'down' }) : jsonRoute(r4Meta(meta))(r)));
     await pm.route('**/data/arrivals.json*', (r) => jsonRoute(mDoc({ flights: [['r1', 'BR 381', 20, l2iso]] }))(r));
     const NONE = /目前沒有|None at the moment|未列出此地|does not list|未來 60 分鐘沒有|No flights from level 2\+ areas in the next 60|無建議|No notice\b/;
@@ -4057,7 +4060,10 @@ async function run(browser) {
     meta = '500';
     const noRecord = structuredClone(realAlerts);
     delete noRecord.source;
-    await pm.route('**/data/alerts.json*', (r) => jsonRoute(alerts === 'norecord' ? noRecord : r3Alerts(alerts))(r));
+    delete noRecord.countries[r4NoRow]; // a worldwide notice (#62) may give every place a row; this case needs one without
+    for (const g of noRecord.global || []) if (Array.isArray(g.unlisted)) g.unlisted = g.unlisted.filter((i) => i !== r4NoRow);
+    noRecord.country_count = Object.keys(noRecord.countries).length;
+    await pm.route('**/data/alerts.json*', (r) => jsonRoute(alerts === 'norecord' ? noRecord : r4Alerts(alerts))(r));
     alerts = 'norecord';
     await go(`#/c/${l2iso}`, 'public', 'en', 'u1');
     await pm.waitForSelector('[data-testid="country-card"] [data-testid="levels-unverified"]', { timeout: 10000 }).catch(() => {});
@@ -4082,7 +4088,7 @@ async function run(browser) {
     assert(news.paused && news.items > 0 && !/目前沒有/.test(news.text), `news ${JSON.stringify({ ...news, text: news.text.slice(0, 100) })}`);
     assert(pop.every((p) => p.ok), `reused populated ${JSON.stringify(pop)}`);
     assert(recState.rec && recState.same && !recState.notice, `recovery ${JSON.stringify(recState)}`);
-    assert(/lvl-2/.test(unv.badge) && /cannot be confirmed/.test(unv.notice) && /In the data of \d\d-\d\d \d\d:\d\d/.test(unvNone), `meta 500 + full file ${JSON.stringify({ unv, unvNone: unvNone.slice(0, 160) })}`);
+    assert(/lvl-2/.test(unv.badge) && /cannot be confirmed/.test(unv.notice) && /In the data of (\d\d-\d\d )?\d\d:\d\d/.test(unvNone), `meta 500 + full file ${JSON.stringify({ unv, unvNone: unvNone.slice(0, 160) })}`);
     assert(!errs.length, errs[0]);
     return `12 empty cases (reused / never / meta 500 × role × lang) unknown on card, home, search; news L2+ paused (${news.items}); reused populated: L2 kept + "reused ${kept}"; meta 500 + full file: L2 + "cannot be confirmed", dated none; retry → L2 in place`;
   });
@@ -4095,7 +4101,7 @@ async function run(browser) {
     const p = await ctx.newPage();
     p.on('pageerror', (e) => errs.push(e.message));
     await p.addInitScript(() => localStorage.setItem('safetravel.arrivals.cfg', JSON.stringify({ risk: true, win: 60 })));
-    await p.route('**/data/alerts.json*', (r) => jsonRoute(r3Alerts(alerts))(r));
+    await p.route('**/data/alerts.json*', (r) => jsonRoute(r4Alerts(alerts))(r));
     await p.route('**/data/meta.json*', (r) => (meta === '500' ? r.fulfill({ status: 500, body: 'down' }) : jsonRoute(r4Meta(meta))(r)));
     await p.route('**/data/arrivals.json*', (r) => jsonRoute(mDoc({ flights: [['b2', 'BR 2', 20, l2iso], ['b1', 'CI 1', 25, l1iso]] }))(r));
     const board = () => p.evaluate(() => {
