@@ -13,7 +13,7 @@ from pipeline.tests.test_alert_scope import COVID, DECL, _alert, _declare, _isos
 REAL = {"disease": COVID, "level": 1, "scope": "global",
         "source_url": "https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09",
         "source_text": "第一級:注意(Watch)｜新冠併發重症｜全球", "verified_by": "OASIS", "verified_at": "2026-12-20",
-        "apply_to_unlisted": True, "exclude": []}
+        "apply_to_unlisted": True, "exclude": [], "effective": "2023-11-01"}
 # the places of web/data/countries.json that Taiwan CDC's CSV leaves out for 新冠併發重症 (data of 2026-12-20)
 TODAY_UNLISTED = ["AQ", "AX", "BV", "GG", "HM", "IM", "JE", "PS", "SH", "SJ", "TF"]
 
@@ -110,9 +110,11 @@ def test_flag_on_adds_one_item_to_every_unlisted_place(conn, root, tmp_path):
     assert [(x["area_zh"], x.get("global"), x.get("unlisted")) for x in cs[area]["alerts"]] == [("某省", True, None)]
     # listed places keep their own rows (marked global), never a second item
     assert all(sum(x["disease"] == COVID for x in cs[i]["alerts"]) == 1 and cs[i]["alerts"][0].get("global")
-               and not cs[i]["alerts"][0].get("unlisted") for i in isos)
-    assert cs[isos[0]]["alerts"][0]["effective"] == "2024-01-01"  # CDC's own (later) row, not the common day
-    assert g["effective"] == "2024-01-01"
+               and not cs[i]["alerts"][0].get("unlisted") for i in isos[3:])
+    # a later row of the same level is another notice (a re-issue for that place): CDC's own row, not worldwide (#62)
+    assert all(cs[i]["alerts"] == [dict(cs[i]["alerts"][0], effective="2024-01-01")] and "global" not in
+               cs[i]["alerts"][0] for i in isos[:3])
+    assert g["effective"] == "2023-11-01"  # the notice version declared
     # counts follow the existing definitions
     assert a["country_count"] == len(cs) == 162 + len(expected)
     assert out["meta"]["counts"]["countries_with_alerts"] == len(cs)

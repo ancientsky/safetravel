@@ -192,7 +192,7 @@ def cmd_validate(args) -> int:
     errs = validate.validate_dir(C.web_data())
     for e in errs:
         print("VIOLATION:", e)
-    for w in validate.alert_order_warnings() + validate.resolution_warnings():
+    for w in validate.alert_order_warnings() + validate.resolution_warnings() + validate.global_scope_warnings():
         print("WARNING:", w)
     for w in validate.rollback_warnings(C.load_json(C.web_data() / "meta.json", {})):
         print("WARNING:", w)
@@ -278,6 +278,9 @@ def cmd_alerts_report(args) -> int:
                or r["ambiguous"]]
     decl, problems = export.global_declarations()
     conn = db.connect()
+    # #62: declarations whose checked notice version CDC has since lifted / re-issued (ignored by the export)
+    stale_decl = [{k: x[k] for k in ("disease", "level", "effective", "source_url", "verified_by", "verified_at", "why")}
+                  for x in export.stale_declarations(conn)]
     # #62: the places a worldwide declaration (apply_to_unlisted) reaches that CDC's country list leaves out
     names = export.Names(conn)
     unl = export.global_unlisted_report(export.build_alerts(conn, C.iso_ts(), names), names)
@@ -287,7 +290,7 @@ def cmd_alerts_report(args) -> int:
             print(f"WARNING: {n}: the published file is an older copy accepted at {at} as CDC's withdrawal", file=sys.stderr)
     body = json.dumps({"generated_at": C.iso_ts(), "global_declarations": len(decl), "global_problems": problems,
                        "accepted_rollback_at": accepted, "resolutions": len(res), "resolution_problems": res_problems,
-                       "stale_resolutions": stale, "global_unlisted": unl,
+                       "stale_resolutions": stale, "global_unlisted": unl, "stale_declarations": stale_decl,
                        "keys": rep}, ensure_ascii=False, indent=1)
     if args.out:
         Path(args.out).write_text(body + "\n", encoding="utf-8")

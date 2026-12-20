@@ -345,16 +345,18 @@ _CDC_PAGE = re.compile(r"^https://(?:www\.)?cdc\.gov\.tw/\S+$")
 def global_declarations() -> tuple[dict[tuple, dict], list[str]]:
     """data/manual/global_scope.json -> ({(disease, level): declaration}, problems). A declaration counts only when
     complete: scope "global", the CDC page (https on cdc.gov.tw), CDC's wording, who verified it and when (a date
-    not after today), and `apply_to_unlisted`, when present, true or false. An incomplete or malformed one is ignored
-    (listed in problems, which `pipeline validate` reports; that disease + level stays unconfirmed)."""
+    not after today), the effective day of the CDC notice that was checked (`effective`, YYYY-MM-DD) and
+    `apply_to_unlisted`, when present, true or false. An incomplete or malformed one is ignored (listed in problems,
+    which `pipeline validate` reports; that disease + level stays unconfirmed). Whether a valid declaration still
+    applies to CDC's current data is decided by declaration_status()."""
     d = C.load_json(C.manual_dir() / GLOBAL_SCOPE_FILE, {}) or {}
     out, problems = {}, []
     for i, x in enumerate(d.get("declarations") or []):
         if not isinstance(x, dict):
             problems.append(f"declarations[{i}]: not an object")
             continue
-        miss = [f for f in ("disease", "level", "scope", "source_url", "source_text", "verified_by", "verified_at")
-                if x.get(f) in (None, "")]
+        miss = [f for f in ("disease", "level", "scope", "source_url", "source_text", "verified_by", "verified_at",
+                            "effective") if x.get(f) in (None, "")]
         why = []
         if miss:
             why.append("missing " + ", ".join(miss))
@@ -373,6 +375,14 @@ def global_declarations() -> tuple[dict[tuple, dict], list[str]]:
                     why.append("verified_at is in the future")
             except ValueError:
                 why.append("verified_at must be YYYY-MM-DD")
+        ef = x.get("effective")
+        if ef not in (None, ""):  # the notice version checked (#62): CDC's effective day of the rows, Asia/Taipei
+            try:
+                if not isinstance(ef, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", ef):
+                    raise ValueError(ef)
+                date.fromisoformat(ef)
+            except ValueError:
+                why.append("effective must be YYYY-MM-DD (the effective day of the CDC notice that was checked)")
         exc = x.get("exclude") or []
         if not isinstance(exc, list) or not all(isinstance(e, str) and re.fullmatch(r"[A-Z]{2}", e) for e in exc):
             why.append("exclude must be a list of upper-case ISO alpha-2 codes")
@@ -382,6 +392,52 @@ def global_declarations() -> tuple[dict[tuple, dict], list[str]]:
         out[(C.nfkc(x["disease"]), x["level"])] = dict(x, disease=C.nfkc(x["disease"]), exclude=sorted(set(exc)),
                                                        apply_to_unlisted=x.get("apply_to_unlisted") is True)
     return out, problems
+
+
+def declaration_status(act: list[dict], decl: dict[tuple, dict]) -> tuple[dict[tuple, dict], list[dict]]:
+    """Which valid declarations still describe CDC's data (#62): ({(disease, level): declaration} current, [stale]).
+
+    A declaration covers the one notice version the maintainer checked: the rows of its disease + level whose
+    effective day (Asia/Taipei) is its `effective`. It is CURRENT only while the rows in effect (`act`, lifted rows
+    excluded) of that version still cover at least C.GLOBAL_MIN_COUNTRIES places. CDC adding, fixing or lifting a few
+    places keeps it current (each place still shows exactly what CDC lists); CDC lifting the notice, withdrawing its
+    rows, re-issuing it with a new effective day, or a list that collapses below what "worldwide" can mean makes it
+    STALE: then it is ignored entirely and reported (validate WARNING, alerts-report stale_declarations), never a
+    violation, so a CDC update never breaks the pipeline. Every consumer of the declarations uses this one decision.
+    Each stale entry is the declaration plus "why"."""
+    current, stale = {}, []
+    for k, x in decl.items():
+        rows = [a for a in act if (a["disease"], a["level"]) == k]
+        same = {a["k"] for a in rows if a["ts"].date().isoformat() == x["effective"]}
+        if len(same) >= C.GLOBAL_MIN_COUNTRIES:
+            current[k] = x
+            continue
+        if not rows:
+            why = f"Taiwan CDC lists no {k[0]} level {k[1]} notice in effect (lifted or withdrawn)"
+        else:
+            days = Counter(a["ts"].date().isoformat() for a in rows)
+            other = ", ".join(f"{d} ({n})" for d, n in sorted(days.items(), key=lambda t: (-t[1], t[0]))
+                              if d != x["effective"])
+            why = (f"only {len(same)} place(s) still carry the {x['effective']} notice (fewer than "
+                   f"{C.GLOBAL_MIN_COUNTRIES}); rows in effect of that level by effective day: {other}") if same else (
+                   f"no {k[0]} level {k[1]} row in effect carries effective {x['effective']} any more; CDC's rows of "
+                   f"that level by effective day: {other}")
+        stale.append({**x, "why": why})
+    return current, stale
+
+
+def stale_declarations(conn) -> list[dict]:
+    """The valid declarations of global_scope.json that no longer describe CDC's data (declaration_status)."""
+    decl, _ = global_declarations()
+    return declaration_status(active_alerts(conn), decl)[1]
+
+
+def global_scope_warnings(conn) -> list[str]:
+    """`pipeline validate` WARNING lines for stale declarations (#62). Never a violation."""
+    return [f"{GLOBAL_SCOPE_FILE}: {x['disease']} level {x['level']} worldwide declaration for the notice effective "
+            f"{x['effective']} (checked by {x['verified_by']} on {x['verified_at']}) no longer matches CDC's data: "
+            f"{x['why']}; it is ignored (no worldwide label, nothing added to unlisted places) - check the CDC level "
+            f"page and update or remove it" for x in stale_declarations(conn)]
 
 
 def listed_places(conn, disease: str) -> set[str]:
@@ -433,14 +489,20 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
     for p in problems:
         C.log.warning("global_scope.json: %s (ignored)", p)
     count = {k: len({a["k"] for a in g}) for k, g in groups.items()}
-    confirmed = {k: decl[k] for k in decl if k in groups}
+    # only a declaration that still describes CDC's data (the notice version checked) applies (#62)
+    confirmed, stale = declaration_status(act, decl)
+    for x in stale:
+        C.log.warning("global_scope.json: %s level %s (effective %s) is stale: %s (ignored)", x["disease"], x["level"],
+                      x["effective"], x["why"])
     candidates = {k for k, n in count.items() if n >= C.GLOBAL_MIN_COUNTRIES and k not in confirmed}
     cnames_geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     # apply_to_unlisted (#62): {(disease, level): sorted ISO codes CDC's file never names for that disease}
     unlisted = {k: unlisted_places(conn, x, cnames_geo) for k, x in confirmed.items() if x.get("apply_to_unlisted")}
     glob = []
     for d, lv in sorted(set(confirmed) | candidates):
-        g = {"disease": d, "level": lv, "effective": max(a["ts"] for a in groups[(d, lv)]).date().isoformat(),
+        # a confirmed entry is dated with the notice version declared (#62); a candidate with its newest row
+        g = {"disease": d, "level": lv, "effective": confirmed[(d, lv)]["effective"] if (d, lv) in confirmed
+             else max(a["ts"] for a in groups[(d, lv)]).date().isoformat(),
              "countries": count[(d, lv)], "applied_to_all": (d, lv) in unlisted}
         if (d, lv) in confirmed:
             x = confirmed[(d, lv)]
@@ -474,7 +536,9 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
               "area_zh": r["areaDetail"], "area_en": names.area_en(r["areaDetail"]) if r["areaDetail"] else "",
               "iso_sub": r["ISO3166_2"]}
         x = confirmed.get((a["disease"], a["level"]))
-        if x and a["iso"] not in x["exclude"]:
+        # only rows of the declared notice version: a row of the same disease + level with another effective day (a
+        # re-issue for that place) is an ordinary national / sub-national row (#62)
+        if x and a["iso"] not in x["exclude"] and it["effective"] == x["effective"]:
             it["global"] = True
         return it
 
@@ -508,11 +572,10 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
                                     "max_level": 0, "alerts": []}
         c["alerts"].append(it)
         c["max_level"] = max(c["max_level"], it["level"])
-    # apply_to_unlisted (#62): one national item per place CDC's file never names for the disease, dated like the rows
-    # CDC lists (the most common effective day of that disease + level; on a tie the later day)
+    # apply_to_unlisted (#62): one national item per place CDC's file never names for the disease, dated with the
+    # notice version the declaration covers (only a current declaration gets here)
     for (d, lv), isos in unlisted.items():
-        days = Counter(a["ts"].date().isoformat() for a in groups[(d, lv)])
-        eff = max(days, key=lambda k: (days[k], k))
+        eff = confirmed[(d, lv)]["effective"]
         for iso in isos:
             c = country(iso)
             c["alerts"].append({"disease": d, "level": lv, "effective": eff, "area_zh": "", "area_en": "", "iso_sub": "",

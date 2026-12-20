@@ -1,5 +1,5 @@
 {
-  "_comment": "Travel-health advisories that Taiwan CDC itself publishes as applying worldwide (#62). Only a declaration listed here, with the CDC wording, its source page and who checked it when, makes alerts.json mark the rows of that disease + level with \"global\": true. A disease + level that CDC merely lists for many countries (>= 150) without such a declaration stays an ordinary national row in each listed country and appears in alerts.json \"global\" with status \"unconfirmed\". By default (apply_to_unlisted false or absent) a declaration never adds the advisory to a place CDC's country-by-country list (TCDCTravelAlertAll.csv) does not name. With apply_to_unlisted true the maintainer states that the CDC website lists the advisory as worldwide and that the places the CSV leaves out are omissions of that list: every place in web/data/countries.json with no CSV row of that disease at all (any level, lifted or sub-national rows included), except TW and `exclude`, then gets one national item of that disease + level marked \"global\": true, \"unlisted\": true, and `python -m pipeline alerts-report` lists those places under global_unlisted (to report to Taiwan CDC). A place the CSV lists for that disease keeps exactly what CDC lists. A malformed declaration is ignored and `python -m pipeline validate` fails on it.",
+  "_comment": "Travel-health advisories that Taiwan CDC itself publishes as applying worldwide (#62). Only a declaration listed here, with the CDC wording, its source page and who checked it when, makes alerts.json mark the rows of that disease + level with \"global\": true. A disease + level that CDC merely lists for many countries (>= 150) without such a declaration stays an ordinary national row in each listed country and appears in alerts.json \"global\" with status \"unconfirmed\". By default (apply_to_unlisted false or absent) a declaration never adds the advisory to a place CDC's country-by-country list (TCDCTravelAlertAll.csv) does not name. With apply_to_unlisted true the maintainer states that the CDC website lists the advisory as worldwide and that the places the CSV leaves out are omissions of that list: every place in web/data/countries.json with no CSV row of that disease at all (any level, lifted or sub-national rows included), except TW and `exclude`, then gets one national item of that disease + level marked \"global\": true, \"unlisted\": true, and `python -m pipeline alerts-report` lists those places under global_unlisted (to report to Taiwan CDC). A place the CSV lists for that disease keeps exactly what CDC lists. A declaration covers only the notice version that was checked: `effective` is the effective day of CDC's rows of that disease + level. It applies only while the rows in effect with that effective day still cover at least 150 places; if Taiwan CDC lifts or withdraws the notice, re-issues it with a new effective day, or the list collapses below 150 places, the declaration is stale and ignored (no \"global\" flags, nothing added to unlisted places) until the maintainer checks the CDC page again and updates or removes it; `python -m pipeline validate` prints a WARNING and `alerts-report` lists it under stale_declarations. A malformed declaration is ignored and `python -m pipeline validate` fails on it.",
   "_fields": {
     "disease": "alert_disease exactly as in TCDCTravelAlertAll.csv, e.g. 新冠併發重症",
     "level": "1, 2 or 3",
@@ -8,6 +8,7 @@
     "source_text": "CDC's own wording of the scope, copied from that page (e.g. 全球：第一級注意)",
     "verified_by": "name or role of the person who compared the page with this entry",
     "verified_at": "YYYY-MM-DD (Asia/Taipei) of that check",
+    "effective": "YYYY-MM-DD (Asia/Taipei): the effective day of CDC's rows of this disease + level that the check covers (the notice version); a CDC lift or re-issue (new effective day) makes the declaration stale",
     "apply_to_unlisted": "optional true / false (default false). true: the places the CSV does not list for this disease get the advisory too (\"unlisted\": true), as the CDC website lists it worldwide; only for a page whose 國家/區域 column says 全球",
     "exclude": "optional list of ISO alpha-2 codes CDC names as excluded; their rows stay national rows"
   },
@@ -19,6 +20,7 @@
     "source_text": "第一級:注意(Watch)｜新冠併發重症｜全球",
     "verified_by": "(name)",
     "verified_at": "YYYY-MM-DD",
+    "effective": "YYYY-MM-DD",
     "apply_to_unlisted": false,
     "exclude": []
   },
@@ -31,6 +33,7 @@
       "source_text": "第一級:注意(Watch)｜新冠併發重症｜全球",
       "verified_by": "OASIS",
       "verified_at": "2026-12-20",
+      "effective": "2023-11-01",
       "apply_to_unlisted": true,
       "exclude": []
     }

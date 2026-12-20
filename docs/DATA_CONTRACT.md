@@ -108,18 +108,26 @@ Rules:
     nationwide row whose disease + level is listed here), never to label a row global or to add it to a country.
   - `"confirmed"`: only from a declaration in `data/manual/global_scope.json` (`declarations[]`: `disease`, `level`,
     `scope: "global"`, `source_url` (https on cdc.gov.tw), `source_text` (CDC's words), `verified_by`, `verified_at`
-    (YYYY-MM-DD, not in the future), optional `apply_to_unlisted` (true / false, default false), optional `exclude`
-    [ISO2]; a malformed declaration is ignored and `pipeline validate` fails on it). The entry then carries
-    `source_url`, `source_text`, `verified_by`, `verified_at` and `excluded`, and every matching row of a listed, not
-    excluded country carries `"global": true` (and still counts toward `max_level`). Currently one: 新冠併發重症 L1,
+    (YYYY-MM-DD, not in the future), `effective` (YYYY-MM-DD: the effective day of CDC's rows the check covers, the
+    notice version), optional `apply_to_unlisted` (true / false, default false), optional `exclude` [ISO2]; a
+    malformed declaration, or one without a valid `effective`, is ignored and `pipeline validate` fails on it). A
+    valid declaration applies only while it is **current** (`export.declaration_status`): the rows in effect of that
+    disease + level with that effective day still cover at least 150 places. If CDC lifts or withdraws the notice,
+    re-issues it with another effective day, or the list collapses below 150 places, the declaration is stale and
+    ignored entirely (the entry falls back to what the data alone says: `unconfirmed` when >= 150 places, else no
+    entry; no `global`, no `unlisted` items); `pipeline validate` prints a WARNING and `alerts-report` lists it under
+    `stale_declarations` (never a violation). The entry then carries
+    `source_url`, `source_text`, `verified_by`, `verified_at` and `excluded`, its `effective` is the declared notice
+    version (a candidate's `effective` is its newest row), and every row of that version (same effective day) of a
+    listed, not excluded country carries `"global": true` (and still counts toward `max_level`); a row of the same
+    disease + level with another effective day (a re-issue for that place) is an ordinary row without `global`. Currently one: 新冠併發重症 L1,
     registered by the maintainer on 2026-12-20 from the CDC level page, which lists 國家/區域 「全球」 for it.
   - `applied_to_all`: `false` unless the declaration has `apply_to_unlisted: true`. Then it is `true` and the entry
     adds `unlisted`: the sorted ISO codes of the places in `web/data/countries.json` that CDC's file never names for
     that disease (no row at any level, lifted, sub-national or not yet in effect; rows CDC withdrew do not count),
     except `TW` and `excluded`. Each of them gets exactly one national item of that disease + level with
     `"global": true, "unlisted": true` (= not in CDC's country-by-country list; shown because CDC's website lists the
-    notice as worldwide; example `PS` above), `effective` = the most common effective day of the rows CDC lists for
-    that disease + level (on a tie the later day). A place CDC lists for the same disease at another level, as lifted,
+    notice as worldwide; example `PS` above), `effective` = the declared notice version (`global[].effective`). A place CDC lists for the same disease at another level, as lifted,
     or for some areas only keeps exactly CDC's rows. `countries` stays the number of places CDC lists. Validate checks
     both ways: an `unlisted` item needs a confirmed entry with `applied_to_all: true` that names the place in
     `unlisted` and must be the place's only row of that disease; every place in `unlisted` needs such an item. Without

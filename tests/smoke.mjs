@@ -12,7 +12,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { declaredAlerts, undeclaredAlerts, CDC_LEVELS_URL } from './global-declared.mjs';
+import { declaredAlerts, undeclaredAlerts, staleLiftedAlerts, REISSUED, CDC_LEVELS_URL } from './global-declared.mjs';
 
 const BASE_URL = new URL(process.argv[2] || 'http://localhost:8080/').href;
 const SHOTS_DIR = path.resolve(process.env.SHOTS_DIR || path.join('tests', 'shots'));
@@ -4317,6 +4317,83 @@ async function run(browser) {
           }
           out.push(tag);
         }
+      }
+    }
+    return out.join(' ');
+  });
+
+  // #62 round 4: CDC lifted the worldwide notice and issued a new Level 1 notice of the same disease for JP / TH / US
+  // only. The declaration covers the checked 2023-11-01 version, so it is stale (alerts.json mocked as the export
+  // writes it, tests/global-declared.mjs staleLiftedAlerts): JP shows an ordinary Level 1 row without the worldwide
+  // label, PS (never in CDC's list) shows the usual "CDC lists no notice" wording again.
+  await check('#62 r4 stale declaration (worldwide notice lifted, new L1 for 3 countries): JP ordinary L1 row without the worldwide label, PS no advisory; map panel + m.html public/officer, zh/en, 320/390', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const body = JSON.stringify(staleLiftedAlerts(real));
+    const NONE = { zh: /疾管署未列出此地的旅遊疫情建議/, en: /Taiwan CDC (does not list a|listed no) travel health notice for this destination/ };
+    const WORLD = /全球|Worldwide|worldwide|適用所有國家|all countries/;
+    const DIS = { zh: /新冠併發重症/, en: /COVID-19/ };
+    const out = [];
+    assert(REISSUED.includes('JP'), 'mock');
+    for (const width of [320, 390]) {
+      for (const lang of ['zh', 'en']) {
+        const tag = `${width}/${lang}`;
+        const ctx = await page.context().browser().newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+        await ctx.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body }));
+        const ph = await ctx.newPage();
+        ph.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+        const panel = {};
+        for (const iso of ['JP', 'PS']) {
+          await ph.goto(new URL(`?lang=${lang}&v=r4${iso}#/country/${iso}`, BASE_URL).href, { waitUntil: 'load' });
+          await ph.waitForFunction(() => window.__safetravel, null, { timeout: 30000 });
+          await ph.waitForFunction(([P, iso]) => {
+            const el = document.querySelector(P);
+            return el && (iso === 'JP' ? el.querySelector('.adv-list') : /疾管署未列出此地|travel health notice for this destination/.test(el.innerText));
+          }, [PANEL, iso], { timeout: 15000 });
+          panel[iso] = await ph.evaluate((P) => {
+            const el = document.querySelector(P);
+            return { text: el.innerText, src: !!el.querySelector('[data-testid^="adv-src"]'), advs: el.querySelectorAll('.adv-list .adv').length,
+              badge: el.querySelector('.adv-list .adv .badge')?.textContent || '',
+              over: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+          }, PANEL);
+          if (iso === 'JP') {
+            panel.bg = await ph.evaluate(async () => {
+              const S = await import('./js/state.js');
+              return S.alertsOf('JP').some((r) => r.global === true || r.unlisted === true) || S.alertsOf('PS').length > 0;
+            });
+          }
+        }
+        const m = {};
+        for (const role of ['public', 'officer']) {
+          for (const iso of ['JP', 'PS']) {
+            await ph.goto(new URL(`m.html?role=${role}&lang=${lang}&v=r4${role}${iso}#/c/${iso}`, BASE_URL).href, { waitUntil: 'load' });
+            await ph.waitForFunction((iso) => {
+              const el = document.querySelector('[data-testid="country-card"]');
+              return el && (iso === 'JP' ? el.querySelector('.c-list') : /疾管署未列出此地|travel health notice for this destination/.test(el.innerText));
+            }, iso, { timeout: 15000 });
+            m[role + iso] = await ph.evaluate(() => {
+              const el = document.querySelector('[data-testid="country-card"]');
+              return { text: el.innerText, src: !!el.querySelector('[data-testid^="m-src"]'),
+                areas: [...el.querySelectorAll('.c-list .d-area')].map((x) => x.textContent),
+                over: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+            });
+          }
+        }
+        await ctx.close();
+        const jp = panel.JP;
+        assert(jp.advs >= 1 && /1|第一級/.test(jp.badge) && DIS[lang].test(jp.text), `${tag} panel JP: ${jp.advs} ${jp.badge} ${jp.text.slice(0, 160)}`);
+        assert(!jp.src && !WORLD.test(jp.text), `${tag} panel JP still worldwide: ${jp.text.slice(0, 200)}`);
+        assert(NONE[lang].test(panel.PS.text) && !panel.PS.src, `${tag} panel PS: ${panel.PS.text.slice(0, 200)}`);
+        assert(panel.bg === false, `${tag}: a global / unlisted row is still in the data`);
+        assert(!jp.over && !panel.PS.over, `${tag} panel overflow`);
+        for (const role of ['public', 'officer']) {
+          const a = m[role + 'JP'];
+          const b = m[role + 'PS'];
+          assert(!a.src && DIS[lang].test(a.text) && a.areas.length && !a.areas.some((x) => WORLD.test(x)) && !WORLD.test(a.text),
+            `${tag} m ${role} JP: ${JSON.stringify(a.areas)} ${a.text.slice(0, 200)}`);
+          assert(NONE[lang].test(b.text) && !b.src && !WORLD.test(b.text), `${tag} m ${role} PS: ${b.text.slice(0, 200)}`);
+          assert(!a.over && !b.over, `${tag} m ${role} overflow`);
+        }
+        out.push(tag);
       }
     }
     return out.join(' ');
