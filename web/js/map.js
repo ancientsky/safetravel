@@ -1,6 +1,6 @@
 // SVG world map: advisory-level (or MOFA travel-warning) choropleth, hover/selection effects, zoom & fly-to.
 import {
-  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, activeHubs, hubData, levelsKnown, levelsState,
+  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, warnMac, warnGone, mofaMode, activeHubs, hubData, levelsKnown, levelsState,
   levelsFilterable,
 } from './state.js';
 import {
@@ -177,7 +177,8 @@ export function createMap({ svgEl, onOpen, getInsets }) {
   /** Travel-warning label: "外交部 橙色避免前往" (+ "部分地區 紅色儘速離境"). */
   function warnText(iso) {
     const w = warningOf(iso);
-    if (!w) return '';
+    // a place without an entry says nothing, unless its rating cannot be determined (state.js warnGone, #41 r8)
+    if (!w) return warnGone(iso)?.absence === 'unknown' ? `${t(warnMac(iso) ? 'tip_mac' : 'tip_mofa')} ${t('wl_short_unknown')}` : '';
     const mac = w.source === 'mac';
     const part = warnPartial(iso);
     return `${t(mac ? 'tip_mac' : 'tip_mofa')} ${wLevelShort(warnLevel(iso), mac)}${part ? ` · ${t('tip_wl_partial', { l: wLevelShort(part) })}` : ''}`;
@@ -354,6 +355,8 @@ export function createMap({ svgEl, onOpen, getInsets }) {
       const mac = w.source === 'mac';
       const part = warnPartial(iso);
       mofa = `<div class="tip-rate"><span class="tip-src">${esc(t(mac ? 'tip_mac' : 'tip_mofa'))}</span>${wbadge(warnLevel(iso), wLevelShort(warnLevel(iso), mac), 'badge-sm')}${part ? `<span class="tip-rate-x">${esc(t('tip_wl_partial', { l: '' }))}${wbadge(part, wLevelShort(part), 'badge-xs')}</span>` : ''}</div>`;
+    } else if (warnGone(iso)?.absence === 'unknown') {
+      mofa = `<div class="tip-rate"><span class="tip-src">${esc(t(warnMac(iso) ? 'tip_mac' : 'tip_mofa'))}</span><span class="badge lvl-unknown badge-sm">${esc(t('wl_short_unknown'))}</span></div>`;
     }
     return mofaMode() ? mofa + cdc : cdc + mofa;
   }

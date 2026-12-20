@@ -1,5 +1,5 @@
 // Shared application state and a tiny event bus.
-import { levelNum, alertsShapeOk, alertsFreshness, alertsUsable, warningEntry } from './util.js';
+import { levelNum, alertsShapeOk, alertsFreshness, alertsUsable, warningEntry, mofaAbsence, MAC_ISO } from './util.js';
 
 export const state = {
   lang: 'zh-Hant',
@@ -61,6 +61,18 @@ export function levelOf(iso) {
 export function warningOf(iso) {
   // CN / HK / MO only by their MAC entry (util.js warningEntry)
   return warningEntry(state.data.warnings, iso);
+}
+/** Whether the place is rated by the Mainland Affairs Council (CN / HK / MO, with or without their entry). */
+export const warnMac = (iso) => MAC_ISO.has(iso) || warningOf(iso)?.source === 'mac';
+/**
+ * What a place WITHOUT a travel-warning entry means now (util.js mofaAbsence, the rule of m.html and trip.html, #41):
+ * null when it has an entry or warnings.json is not loaded, else { absence: 'none' | 'dated' | 'unknown', at, why }.
+ * 'none' = MOFA really lists no warning; 'dated' = none in an older download of time `at`; 'unknown' = cannot be
+ * determined (an unconfirmed download, or CN / HK / MO missing from the MAC list: why 'mac').
+ */
+export function warnGone(iso, now = Date.now()) {
+  if (!state.data.warnings || warningOf(iso)) return null;
+  return mofaAbsence(state.data.warnings, now, iso);
 }
 /** Whole-country travel-warning level, always 0..4 (0 = none issued / regional only). */
 export function warnLevel(iso) {

@@ -4561,6 +4561,111 @@ async function run(browser) {
     return out.join(' · ');
   });
 
+  // #41 r8 (dashboard): the country panel of index.html follows the same rule as the quick check and the trip page. A
+  // place WITHOUT a travel-warning entry reads "MOFA has not issued …" only when warnings.json's own download record is
+  // trusted; ok:false → "none in the data of <time>"; ok missing → "cannot be determined". Hong Kong / Macao /
+  // mainland China without their MAC entry: "cannot be determined" under MAC's title and link, never MOFA's "none".
+  await check('#41 r8 dashboard panel: no travel-warning entry → "none" only with a trusted MOFA record, else dated / cannot be determined; HK / MO / CN without their MAC entry → MAC title + "cannot be determined" (zh 1280 + en 390, both layers)', async () => {
+    const real = await (await fetch(new URL('data/warnings.json', BASE_URL))).json();
+    const NOENTRY = 'GL';
+    assert(!real.countries[NOENTRY], `${NOENTRY} has a MOFA entry now: pick another place`);
+    assert(['CN', 'HK', 'MO'].every((k) => real.countries[k]?.source === 'mac'), 'the repo data must carry the three MAC entries');
+    const listed = Object.keys(real.countries).find((k) => real.countries[k].source !== 'mac' && real.countries[k].level >= 2);
+    const now0 = Date.now();
+    const RECS = {
+      fresh: { ...real.sources.mofa, fetched_at: t8(now0 - 3600000), ok: true },
+      failed: { ...real.sources.mofa, fetched_at: t8(now0 - 30 * 3600000), ok: false },
+      'ok-missing': (() => { const r = { ...real.sources.mofa, fetched_at: t8(now0 - 3600000) }; delete r.ok; return r; })(),
+    };
+    const out = [];
+    const bad = [];
+    let v = 0;
+    for (const [lang, width] of [['zh-Hant', 1280], ['en', 390]]) {
+      const phone = width < 600;
+      const ctx = await page.context().browser().newContext(phone ? { viewport: { width, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width, height: 800 } });
+      let rec = 'fresh';
+      let gone = '';
+      let mode = 'missing';
+      await ctx.route('**/data/warnings.json*', (r) => {
+        const d = { ...real, generated_at: t8(now0), sources: { ...real.sources, mofa: RECS[rec] }, countries: { ...real.countries } };
+        if (gone && mode === 'missing') delete d.countries[gone];
+        else if (gone) d.countries[gone] = { ...real.countries[gone], source: 'mofa', level: 0, max_level: 0 };
+        return jsonRoute(d)(r);
+      });
+      const pp = await ctx.newPage();
+      const errs = [];
+      pp.on('pageerror', (e) => errs.push(e.message));
+      const read = () => pp.evaluate(() => {
+        const sec = document.querySelector('.psec-wl');
+        const rate = [...document.querySelectorAll('.panel-rates .rate')].find((x) => x.querySelector('[data-testid="panel-wl-unknown"], .badge[class*="wl-"]'));
+        const one = (id) => !!sec.querySelector(`[data-testid="${id}"]`);
+        return { title: sec.querySelector('h3').textContent.trim(), text: sec.textContent.replace(/\s+/g, ' ').trim(),
+          kind: ['panel-wl-none', 'panel-wl-none-dated', 'panel-wl-none-unknown', 'panel-wl-mac-missing'].filter(one).join('+') || 'entry',
+          link: sec.querySelector('a.tl-link')?.href || '', rate: rate?.textContent.replace(/\s+/g, ' ').trim() || '',
+          head: document.querySelector('.panel-head .badge')?.textContent.trim() || '',
+          brief: [...document.querySelectorAll('.pb-list li')].map((li) => li.querySelector('.tw-ghost')?.textContent || '').join(' | '),
+          wide: document.documentElement.scrollWidth > innerWidth + 1 };
+      });
+      const panel = async (iso, layer = '') => {
+        await pp.goto(new URL(`?lang=${lang}&v=p${v++}#/country/${iso}`, BASE_URL).href, { waitUntil: 'load' });
+        await pp.waitForSelector('.psec-wl', { timeout: 30000 });
+        if (layer) {
+          await pp.evaluate(() => document.querySelector('[data-layer="mofa"]')?.click());
+          await pp.waitForFunction(() => document.querySelector('.panel-head')?.className.includes('wl-'), null, { timeout: 5000 });
+        }
+        return read();
+      };
+      // 1. a place MOFA does not list, by the download record
+      const WANT = {
+        fresh: { kind: 'panel-wl-none', text: /外交部目前未對此國家／地區發布旅遊警示分級|MOFA has not issued a travel warning level/, rate: /未發布$|None$/, brief: /目前未發布旅遊警示|no travel warning at present/ },
+        failed: { kind: 'panel-wl-none-dated', text: /的資料中，外交部未對此地發布旅遊警示；資料不是最新|In the data of .*MOFA lists no travel warning/, rate: /未發布（待確認）|None \(unconfirmed\)/, brief: /資料不是最新|not the latest/ },
+        'ok-missing': { kind: 'panel-wl-none-unknown', text: /無法判定此地的旅遊警示燈號（無法確認旅遊警示資料是否下載成功，不代表沒有警示）|cannot be determined \(it cannot be confirmed/, rate: /無法判定|Cannot be determined/, brief: /無法判定旅遊警示燈號|cannot be determined/ },
+      };
+      for (rec of Object.keys(RECS)) {
+        const c = await panel(NOENTRY);
+        const w = WANT[rec];
+        const ok = c.kind === w.kind && w.text.test(c.text) && w.rate.test(c.rate) && w.brief.test(c.brief) && /外交部|MOFA/.test(c.title) && !c.wide
+          && (rec === 'fresh' ? !c.link : /^https:\/\/www\.boca\.gov\.tw\//.test(c.link))
+          && (rec === 'fresh' || !/目前未對此國家|has not issued a travel warning level|目前未發布旅遊警示。|no travel warning at present/.test(`${c.text} ${c.brief}`));
+        if (!ok) bad.push({ lang, width, rec, ...c, text: c.text.slice(0, 200) });
+        out.push(`${NOENTRY} ${rec}/${lang}: ${c.kind} [${c.rate}]`);
+        // a place WITH an entry keeps its level whatever the record says
+        const l = await panel(listed);
+        if (l.kind !== 'entry' || /無法判定|待確認|Cannot be determined|unconfirmed/.test(l.rate)) bad.push({ lang, width, rec, listed, ...l, text: l.text.slice(0, 160) });
+      }
+      // 2. the MOFA layer: the big badge of the head follows the same rule
+      rec = 'ok-missing';
+      const hd = await panel(NOENTRY, 'mofa');
+      if (!/無法判定|Cannot be determined/.test(hd.head)) bad.push({ lang, width, layer: 'mofa', head: hd.head });
+      // 3. CN / HK / MO without their MAC entry, under the best MOFA record there is
+      rec = 'fresh';
+      for (gone of ['HK', 'MO', 'CN']) {
+        for (mode of ['missing', 'other-source']) {
+          const c = await panel(gone);
+          const ok = c.kind === 'panel-wl-mac-missing' && /陸委會|MAC|Mainland Affairs Council/.test(c.title) && /無法判定|Cannot be determined/.test(c.rate)
+            && /陸委會的旅遊警示資料中缺少此地，不代表沒有警示|Mainland Affairs Council data has no entry for it; this does not mean there is none/.test(c.text)
+            && /陸委會|MAC/.test(c.rate) && /無法判定旅遊警示燈號.*陸委會|cannot be determined.*MAC/.test(c.brief)
+            && !/外交部|MOFA|未發布|None/.test(`${c.text} ${c.rate} ${c.brief.split(' | ').slice(1).join(' ')}`) && /^https:\/\/www\.mac\.gov\.tw\//.test(c.link) && !c.wide;
+          if (!ok) bad.push({ lang, width, gone, mode, ...c, text: c.text.slice(0, 220) });
+          out.push(`${gone} ${mode}/${lang}: ${c.kind} [${c.rate}]`);
+        }
+      }
+      gone = 'HK';
+      mode = 'missing';
+      const mh = await panel('HK', 'mofa');
+      if (!/無法判定|Cannot be determined/.test(mh.head)) bad.push({ lang, width, layer: 'mofa', gone: 'HK', head: mh.head });
+      // control: with its entry Hong Kong shows the MAC level
+      gone = '';
+      const hk = await panel('HK');
+      if (hk.kind !== 'entry' || !/陸委會|MAC|Mainland Affairs Council/.test(hk.title) || /無法判定|Cannot be determined/.test(hk.rate)) bad.push({ lang, width, control: 'HK intact', ...hk, text: hk.text.slice(0, 160) });
+      out.push(`HK intact/${lang}: [${hk.rate}]`);
+      assert(!errs.length, errs[0]);
+      await ctx.close();
+    }
+    assert(!bad.length, JSON.stringify(bad).slice(0, 1800));
+    return out.join(' · ');
+  });
+
   // #41 (MOFA on the quick check): warnings.json carries its own download record (sources.mofa). A place WITHOUT an
   // entry reads "no warning issued" only when that record is trusted; a record that shows an older successful download
   // dates the sentence; a record that shows none (ok missing / not a boolean, no time, a time later than this device's

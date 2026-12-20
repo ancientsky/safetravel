@@ -1,6 +1,6 @@
 // Country detail panel: advisories, MOFA/MAC travel warning, AI overview (typewriter), epidemic timeline.
 import {
-  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, levelsKnown, CDC_LEVELS_URL,
+  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, warnMac, warnGone, mofaMode, levelsKnown, CDC_LEVELS_URL,
   levelsState, levelsTime, noneKey, levelsFilterable,
 } from './state.js';
 import {
@@ -16,6 +16,8 @@ import { qrSvg } from './qr.js';
 import { flagParam } from './params.js';
 import { consumeBack, panelEntryId, markDeadPanel } from './backstack.js';
 
+const BOCA_OFFICIAL = 'https://www.boca.gov.tw/sp-trwa-list-1.html'; // MOFA travel warning list
+const MAC_OFFICIAL = 'https://www.mac.gov.tw/';
 const PAGE = 20;
 // Epidemic timeline range in months (the data covers two years). Default 6; per-screen choice in localStorage;
 // ?months=3|6|12|24 overrides it for a kiosk without being stored.
@@ -165,15 +167,21 @@ export function createPanel({ root, map }) {
   function renderRates() {
     if (!state.data.warnings) return '';
     const lvl = levelNum(levelOf(iso));
-    const w = warningOf(iso);
-    const mac = w?.source === 'mac';
+    const mac = warnMac(iso);
     const wl = warnLevel(iso);
     const part = warnPartial(iso);
     const cdc = `<div class="rate${mofaMode() ? '' : ' is-active'}"><span class="rate-src">${esc(t('panel_cdc_head'))}</span>${cdcBadge(lvl, 'badge-sm')}</div>`;
-    const mofa = `<div class="rate${mofaMode() ? ' is-active' : ''}"><span class="rate-src">${esc(t('panel_wl_head', { src: t(mac ? 'tip_mac' : 'tip_mofa') }))}</span>${wbadge(wl, wLevelShort(wl, mac), 'badge-sm')}${part ? `<span class="rate-part">${esc(t('tip_wl_partial', { l: '' }))}${wbadge(part, wLevelShort(part), 'badge-xs')}</span>` : ''}</div>`;
+    const mofa = `<div class="rate${mofaMode() ? ' is-active' : ''}"><span class="rate-src">${esc(t('panel_wl_head', { src: t(mac ? 'tip_mac' : 'tip_mofa') }))}</span>${warnBadge(wl, mac, 'badge-sm')}${part ? `<span class="rate-part">${esc(t('tip_wl_partial', { l: '' }))}${wbadge(part, wLevelShort(part), 'badge-xs')}</span>` : ''}</div>`;
     return `<div class="panel-rates">${mofaMode() ? mofa + cdc : cdc + mofa}</div>`;
   }
 
+  /** Travel-warning badge; for a place WITHOUT an entry "none" only when the list's download record is trusted
+   *  (state.js warnGone, #41 r8): an older download reads "none (unconfirmed)", anything else "cannot be determined". */
+  const warnBadge = (wl, mac, cls) => {
+    const gone = warnGone(iso);
+    if (gone?.absence === 'unknown') return `<span class="badge lvl-unknown ${esc(cls)}" data-testid="panel-wl-unknown">${esc(t('wl_short_unknown'))}</span>`;
+    return wbadge(wl, gone?.absence === 'dated' ? t('wl_short_0_unsure') : wLevelShort(wl, mac), cls);
+  };
   /** A "none" sentence for this place (#41 r5): plain only when the levels are trusted (state.js levelsState 'ok'),
    *  else dated / "cannot be confirmed" (state.js noneKey, the same wording as m.html). */
   const noneSentence = (plainKey) => {
@@ -192,12 +200,11 @@ export function createPanel({ root, map }) {
   function renderHead() {
     const lvl = levelNum(levelOf(iso));
     const mofa = mofaMode();
-    const w = warningOf(iso);
-    const mac = w?.source === 'mac';
+    const mac = warnMac(iso);
     const wl = warnLevel(iso);
     head.className = mofa ? `panel-head wl-${wl}` : `panel-head lvl-${lvl}`;
     const big = mofa
-      ? wbadge(wl, wLevelShort(wl, mac), 'badge-lg')
+      ? warnBadge(wl, mac, 'badge-lg')
       : cdcBadge(lvl, 'badge-lg');
     let instr = '';
     if (!mofa && !levelsKnown()) instr = levelsFailedNote('panel-instr');
@@ -225,7 +232,7 @@ export function createPanel({ root, map }) {
     let n = null;
     let title = '';
     if (key === 'adv') { label = t('panel_jump_adv'); n = levelsKnown() ? groupAlerts(iso).length : '?'; }
-    else if (key === 'wl') label = t(warningOf(iso)?.source === 'mac' ? 'panel_jump_mac' : 'panel_jump_mofa');
+    else if (key === 'wl') label = t(warnMac(iso) ? 'panel_jump_mac' : 'panel_jump_mofa');
     else if (key === 'ai') label = t('panel_jump_ai');
     else if (key === 'wx') label = t('panel_jump_wx');
     else if (key === 'fl') { label = t('panel_jump_fl'); n = inbound(); title = t('panel_fl_count', { n }); }
@@ -311,14 +318,17 @@ export function createPanel({ root, map }) {
       : noneSentence('panel_brief_health_none');
     let safety = '';
     if (state.data.warnings) {
-      const mac = warningOf(iso)?.source === 'mac';
+      const mac = warnMac(iso);
       const src = t(mac ? 'tip_mac' : 'tip_mofa');
+      const gone = warnGone(iso);
       const wl = warnLevel(iso);
       const part = warnPartial(iso);
       const partText = part ? t('panel_brief_part', { level: wLevelShort(part, mac) }) : '';
       safety = wl ? t('panel_brief_safety', { src, level: noStop(wLevelFull(wl, mac)), part: partText })
         : part ? t('panel_brief_safety_part', { src, level: wLevelShort(part, mac) })
-          : t('panel_brief_safety_none', { src });
+          : gone?.absence === 'unknown' ? t('panel_brief_safety_unknown', { src })
+            : gone?.absence === 'dated' ? t('panel_brief_safety_dated', { src, time: mdhm(new Date(gone.at).toISOString()) })
+              : t('panel_brief_safety_none', { src });
     }
     const name = countryName(iso);
     // each line is typed out like the AI overview; the full text sits invisibly underneath so nothing moves
@@ -511,14 +521,24 @@ export function createPanel({ root, map }) {
 
   function renderWarning(idx) {
     const w = warningOf(iso);
-    const mac = w?.source === 'mac';
+    const mac = warnMac(iso);
     const key = mac ? 'panel_sec_warning_mac' : 'panel_sec_warning';
     if (!w) {
+      // "no warning issued" only when warnings.json's own download record is trusted; an older successful download
+      // dates it, anything else cannot be determined; CN / HK / MO without their MAC entry: unknown, under MAC's
+      // name and link (state.js warnGone = util.js mofaAbsence, the rule of m.html and trip.html, #41 r8)
+      const gone = warnGone(iso);
+      const official = `<a class="tl-link" href="${esc(mac ? MAC_OFFICIAL : BOCA_OFFICIAL)}" target="_blank" rel="noopener noreferrer">${esc(t(mac ? 'm_mac_link' : 'm_mofa_link'))} ↗</a>`;
+      const body = gone?.absence === 'unknown'
+        ? `<p class="empty levels-failed" role="status" data-testid="${gone.why === 'mac' ? 'panel-wl-mac-missing' : 'panel-wl-none-unknown'}">${esc(t(gone.why === 'mac' ? 'm_wl_none_mac' : gone.why === 'future' ? 'm_wl_none_future' : 'm_wl_none_unknown'))}</p>${official}`
+        : gone?.absence === 'dated'
+          ? `<p class="empty levels-failed" role="status" data-testid="panel-wl-none-dated">${esc(t('m_wl_none_dated', { time: mdhm(new Date(gone.at).toISOString()) }))}</p>${official}`
+          : `<p class="empty" data-testid="panel-wl-none">${esc(t('panel_wl_none'))}</p>`;
       return `
       <section class="psec psec-wl" aria-labelledby="psec-${idx.toLowerCase()}">
         ${secHead(idx, key)}
-        <p class="empty">${esc(t('panel_wl_none'))}</p>
-        <p class="wl-note">${esc(t('panel_wl_note'))}</p>
+        ${body}
+        <p class="wl-note">${esc(t(mac ? 'panel_wl_note_mac' : 'panel_wl_note'))}</p>
       </section>`;
     }
     const wl = warnLevel(iso);

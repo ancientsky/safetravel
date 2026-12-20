@@ -98,6 +98,7 @@ Rules:
   (`m.html`, `web/js/util.js mofaAbsence`) reads a place WITHOUT an entry as "no warning issued" only when the record
   is trusted (`ok` true, a readable `fetched_at` not later than the device clock + 5 min and under 26 h old); a
   record that shows an older successful download dates the sentence, anything else is "cannot be determined". The
+  country panel of the dashboard (`web/js/state.js warnGone`) and trip.html apply the same verdict. The
   pages without JavaScript apply `pipeline/published.py mofa_zero_state` at publish time.
 - `changes.mofa`: level changes detected by our history within the last 60 days (newest first).
   `changes.cdc`: CDC advisory changes within the last 60 days from `alerts_raw` (new advisory, level change, or
