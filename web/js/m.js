@@ -523,9 +523,10 @@ function renderCard() {
   const scope = (g) => {
     const names = g.areas.map(areaName).filter(Boolean);
     const areas = names.length > 3 ? `${names.slice(0, 3).join(listSep)} … ${t('panel_areas', { n: names.length })}` : names.join(listSep);
-    // #62: a worldwide notice is attributed to Taiwan CDC's website, on the same line (the card's next steps stay early)
-    const src = g.rows.some((r) => r.global === true) && !g.rows.some((r) => r.unlisted === true) ? t('adv_src_global') : '';
-    return [g.national ? t('panel_area_whole') : '', areas, src].filter(Boolean).join(isEn() ? '; ' : '；');
+    // #62: a worldwide notice is attributed to Taiwan CDC's website on the scope line
+    // one short label instead of "全境" + the source sentence: the card's next steps stay on the early screens at 320 px
+    const worldwide = g.rows.some((r) => r.global === true) && !g.rows.some((r) => r.unlisted === true);
+    return [worldwide ? t('m_src_global') : g.national ? t('panel_area_whole') : '', areas].filter(Boolean).join(isEn() ? '; ' : '；');
   };
   /** #62: a place Taiwan CDC's country list leaves out says where its worldwide notice comes from, with CDC's page. */
   const src = (g) => {

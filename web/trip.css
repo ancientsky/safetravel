@@ -511,6 +511,7 @@ h2 { font-size: clamp(22px, 3vw, 28px); font-weight: 800; }
 .rate-meta dt { font-weight: 600; }
 .rate-meta dd { margin: 0; font-family: var(--mono); }
 .rate-sum p, .area-sum p { font-size: calc(16px * var(--ts)); }
+.rate-sum, .area-sum { min-width: 0; overflow-wrap: anywhere; } /* a long URL in a MOFA summary wraps instead of widening the page */
 .zh-label {
   display: inline-block; margin-bottom: 4px; padding: 0 7px; border-radius: 5px; font-size: calc(12px * var(--ts)); font-weight: 700;
   color: var(--fg-dim); border: 1px solid var(--border-strong);
@@ -655,11 +656,12 @@ h2 { font-size: clamp(22px, 3vw, 28px); font-weight: 800; }
 .med-full > summary { font-weight: 700; font-size: calc(15px * var(--ts)); }
 .med-sos { display: flex; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface-2); }
 .med-sos > .med-ico { width: 26px; height: 26px; color: var(--lvl3); }
+.med-sos > :not(.med-ico) { min-width: 0; } /* the text column may shrink: a long city + number wraps instead of widening the page */
 .med-sos-h { font-weight: 800; }
 .med-sos-n { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: calc(14.5px * var(--ts)); }
 .med-sos-k { color: var(--fg-dim); }
 .med-sos-x { color: var(--fg-mute); font-size: .9em; }
-.med-sos-one { display: inline-flex; align-items: baseline; gap: 4px; }
+.med-sos-one { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; max-width: 100%; }
 .med-tel { font-family: var(--mono); font-weight: 800; font-size: calc(16px * var(--ts)); white-space: nowrap; }
 .med-foot { font-size: calc(13.5px * var(--ts)); color: var(--fg-mute); }
 

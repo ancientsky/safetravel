@@ -1788,6 +1788,29 @@ async function run(page, context) {
     return out.join(' ');
   });
 
+  await check('no country card is wider than a 320 px screen (every country, zh + en): long phone lists and URLs wrap', async () => {
+    const isos = Object.keys(JSON.parse(readFileSync(new URL('../web/data/countries.json', import.meta.url), 'utf8'))).filter((x) => /^[A-Z]{2}$/.test(x));
+    const out = [];
+    for (const lang of ['zh', 'en']) {
+      const ctx = await context.browser().newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+      const p = await ctx.newPage();
+      await p.goto(new URL(`?lang=${lang}#JP`, PAGE_URL).href, { waitUntil: 'load' });
+      await p.waitForSelector(`${CARD} .med-sos, ${CARD} .rate`, { timeout: 15000 });
+      await p.waitForTimeout(1500);
+      const bad = [];
+      for (const iso of isos) {
+        await p.evaluate((i) => { location.hash = `#${i}`; }, iso);
+        await p.waitForTimeout(200);
+        const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (over > 1) bad.push(`${iso}+${over}`);
+      }
+      await ctx.close();
+      assert(!bad.length, `${lang}: ${bad.length} cards overflow at 320 px: ${bad.slice(0, 12).join(' ')}`);
+      out.push(`${lang}: ${isos.length} cards fit`);
+    }
+    return out.join(' · ');
+  });
+
   await check('no console errors during the run', async () => {
     assert(consoleErrors.length === 0, `${consoleErrors.length}: ${consoleErrors[0]}`);
     return '';

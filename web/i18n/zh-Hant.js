@@ -688,4 +688,5 @@ export default {
   adv_src_global: '疾管署官網列為全球',
   adv_src_unlisted: '疾管署官網把這項建議列為「全球」；疾管署的逐國清單沒有列出此地。',
   adv_src_link: '疾管署疫情建議等級頁',
+  m_src_global: '全球（疾管署官網）',
 };

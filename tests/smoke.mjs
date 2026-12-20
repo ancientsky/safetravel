@@ -4248,6 +4248,7 @@ async function run(browser) {
     const out = [];
     const UNL = { zh: /疾管署官網把這項建議列為「全球」；疾管署的逐國清單沒有列出此地。/, en: /Taiwan CDC’s website lists this notice as worldwide; this place is not in CDC’s country-by-country list\./ };
     const SRC = { zh: /疾管署官網列為全球/, en: /Listed as worldwide on Taiwan CDC’s website/ };
+    const MSRC = { zh: /^全球（疾管署官網）/, en: /^Worldwide \(Taiwan CDC website\)/ }; // the quick-check card's short scope label
     const NONE = /疾管署未列出|目前沒有針對此地|lists no (travel health )?notice|no notice for this/i;
     for (const width of [320, 390]) {
       for (const lang of ['zh', 'en']) {
@@ -4310,8 +4311,8 @@ async function run(browser) {
             const d = m[role + 'DE'];
             assert(a.id === 'm-src-unlisted' && UNL[lang].test(a.src) && a.link === CDC_LEVELS_URL, `${tag} m ${role} PS: ${a.id} ${a.src}`);
             assert(!NONE.test(a.text), `${tag} m ${role} PS reads "none": ${a.text.slice(0, 200)}`);
-            // a listed place: the attribution on its scope line ("全境；疾管署官網列為全球"), no separate note
-            assert(!d.id && d.areas.some((x) => SRC[lang].test(x)) && !UNL[lang].test(d.text), `${tag} m ${role} DE: ${d.id} ${JSON.stringify(d.areas)}`);
+            // a listed place: one short scope label ("全球（疾管署官網）") in place of "全境", no separate note
+            assert(!d.id && d.areas.some((x) => MSRC[lang].test(x)) && !UNL[lang].test(d.text), `${tag} m ${role} DE: ${d.id} ${JSON.stringify(d.areas)}`);
             assert(a.theme === theme && !a.over && !d.over, `${tag} m ${role}: theme ${a.theme}, overflow ${a.over}/${d.over}`);
           }
           out.push(tag);

@@ -691,4 +691,5 @@ export default {
   adv_src_global: 'Listed as worldwide on Taiwan CDC’s website',
   adv_src_unlisted: 'Taiwan CDC’s website lists this notice as worldwide; this place is not in CDC’s country-by-country list.',
   adv_src_link: 'Taiwan CDC level page',
+  m_src_global: 'Worldwide (Taiwan CDC website)',
 };
