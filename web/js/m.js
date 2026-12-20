@@ -6,7 +6,7 @@
 // index (places.js) only when a view needs them. Every data string is escaped (esc) before it reaches innerHTML.
 import {
   state, levelOf, groupAlerts, warnLevel, warningOf, warnAreasAbove, levelsKnown, setAlerts, levelsState, levelsTime, CDC_LEVELS_URL,
-  noneKey, levelsUnvouched,
+  noneKey, levelsUnvouched, unvouchedKey,
 } from './state.js';
 import {
   setLang, getLang, isEn, t, applyStatic, bindData, countryName, countryAltName, diseaseName, levelShort, levelFull,
@@ -127,14 +127,14 @@ function renderDataBar() {
     $('#m-main').prepend(bar);
   }
   const now = Date.now();
-  const { at, basis } = levelsTime(now);
+  const { at, basis, why } = levelsTime(now);
   const st = levelsState(now);
   const src = Number.isFinite(at) ? t(basis === 'fetched' ? 'm_data_src' : 'm_data_pub', { time: dayHm(at, now) }) : t('m_data_src_unknown');
   const checked = dstat.checkedAt ? t('m_data_checked', { time: dayHm(dstat.checkedAt, now) }) : '';
   // a new publish whose CDC download failed carries the old CDC data: "loaded", not "updated to" (#56)
   const notice = dstat.notice === 'applied' ? t(st === 'ok' ? 'm_data_applied' : 'm_data_applied_old', { time: Number.isFinite(at) ? dayHm(at, now) : '—' })
     : dstat.notice === 'failed' ? t('m_data_check_failed', { time: dayHm(dstat.noticeAt, now), data: Number.isFinite(at) ? dayHm(at, now) : t('m_time_unknown') })
-      : dstat.notice === 'current' ? t(st === 'ok' ? 'm_data_current' : 'm_data_current_old') : ''; // nothing newer on the site is not "latest" while the CDC data is old or reused (#56)
+      : dstat.notice === 'current' ? t(st === 'ok' ? 'm_data_current' : why === 'future' || why === 'unverified' ? 'm_data_current_unsure' : 'm_data_current_old') : ''; // nothing newer on the site is not "latest" while the CDC data is old or reused (#56), or its record cannot vouch (#41 r5)
   const bad = dstat.notice === 'failed' || st === 'stale' || st === 'failed';
   bar.dataset.state = dstat.notice || 'idle';
   bar.classList.toggle('is-stale', bad);
@@ -264,7 +264,7 @@ const statusText = (f) => {
 };
 
 /** Levels unknown (alerts.json failed): say so, link Taiwan CDC's own list and offer a retry — never "none". */
-const levelsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="status" data-testid="levels-failed"><p>${esc(t(levelsUnvouched() ? 'm_levels_unvouched' : 'm_levels_failed'))}</p><p class="m-fail-act"><a href="${
+const levelsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="status" data-testid="levels-failed"><p>${esc(t(levelsUnvouched() ? unvouchedKey('m_levels_unvouched') : 'm_levels_failed'))}</p><p class="m-fail-act"><a href="${
   esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a><button type="button" class="m-link-btn" data-retry-alerts>${esc(t('m_retry'))}</button></p></div>`;
 /** The outbreak news file failed or is malformed (#41): one notice with a retry everywhere, never "no news". */
 const newsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="status" data-testid="news-failed"><p>${esc(t('m_news_failed'))}</p><p class="m-fail-act"><button type="button" class="m-link-btn" data-retry-news>${
@@ -273,12 +273,12 @@ const newsFailed = (cls = 'm-empty') => `<div class="${esc(cls)} m-fail" role="s
  * Levels from a snapshot that is not trusted (#41): shown with their date, never as current; official list + "check
  * again". The wording says why (state.js levelsWhy, #41 r4): an old snapshot ("stopped at <time>", levels-stale), one
  * reused after a failed update ("the latest update failed, showing the data of <time>", levels-reused) or one without a
- * download record (levels-unverified).
+ * download record (levels-unverified), or one whose time is later than this device's clock (levels-future, #41 r5).
  */
 function levelsStale(cls = 'm-empty') {
   const { at, why } = levelsTime();
   const time = Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown');
-  const kind = why === 'reused' ? 'reused' : why === 'unverified' ? 'unverified' : 'stale';
+  const kind = why === 'reused' || why === 'unverified' || why === 'future' ? why : 'stale';
   return `<div class="${esc(cls)} m-fail m-stale" role="status" data-testid="levels-${kind}"><p>${esc(t(`m_levels_${kind}`, { time }))}</p><p class="m-fail-act"><a href="${
     esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a><button type="button" class="m-link-btn" data-refresh-data>${esc(t('m_data_refresh'))}</button></p></div>`;
 }

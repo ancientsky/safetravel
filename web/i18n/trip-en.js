@@ -471,4 +471,9 @@ export default {
   card_global_unlisted: 'Taiwan CDC’s website lists this notice as worldwide; this place is not in CDC’s country-by-country list.',
   csv_gb_worldwide: 'listed as worldwide on Taiwan CDC’s website',
   csv_gb_worldwide_unlisted: 'listed as worldwide on Taiwan CDC’s website; not in CDC’s country-by-country list',
+  // #41 r5: CDC download record whose time is later than this device's clock / that does not confirm the download
+  stamp_cdc_future: ({ time }) => `Taiwan CDC data time ${time} is later than this device’s clock; cannot be confirmed as current (check the device time)`,
+  stamp_cdc_unverified: ({ time }) => `Cannot confirm that the Taiwan CDC data was downloaded successfully (data time ${time})`,
+  csv_rs_fetch_time_future: 'download time is later than the device clock at export; cannot be confirmed as current',
+  csv_rs_download_unconfirmed: 'the download record does not confirm a successful download; cannot be confirmed as current',
 };

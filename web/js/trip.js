@@ -85,13 +85,15 @@ function notice(key) {
 // ---------------- header stamps & footer ----------------
 function renderStamps() {
   const W = app.model.warnings;
-  const A = app.model.alerts;
   // CDC: the last successful download from meta.json, not when alerts.json was re-exported (#56)
   const cdc = cdcSourceState(app.meta);
   const cdcAt = cdc ? fmtStamp(cdc.at) : ''; // unknown stays "unknown", never alerts.json's export time
   const items = [
     [t('stamp_mofa'), W ? fmtStamp(W.sources?.mofa?.fetched_at) : ''], // unknown stays unknown, never the export time (#56)
-    [t('stamp_cdc'), cdcAt, A && cdc?.failed ? t('stamp_cdc_failed', { time: cdcAt || t('stamp_unknown') }) : ''],
+    // #41 r5: a time later than this device's clock / a record that does not confirm the download is said as such,
+    // also when the levels themselves are unusable (the notice above says so; the stamp must not show a plain time)
+    [t('stamp_cdc'), cdcAt, cdc?.failed ? t(!cdc.degraded && cdc.future ? 'stamp_cdc_future' : !cdc.degraded && cdc.unverified ? 'stamp_cdc_unverified'
+      : 'stamp_cdc_failed', { time: cdcAt || t('stamp_unknown') }) : ''],
     [t('stamp_mac'), fmtDay(W?.sources?.mac?.confirmed)],
   ];
   const wx = weather.stamp(); // null until weather.json has settled

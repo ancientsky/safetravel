@@ -3,7 +3,7 @@
 // chosen Taiwan airport / checkpoint, with the origin country's advisory level, plus a map layer of their routes.
 // Data: data/arrivals.json (docs/ARRIVALS.md), published every 10 min (30 min at night) outside git.
 import {
-  state, emit, levelOf, groupAlerts, isBackgroundRow, levelsKnown, levelsState, levelsTime, CDC_LEVELS_URL, noneKey, levelsUnvouched,
+  state, emit, levelOf, groupAlerts, isBackgroundRow, levelsKnown, levelsState, levelsTime, CDC_LEVELS_URL, noneKey, levelsUnvouched, unvouchedKey,
 } from './state.js';
 import {
   t, isEn, countryName, diseaseName, badge, levelShort,
@@ -208,8 +208,9 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     a.textContent = `${t('m_cdc_official')} ↗`;
     // an old snapshot (#41): the levels are still shown and filtered, with their date, never as current
     // … reused after a failed update, or without a download record, says so (#41 r4)
-    const kind = why === 'reused' ? 'reused' : why === 'unverified' ? 'unverified' : 'stale';
-    const msg = st === 'stale' ? t(`arr_levels_${kind}`, { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') }) : t(levelsUnvouched() ? 'arr_levels_unvouched' : 'arr_levels_failed');
+    // … or one whose time is later than this device's clock (#41 r5): never blamed on Taiwan CDC
+    const kind = why === 'reused' || why === 'unverified' || why === 'future' ? why : 'stale';
+    const msg = st === 'stale' ? t(`arr_levels_${kind}`, { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') }) : t(levelsUnvouched() ? unvouchedKey('arr_levels_unvouched') : 'arr_levels_failed');
     levelsBar.append(`${msg} `, a);
   }
   function renderL2(n) {

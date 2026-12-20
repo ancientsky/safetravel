@@ -535,7 +535,9 @@ print(int(datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timesta
 # health_json: one status per source, as JSON on stdout (#49). Used by --check and written into status.json.
 #   sync      the last successful sync (WARN_AFTER_MIN / CRIT_AFTER_MIN)
 #   data      data/meta.json generated_at: the last data update GitHub published (DATA_WARN_HOURS)
-#   cdc       meta.json sources.alerts / epidemics: a reused CDC snapshot (latest update failed) is a WARNING (#56)
+#   cdc       meta.json sources.alerts / epidemics: a reused CDC snapshot (latest update failed) is a WARNING (#56);
+#             so is a record that does not confirm a current download (ok not true, a time later than this host's
+#             clock, an old download: the rule of web/js/util.js cdcRecordCheck, #41 r5)
 #   flights   meta.json sources.flights: the route map's TDX snapshot (static fallback or failed update: WARNING)
 #   arrivals  data/arrivals.json, with a "state": MISSING (not in the release), INVALID (arrivals_problem: unusable
 #             content, whatever its time says), STALE (out of date by the board's own rule, 2 x refresh_minutes
@@ -553,7 +555,7 @@ health_json() {
   fi
   python3 - "$LIVE" "$STATE/status.json" "$now" "$last" "$arr_bad" "$WARN_AFTER_MIN" "$CRIT_AFTER_MIN" "$DATA_WARN_HOURS" \
     "$ARR_WARN_MIN" "$VERSION_WARN_MIN" "$ARR_REFRESH_MAX" "$(head -n 1 "$STATE/arrivals.rejected" 2>/dev/null)" "$ARR_MAX_KB" <<'PY'
-import datetime, json, os, sys
+import datetime, json, os, re, sys
 live, status_path, now, last, arr_bad, warn_min, crit_min, data_h, arr_warn, ver_min, rmax, rejected, max_kb = sys.argv[1:14]
 now = int(now)
 TPE = datetime.timezone(datetime.timedelta(hours=8))
@@ -599,14 +601,47 @@ else:
 srcs = (meta or {}).get('sources') or {} if isinstance(meta, dict) else {}
 # HOOK: a new per-source field of meta.json that monitoring should see is read here from srcs[<source>] and added
 # to that source's detail (or as its own put(...) line); the sources-and-licences list is status.json 'provenance'.
-# cdc: alerts + epidemics, the levels and notices every page shows
-bad = [(k, s) for k, s in ((k, srcs.get(k)) for k in ('alerts', 'epidemics')) if isinstance(s, dict) and (s.get('ok') is False or s.get('degraded') is True)]
+# cdc: alerts + epidemics, the levels and notices every page shows. OK only for a record that positively confirms a
+# current download: the rule of web/js/util.js cdcRecordCheck (#41 r5) — ok is true (a boolean), not reused (degraded
+# not true, not listed in meta.json degraded), fetched_at / attempted_at readable full times not later than this host's
+# clock + CDC_SKEW (5 min, util.js CDC_CLOCK_SKEW_MIN), fetched_at not more than CDC_SKEW after attempted_at, under
+# DATA_WARN_HOURS old.
+CDC_SKEW = 5 * 60
+def rec_epoch(v):
+    if not isinstance(v, str) or not re.match(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$', v):
+        return None
+    e = epoch(v)
+    return e if e is not None and e >= 1451606400 else None  # not before 2016 (epoch 0 is no download time)
+listed = (meta or {}).get('degraded') if isinstance(meta, dict) and isinstance(meta.get('degraded'), list) else []
+def cdc_issue(k, s):
+    if s.get('ok') is False or s.get('degraded') is True or k in listed:
+        return 'reused'
+    fa, aa = rec_epoch(s.get('fetched_at')), rec_epoch(s.get('attempted_at'))
+    if (fa is not None and fa > now + CDC_SKEW) or (aa is not None and aa > now + CDC_SKEW):
+        return 'future'
+    if (s.get('ok') is not True or fa is None or ('degraded' in s and not isinstance(s['degraded'], bool))
+            or (s.get('attempted_at') is not None and aa is None) or (aa is not None and fa > aa + CDC_SKEW)):
+        return 'unverified'
+    if now - fa >= num(data_h, 26) * 3600:
+        return 'old'
+    return ''
+issues = [(k, s, cdc_issue(k, s)) for k, s in ((k, srcs.get(k)) for k in ('alerts', 'epidemics')) if isinstance(s, dict)]
+bad = [(k, s) for k, s, i in issues if i == 'reused']
+other = [(k, s, i) for k, s, i in issues if i and i != 'reused']
 if not srcs:
     put('cdc', 1, 'no source state in data/meta.json')
 elif bad:
     k, s = bad[0]
     put('cdc', 1, 'Taiwan CDC %s: reusing the snapshot downloaded %s (latest update failed: %s)'
         % ('/'.join(x for x, _ in bad), mdhm(s.get('fetched_at')) if s.get('fetched_at') else 'never', s.get('error') or s.get('reason') or 'unknown'))
+elif other:
+    k, s, i = other[0]
+    names = '/'.join(x for x, _, _ in other)
+    put('cdc', 1, {'future': 'Taiwan CDC %s: download time %s is later than this host\'s clock (check the clock)' % (names, s.get('fetched_at') or s.get('attempted_at')),
+                   'unverified': 'Taiwan CDC %s: the download record does not confirm a successful download (ok=%r, fetched_at=%r)' % (names, s.get('ok'), s.get('fetched_at')),
+                   'old': 'Taiwan CDC %s: last successful download %s, over %s h ago' % (names, mdhm(s.get('fetched_at')), num(data_h, 26))}[i])
+elif not any(isinstance(srcs.get(k), dict) for k in ('alerts', 'epidemics')):
+    put('cdc', 1, 'no Taiwan CDC source state in data/meta.json')
 else:
     put('cdc', 0, 'Taiwan CDC downloaded %s' % mdhm((srcs.get('alerts') or {}).get('fetched_at')))
 f = srcs.get('flights') if isinstance(srcs.get('flights'), dict) else None

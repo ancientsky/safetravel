@@ -136,6 +136,68 @@ for (const variant of ['empty', 'nol3', 'missing']) {
     await ctx.close();
   }
 }
+// #41 r5 / #60: a download record that does not positively confirm a successful download, or whose times are later
+// than the build time, never vouches for "none" on the pages built without JavaScript. The pages are rebuilt from a
+// copy of web/data with a fixed build time and a synthetic record (the data on disk only supplies the rows).
+function r5Pages(patch, mode) {
+  const d = mkdtempSync(join(tmpdir(), 'st-nojs-r5-'));
+  for (const f of ['meta.json', 'alerts.json', 'warnings.json']) copyFileSync(join(ROOT, 'web/data', f), join(d, f));
+  const al = JSON.parse(readFileSync(join(d, 'alerts.json'), 'utf8'));
+  al.countries = mode === 'empty' ? {} : Object.fromEntries(Object.entries(al.countries).filter(([, c]) => c.max_level !== 3));
+  al.country_count = Object.keys(al.countries).length;
+  delete al.source;
+  writeFileSync(join(d, 'alerts.json'), JSON.stringify(al));
+  const meta = JSON.parse(readFileSync(join(d, 'meta.json'), 'utf8'));
+  meta.generated_at = '2026-12-20T12:00:00+08:00';
+  meta.degraded = [];
+  meta.sources.alerts = { url: 'x', rows: 1, fetched_at: '2026-12-20T11:00:00+08:00', attempted_at: '2026-12-20T10:59:56+08:00', ok: true, degraded: false };
+  patch(meta.sources.alerts);
+  writeFileSync(join(d, 'meta.json'), JSON.stringify(meta));
+  execFileSync('python3', ['-c', 'import sys; from pathlib import Path; from pipeline import published as P; d = Path(sys.argv[1]);'
+    + '(d / "b.html").write_text(P.build_brief(d), encoding="utf-8"); (d / "s.html").write_text(P.build_static(d), encoding="utf-8")', d], { cwd: ROOT });
+  const out = { brief: readFileSync(join(d, 'b.html'), 'utf8'), static: readFileSync(join(d, 's.html'), 'utf8') };
+  rmSync(d, { recursive: true, force: true });
+  return out;
+}
+const R5 = [
+  ['ok missing', (r) => { delete r.ok; }, 'dated'],
+  ['ok "true"', (r) => { r.ok = 'true'; }, 'dated'],
+  ['ok null', (r) => { r.ok = null; }, 'dated'],
+  ['fetched_at +2 h after the build', (r) => { r.fetched_at = '2026-12-20T14:00:00+08:00'; r.attempted_at = '2026-12-20T14:00:00+08:00'; }, 'unknown'],
+  ['attempted_at +3 days after the build', (r) => { r.attempted_at = '2026-12-23T12:00:00+08:00'; }, 'dated'],
+  ['degraded "false"', (r) => { r.degraded = 'false'; }, 'dated'],
+  ['fetched_at a date only', (r) => { r.fetched_at = '2026-12-20'; }, 'unknown'],
+];
+for (const [label, patch, partial] of R5) {
+  for (const mode of ['empty', 'nol3']) {
+    const pages = r5Pages(patch, mode);
+    const vp = { width: 390, height: 844 };
+    const ctx = await b.newContext({ javaScriptEnabled: false, viewport: vp, isMobile: true, hasTouch: true });
+    const pg = await ctx.newPage();
+    await pg.route('**/data/static-brief.html', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: pages.brief }));
+    await pg.route('**/data/static.html', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: pages.static }));
+    for (const p of ['m.html', 'data/static.html']) {
+      await pg.goto(base + p);
+      const root = p === 'm.html' ? pg.frameLocator('iframe.noscript-brief') : pg;
+      const text = (await root.locator('body').textContent().catch(() => '')) || '';
+      const name = `390px #41 r5 ${label}, ${mode} ${p === 'm.html' ? 'noscript brief' : 'static.html'}`;
+      const none = await root.locator('[data-none="cdc"]').count();
+      const want = mode === 'empty' ? 'unknown' : partial;
+      if (want === 'unknown') {
+        ok(!NONE.test(text) && !none && await root.locator('[data-unknown="cdc"]').first().isVisible().catch(() => false) && /無法判定/.test(text) && /Cannot be determined/.test(text),
+          `${name}: no "none", CDC "cannot be determined" (zh + en)`);
+      } else {
+        ok(!NONE.test(text) && !none && /12\/20 11:00 的資料中沒有/.test(text) && /None in the data of 12\/20 11:00/.test(text), `${name}: no plain "none", dated with the record's time (zh + en)`);
+      }
+      ok(!/12\/20 14:00 的資料中沒有|None in the data of 12\/20 14:00/.test(text), `${name}: never dated with a time after the build`);
+    }
+    await ctx.close();
+  }
+}
+{ // control: the confirmed record with an empty list is a real "none"
+  const pages = r5Pages(() => {}, 'empty');
+  ok(/data-none="cdc"/.test(pages.brief) && /data-none="cdc"/.test(pages.static) && /目前沒有/.test(pages.static), '#41 r5 control: a confirmed record with an empty list says "none" on both pages');
+}
 // #62: static.html built (published.py, on a copy of web/data) from alerts.json with 新冠併發重症 L1 registered as worldwide
 // (apply_to_unlisted), so this holds on the committed data and on re-exported data: a "Worldwide" item attributed to
 // Taiwan CDC's website with a link to its source page, and the places CDC's country list leaves out (e.g. Palestine)

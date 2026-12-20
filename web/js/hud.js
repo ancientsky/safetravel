@@ -127,7 +127,14 @@ export function renderFreshness(node) {
   let cls = 'fresh-unknown';
   let text = t('fresh_unknown');
   let title = gen ? fmtDateTime(gen) : '';
-  if (cdc?.failed) {
+  if (cdc?.failed && !cdc.degraded && (cdc.future || cdc.unverified)) {
+    // #41 r5: the record cannot vouch (a time later than this device's clock, or no confirmed download) — not a
+    // Taiwan CDC failure, and not "updated … ago"
+    cls = 'fresh-stale fresh-failed';
+    const time = gen ? fmtDateTime(gen) : t('fresh_cdc_never');
+    text = t(cdc.future ? 'fresh_cdc_future_short' : 'fresh_cdc_unverified_short', { time });
+    title = t(cdc.future ? 'fresh_cdc_future' : 'fresh_cdc_unverified', { time });
+  } else if (cdc?.failed) {
     cls = 'fresh-stale fresh-failed';
     const time = gen ? fmtDateTime(gen) : t('fresh_cdc_never');
     text = t('fresh_cdc_failed_short', { time });
@@ -143,7 +150,7 @@ export function renderFreshness(node) {
   node.innerHTML = `<i class="pulse-dot" aria-hidden="true"></i><span>${esc(text)}</span>`;
   node.title = title;
   node.dataset.cdc = cdc ? (cdc.failed ? 'failed' : 'ok') : '';
-  node.dataset.state = cdc?.degraded ? 'degraded' : cdc?.failed ? 'stale' : gen ? 'ok' : 'unknown';
+  node.dataset.state = cdc?.degraded ? 'degraded' : cdc?.future ? 'future' : cdc?.unverified ? 'unverified' : cdc?.failed ? 'stale' : gen ? 'ok' : 'unknown';
 }
 
 // Optional extra legend content (weather overlay, js/weather.js): set once that module has loaded.

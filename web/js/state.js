@@ -120,7 +120,14 @@ export function levelsState(now = Date.now()) {
 /** A valid but EMPTY alerts.json that the download record does not vouch for (#41 r4): levels unknown, and the notice
  *  says the latest update failed rather than "could not be loaded". */
 export const levelsUnvouched = (now = Date.now()) => !!state.data.alerts && !levelsKnown(now);
-/** Why the levels on screen are 'stale' (#41 r4): 'old' | 'reused' | 'unverified' ('' when trusted). */
+/** The i18n key for the notice about an EMPTY snapshot nobody vouches for (#41 r5): `base` ("the latest Taiwan CDC
+ *  update failed") when the record says so, else `${base}_old` / `_future` / `_unverified`, so the notice never blames
+ *  Taiwan CDC for an old record, this device's clock or a record that just does not confirm the download. */
+export function unvouchedKey(base, now = Date.now()) {
+  const why = alertsFreshness(state.data.meta, state.data.alerts, now).why;
+  return why === 'old' || why === 'future' || why === 'unverified' ? `${base}_${why}` : base;
+}
+/** Why the levels on screen are not trusted (#41 r4, r5): 'old' | 'reused' | 'unverified' | 'future' ('' when trusted). */
 export function levelsWhy(now = Date.now()) {
   return alertsFreshness(state.data.meta, state.data.alerts, now).why;
 }
@@ -128,11 +135,13 @@ export function levelsWhy(now = Date.now()) {
  * The i18n key for a "none" / 0 sentence (#41 r4): `key` itself when the levels are trusted; `${key}_stale` for an old
  * snapshot ("in the old data of <time>"); `${key}_unsure` for a reused or unrecorded one ("in the data of <time>, the
  * latest update failed"). With no known data time a zero cannot be dated at all: 'levels_none_unknown' ("cannot be
- * determined"). Use with levelsTime().at as {time}.
+ * determined"). A data time later than this device's clock (#41 r5) cannot be dated either: 'levels_none_future'
+ * ("cannot be confirmed; check this device's clock"). Use with levelsTime().at as {time}.
  */
 export function noneKey(key, now = Date.now()) {
   const f = alertsFreshness(state.data.meta, state.data.alerts, now);
   if (f.trusted) return key;
+  if (f.why === 'future') return 'levels_none_future';
   if (f.unknown) return 'levels_none_unknown';
   return f.why === 'old' ? `${key}_stale` : `${key}_unsure`;
 }

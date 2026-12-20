@@ -176,25 +176,31 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined' && !window.
 }
 
 /**
- * Taiwan CDC download state from meta.json (sources.alerts / sources.epidemics): `at` = the oldest last *successful*
- * download (null when unknown), `failed` = the latest attempt failed or that download is over 26 h old,
- * `lastFailed` = the latest attempt failed, `degraded` = meta.json marks the published snapshot as reused (#56: latest
- * attempt failed, or never downloaded), `attempted` = the latest attempt (null when unknown).
- * null for a meta.json written before these fields existed.
+ * Taiwan CDC download state from meta.json (sources.alerts / sources.epidemics), each record judged by
+ * cdcRecordCheck (#41 r5): `at` = the oldest last *successful* download (null when unknown), `failed` = not every
+ * record vouches for current data (latest attempt failed or reused, over 26 h old, a time later than this device's
+ * clock, or a record that does not positively confirm the download), `lastFailed` = the latest attempt failed,
+ * `degraded` = the published snapshot is reused (#56: latest attempt failed, never downloaded, or listed in meta.json
+ * `degraded`), `future` = a time later than this device's clock (beyond CDC_CLOCK_SKEW_MIN), `unverified` = a record
+ * that does not confirm a successful download (ok not the boolean true, unreadable times), `attempted` = the latest
+ * attempt (null when unknown). null for a meta.json written before these fields existed (no `ok` in any record); once
+ * one record has `ok`, every record is judged (a record without it does not confirm its download).
  */
 export function cdcSourceState(meta, now = Date.now()) {
-  const srcs = ['alerts', 'epidemics'].map((k) => meta?.sources?.[k]).filter((s) => s && typeof s.ok === 'boolean');
-  if (!srcs.length) return null;
-  const times = srcs.map((s) => (s.fetched_at ? new Date(s.fetched_at).getTime() : NaN));
-  const known = times.filter(Number.isFinite);
-  const oldest = known.length === times.length ? Math.min(...known) : NaN;
-  const at = Number.isFinite(oldest) ? new Date(oldest).toISOString() : null;
-  const lastFailed = srcs.some((s) => s.ok === false);
-  const failed = lastFailed || (at != null && (now - oldest) / 3.6e6 >= 26);
-  const degraded = lastFailed || srcs.some((s) => s.degraded === true);
-  const att = srcs.map((s) => (s.attempted_at ? new Date(s.attempted_at).getTime() : NaN)).filter(Number.isFinite);
+  const keys = ['alerts', 'epidemics'].filter((k) => isObj(meta?.sources?.[k]));
+  if (!keys.some((k) => 'ok' in meta.sources[k])) return null; // a meta.json from before the download state
+  const listed = Array.isArray(meta.degraded) ? meta.degraded : [];
+  const checks = keys.map((k) => cdcRecordCheck(meta.sources[k], now, listed.includes(k)));
+  const known = checks.map((c) => c.at).filter(Number.isFinite);
+  const at = known.length === checks.length ? new Date(Math.min(...known)).toISOString() : null;
+  const lastFailed = checks.some((c) => c.failed);
+  const degraded = checks.some((c) => c.reused);
+  const future = checks.some((c) => c.why === 'future');
+  const unverified = checks.some((c) => c.why === 'unverified');
+  const failed = checks.some((c) => !c.trusted);
+  const att = checks.map((c) => c.attempted).filter(Number.isFinite);
   const attempted = att.length ? new Date(Math.max(...att)).toISOString() : null;
-  return { at, failed, lastFailed, degraded, attempted };
+  return { at, failed, lastFailed, degraded, attempted, future, unverified };
 }
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -228,39 +234,78 @@ export function alertsShapeOk(a) {
 /** CDC data older than this (hours since the last successful download) is an old snapshot: shown with its date, never
  *  as a confident "none" (#41). Same 26 h as the freshness pill (cdcSourceState): the CDC runs twice a day. */
 export const ALERTS_STALE_HOURS = 26;
+/** Clock tolerance (#41 r5): a download time up to this many minutes later than this device's clock is accepted (the
+ *  pipeline runner's clock and the device's differ by seconds to a few minutes). Further ahead the record cannot vouch
+ *  for anything (reason 'future'): either the record is wrong or this device's clock is behind. The same number is
+ *  pipeline/published.py CLOCK_SKEW_MIN and scripts/mirror/safetravel-sync.sh CDC_CLOCK_SKEW_MIN. */
+export const CDC_CLOCK_SKEW_MIN = 5;
+const SKEW_MS = CDC_CLOCK_SKEW_MIN * 60_000;
+/** Earliest believable download time: anything earlier (epoch 0, a placeholder) is not a download time. */
+const CDC_TIME_FLOOR = Date.UTC(2016, 0, 1);
+/** A full ISO 8601 time with an offset (what the pipeline writes); a date alone or a bare local time is not. */
+const RECORD_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** ms of a download-record time, NaN unless it is a string in the pipeline's format, readable and believable. */
+export function recordTime(v) {
+  if (typeof v !== 'string' || !RECORD_TS.test(v)) return NaN;
+  const t = Date.parse(v);
+  return Number.isFinite(t) && t >= CDC_TIME_FLOOR ? t : NaN;
+}
 /**
- * How old are the advisory levels on screen (#41, #48), and may an empty answer be trusted (#41 r4)?
+ * THE check of one Taiwan CDC download record (meta.json sources.alerts / .epidemics, or alerts.json `source`), #41 r5.
+ * The record vouches for its data (`trusted`) ONLY when it positively says the latest download succeeded:
+ *   - `ok` is the boolean true (missing, null, "true", 1 … do not confirm anything);
+ *   - not reused: `degraded` is not true and the source is not listed in meta.json `degraded` (`listed`);
+ *     `degraded`, when present, is a boolean;
+ *   - `fetched_at` is a readable time (recordTime) not later than `now` + CDC_CLOCK_SKEW_MIN, and under
+ *     ALERTS_STALE_HOURS old;
+ *   - `attempted_at`, when present, is a readable time, not later than `now` + the tolerance, and the download did not
+ *     end more than the tolerance after the attempt began (fetched_at <= attempted_at + tolerance).
+ * Otherwise `why`: 'future' (a time later than this device's clock), 'old' (a known download 26 h ago or more),
+ * 'reused' (the latest update failed, or never succeeded), 'unverified' (the record does not confirm a successful
+ * download: ok not true, no / unreadable / inconsistent times). `at` = the download time (NaN when unreadable).
+ */
+export function cdcRecordCheck(s, now = Date.now(), listed = false) {
+  const failed = s?.ok === false;
+  const reused = failed || s?.degraded === true || listed === true;
+  const at = recordTime(s?.fetched_at);
+  const hasAtt = s?.attempted_at != null;
+  const attempted = hasAtt ? recordTime(s.attempted_at) : NaN;
+  const future = at > now + SKEW_MS || attempted > now + SKEW_MS;
+  const confirmed = s?.ok === true && Number.isFinite(at) && (!hasAtt || Number.isFinite(attempted))
+    && !(s && 'degraded' in s && typeof s.degraded !== 'boolean') && !(at > attempted + SKEW_MS);
+  const ageH = Number.isFinite(at) ? Math.max(0, (now - at) / 3.6e6) : null;
+  const old = ageH != null && ageH >= ALERTS_STALE_HOURS;
+  const why = future ? 'future' : old ? 'old' : reused ? 'reused' : !confirmed ? 'unverified' : '';
+  return { at, attempted, ageH, failed, reused, future, why, trusted: !why };
+}
+/**
+ * How old are the advisory levels on screen (#41, #48), and may an empty answer be trusted (#41 r4, r5)?
  * The download record is meta.json sources.alerts, or — when meta.json could not be read — alerts.json's own copy of it
- * (`source`, written with it by the pipeline). `at` = the last successful CDC download of the levels (its `fetched_at`),
- * or, with no record at all (an older alerts.json and no meta.json), the time alerts.json was published (generated_at,
- * which is never earlier than the download). `stale`: at least ALERTS_STALE_HOURS old, or no usable time (`unknown`).
- * `failed`: the latest download attempt failed (ok:false). `reused`: the snapshot is not a successful download of the
- * latest attempt (ok:false or degraded:true, e.g. a first run that never downloaded). `basis`: 'fetched' | 'published'
- * | 'none'.
+ * (`source`, written with it by the pipeline), judged by cdcRecordCheck. `at` = the last successful CDC download of the
+ * levels (its `fetched_at`), or, with no record at all (an older alerts.json and no meta.json), the time alerts.json was
+ * published (generated_at, which is never earlier than the download). `stale`: at least ALERTS_STALE_HOURS old, or no
+ * usable time (`unknown`). `failed`: the latest download attempt failed (ok:false). `reused`: the snapshot is not a
+ * successful download of the latest attempt. `future`: a time later than this device's clock. `basis`: 'fetched' |
+ * 'published' | 'none'.
  * `trusted` is THE rule for "none" / 0 on every page (and in pipeline/published.py for the pages without JavaScript):
- * the record says the latest download succeeded and is not reused, and that download is under 26 h old. Otherwise
- * `why` says why not: 'old' (a known download over 26 h ago), 'reused' (the latest update failed, or never
- * succeeded), 'unverified' (no download record at all).
+ * cdcRecordCheck(...).trusted. Without a record nothing is trusted. Otherwise `why` says why not: 'old', 'reused',
+ * 'future' or 'unverified' (see cdcRecordCheck; a publish time with no record is 'unverified', or 'future').
  */
 export function alertsFreshness(meta, alerts, now = Date.now()) {
-  const s = isObj(meta?.sources?.alerts) ? meta.sources.alerts : isObj(alerts?.source) ? alerts.source : null;
-  const failed = s?.ok === false;
-  const reused = failed || s?.degraded === true;
-  let at = NaN;
-  let basis = 'none';
-  if (s && ('fetched_at' in s || typeof s.ok === 'boolean')) {
-    at = typeof s.fetched_at === 'string' ? Date.parse(s.fetched_at) : NaN;
-    if (Number.isFinite(at)) basis = 'fetched';
-  } else {
-    at = typeof alerts?.generated_at === 'string' ? Date.parse(alerts.generated_at) : NaN;
-    if (Number.isFinite(at)) basis = 'published';
+  const fromMeta = isObj(meta?.sources?.alerts);
+  const s = fromMeta ? meta.sources.alerts : isObj(alerts?.source) ? alerts.source : null;
+  if (s) {
+    const c = cdcRecordCheck(s, now, fromMeta && Array.isArray(meta.degraded) && meta.degraded.includes('alerts'));
+    const unknown = !Number.isFinite(c.at);
+    return { stale: unknown || c.ageH >= ALERTS_STALE_HOURS, unknown, at: c.at, ageH: c.ageH, failed: c.failed, reused: c.reused,
+      future: c.future, basis: unknown ? 'none' : 'fetched', trusted: c.trusted, why: c.why };
   }
+  const at = recordTime(alerts?.generated_at);
   const unknown = !Number.isFinite(at);
   const ageH = unknown ? null : Math.max(0, (now - at) / 3.6e6);
-  const stale = unknown || ageH >= ALERTS_STALE_HOURS;
-  const trusted = basis === 'fetched' && !reused && !stale;
-  const why = trusted ? '' : basis === 'fetched' && stale ? 'old' : reused ? 'reused' : 'unverified';
-  return { stale, unknown, at: unknown ? NaN : at, ageH, failed, reused, basis, trusted, why };
+  const future = at > now + SKEW_MS;
+  return { stale: unknown || ageH >= ALERTS_STALE_HOURS, unknown, at, ageH, failed: false, reused: false, future,
+    basis: unknown ? 'none' : 'published', trusted: false, why: future ? 'future' : 'unverified' };
 }
 /**
  * Can this alerts.json answer "which level is X?" at all (#41)? It must pass alertsShapeOk, and an EMPTY one (no

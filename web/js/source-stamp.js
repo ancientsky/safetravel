@@ -22,13 +22,17 @@ export function mdhm(iso) {
   return `${p.month}/${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
 }
 
-/** {state: 'ok' | 'stale' | 'degraded' | 'unknown', text, at} for a meta.json (or null when it could not be read). */
+/** {state: 'ok' | 'stale' | 'degraded' | 'future' | 'unverified' | 'unknown', text, at} for a meta.json (or null when it could not be read). */
 export function cdcStamp(meta, now = Date.now()) {
   const s = cdcSourceState(meta, now);
   if (!s) return { state: 'unknown', text: t('cdc_stamp_unknown'), at: null };
   const time = mdhm(s.at);
   const failed = s.lastFailed || s.degraded;
   if (failed) return { state: 'degraded', text: time ? t('cdc_stamp_reused', { time }) : t('cdc_stamp_never'), at: s.at };
+  // #41 r5: a time later than this device's clock, or a record that does not confirm the download, is not "downloaded
+  // at <time>" — and not Taiwan CDC's failure either
+  if (s.future) return { state: 'future', text: t('cdc_stamp_future', { time: time || t('cdc_stamp_time_unknown') }), at: s.at };
+  if (s.unverified) return { state: 'unverified', text: time ? t('cdc_stamp_unverified', { time }) : t('cdc_stamp_unknown'), at: s.at };
   if (!time) return { state: 'unknown', text: t('cdc_stamp_unknown'), at: null };
   if (s.failed) return { state: 'stale', text: t('cdc_stamp_stale', { time }), at: s.at }; // ok but over 26 h old
   return { state: 'ok', text: t('cdc_stamp_ok', { time }), at: s.at };

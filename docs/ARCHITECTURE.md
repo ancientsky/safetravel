@@ -209,12 +209,17 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   focus, instead of reloading (#48). A file with no parseable time makes `arrivalsStale` return
   `{stale: true, unknown: true}` ("data time unknown", #42). `util.alertsShapeOk()` gates `state.setAlerts()`; a
   malformed alerts.json counts as failed, so `levelsKnown()` is false everywhere (#41). One rule decides whether an
-  empty answer ("none" / 0) may be shown (#41 r4): `util.alertsFreshness().trusted` — the download record
-  (`meta.json` `sources.alerts`, else `alerts.json` `source`) says the latest download succeeded, is not reused and
-  is under 26 h old. `util.alertsUsable()` makes an EMPTY file that is not trusted count as failed (`levelsKnown()`
+  empty answer ("none" / 0) may be shown (#41 r4, r5): `util.alertsFreshness().trusted` — the download record
+  (`meta.json` `sources.alerts`, else `alerts.json` `source`) POSITIVELY says the latest download succeeded
+  (`util.cdcRecordCheck`: `ok` the boolean `true`, not reused, readable `fetched_at` / `attempted_at` not later than
+  the device clock + `CDC_CLOCK_SKEW_MIN` (5 min), `fetched_at` not more than 5 min after `attempted_at`) and is under
+  26 h old. `cdcSourceState` (stamps), trip-csv `cdcFreshness`, `published.record_vouches` (pages without JS, judged at
+  the build time) and the mirror's `--check` cdc line apply the same check; `node tests/cdc-trust.test.mjs` (CI) runs one
+  table of synthetic records through the browser copies. `util.alertsUsable()` makes an EMPTY file that is not trusted count as failed (`levelsKnown()`
   false, `state.levelsUnvouched()` for the wording); a populated untrusted file is `levelsState()` 'stale' with
-  `levelsWhy()` 'old' | 'reused' | 'unverified', and every zero goes through `state.noneKey()` (`_stale` / `_unsure`
-  / `levels_none_unknown`). trip.js uses `alertsUsable` too; `pipeline/published.py` `zero_state()` applies the same
+  `levelsWhy()` 'old' | 'reused' | 'unverified' | 'future' (#41 r5: a time later than the device clock; the wording
+  says so and never blames Taiwan CDC), and every zero goes through `state.noneKey()` (`_stale` / `_unsure`
+  / `levels_none_unknown` / `levels_none_future`); `state.unvouchedKey()` picks the wording for an empty unvouched file. trip.js uses `alertsUsable` too; `pipeline/published.py` `zero_state()` applies the same
   rule to static.html and static-brief.html (`data-none` / `data-dated` / `data-unknown`, checked by validate). `places.placesState()` /
   `followPlaces()` let search boxes say "loading" / "failed" instead of "no results" (#47). The trip card's
   health picks clear on destination change, card close, 「清除勾選」 and the `safetravel:kiosk-reset` event that

@@ -1,12 +1,15 @@
 // SVG world map: advisory-level (or MOFA travel-warning) choropleth, hover/selection effects, zoom & fly-to.
 import {
-  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, activeHubs, hubData, levelsKnown,
+  state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, activeHubs, hubData, levelsKnown, levelsState,
 } from './state.js';
 import {
   t, countryName, countryAltName, levelShort, badge, fmtNum, wLevelShort, wbadge,
 } from './i18n.js';
 import { showTip, moveTip, hideTip } from './tooltip.js';
 import { esc, clamp, reducedMotion } from './util.js';
+
+/** Short CDC level text for level 0: "none" only when the levels are trusted (state.js levelsState 'ok', #41 r5). */
+const zeroShort = () => t(levelsState() === 'ok' ? 'level_short_0' : 'm_no_level_unsure');
 
 const d3 = window.d3;
 const topojson = window.topojson;
@@ -183,7 +186,8 @@ export function createMap({ svgEl, onOpen, getInsets }) {
     const rows = alertsOf(d.id).length;
     const n = rows ? groupAlerts(d.id).length : 0;
     // levels unknown (alerts.json missing or incomplete): "level unknown", never "none" (#41)
-    const cdc = levelsKnown() ? `${levelShort(lvl)}${n ? ` — ${t('tooltip_advisories', { n, rows })}` : ''}` : t('m_level_unknown');
+    // … and a level 0 from data that is not trusted is "no notice (to be confirmed)" (#41 r5)
+    const cdc = levelsKnown() ? `${lvl ? levelShort(lvl) : zeroShort()}${n ? ` — ${t('tooltip_advisories', { n, rows })}` : ''}` : t('m_level_unknown');
     const w = warnText(d.id);
     return `${countryName(d.id)} — ${mofaMode() && w ? `${w} — ${t('tip_cdc')} ${cdc}` : `${cdc}${w ? ` — ${w}` : ''}`}`;
   }
@@ -340,7 +344,7 @@ export function createMap({ svgEl, onOpen, getInsets }) {
   function ratingRows(iso, n, rows) {
     const lvl = levelOf(iso);
     const cdc = levelsKnown()
-      ? `<div class="tip-rate"><span class="tip-src">${esc(t('tip_cdc'))}</span>${badge(lvl, lvl ? levelShort(lvl) : t('level_short_0'), 'badge-sm')}<span class="tip-rate-x">${esc(t('tooltip_advisories', { n, rows }))}</span></div>`
+      ? `<div class="tip-rate"><span class="tip-src">${esc(t('tip_cdc'))}</span>${badge(lvl, lvl ? levelShort(lvl) : zeroShort(), 'badge-sm')}<span class="tip-rate-x">${esc(t('tooltip_advisories', { n, rows }))}</span></div>`
       : `<div class="tip-rate"><span class="tip-src">${esc(t('tip_cdc'))}</span><span class="badge lvl-unknown badge-sm">${esc(t('m_level_unknown'))}</span></div>`;
     const w = warningOf(iso);
     let mofa = '';

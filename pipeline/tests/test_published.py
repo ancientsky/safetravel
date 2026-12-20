@@ -372,3 +372,118 @@ def test_every_download_control_links_the_sources_list():
         assert "data/sources.html" in both and re.search(r"data-sources-link|sourcesLink", both), f"{js}: no sources link next to its download"
     for doc in ("web/help.html", "README.md"):
         assert "data/sources.html" in (root / doc).read_text(encoding="utf-8"), f"{doc} does not point to data/sources.html"
+
+
+# ------------------------------------------------------------------ #41 r5: only a confirmed, non-future record vouches
+def _at(gen: str, **delta) -> str:
+    from datetime import datetime, timedelta
+    return (datetime.fromisoformat(gen) + timedelta(**delta)).isoformat(timespec="seconds")
+
+
+GEN = "2026-10-08T12:00:00+08:00"
+GOOD = {"fetched_at": _at(GEN, hours=-1), "attempted_at": _at(GEN, hours=-1, seconds=-4), "ok": True, "degraded": False}
+UNCONFIRMED = {
+    "ok missing": {k: v for k, v in GOOD.items() if k != "ok"},
+    "ok null": {**GOOD, "ok": None},
+    "ok 'true'": {**GOOD, "ok": "true"},
+    "ok 1": {**GOOD, "ok": 1},
+    "fetched_at missing": {k: v for k, v in GOOD.items() if k != "fetched_at"},
+    "fetched_at +10 min": {**GOOD, "fetched_at": _at(GEN, minutes=10), "attempted_at": _at(GEN, minutes=10)},
+    "fetched_at +2 h": {**GOOD, "fetched_at": _at(GEN, hours=2), "attempted_at": _at(GEN, hours=2)},
+    "fetched_at +3 days": {**GOOD, "fetched_at": _at(GEN, days=3), "attempted_at": _at(GEN, days=3)},
+    "attempted_at +2 h": {**GOOD, "attempted_at": _at(GEN, hours=2)},
+    "fetched_at 2 h after attempted_at": {**GOOD, "attempted_at": _at(GEN, hours=-3)},
+    "fetched_at unparsable": {**GOOD, "fetched_at": "yesterday"},
+    "fetched_at a number": {**GOOD, "fetched_at": 1791000000},
+    "fetched_at a date only": {**GOOD, "fetched_at": "2026-10-08"},
+    "fetched_at epoch 0": {**GOOD, "fetched_at": "1970-01-01T00:00:00Z"},
+    "attempted_at unparsable": {**GOOD, "attempted_at": "soon"},
+    "degraded 'false'": {**GOOD, "degraded": "false"},
+    "degraded true, ok true": {**GOOD, "degraded": True},
+    "30 h old": {**GOOD, "fetched_at": _at(GEN, hours=-30), "attempted_at": _at(GEN, hours=-30)},
+}
+
+
+@pytest.mark.parametrize("case", sorted(UNCONFIRMED))
+def test_zero_state_needs_a_confirmed_non_future_record(case):
+    rec = UNCONFIRMED[case]
+    assert published.zero_state(True, rec, True, GEN) == ("unknown", "")      # empty list: "cannot be determined"
+    state, at = published.zero_state(True, rec, False, GEN)                    # populated: never a plain "none"
+    assert state != "ok", case
+    if state == "dated":                                                      # dated only with a time not after the build
+        assert at and published._record_time(rec["fetched_at"]) <= published._record_time(_at(GEN, minutes=5)), (case, at)
+
+
+def test_zero_state_confirmed_record_and_clock_tolerance():
+    assert published.zero_state(True, GOOD, True, GEN) == ("ok", "")
+    assert published.zero_state(True, {k: v for k, v in GOOD.items() if k != "attempted_at"}, True, GEN) == ("ok", "")
+    near = {**GOOD, "fetched_at": _at(GEN, minutes=3), "attempted_at": _at(GEN, minutes=3)}  # within CLOCK_SKEW_MIN
+    assert published.CLOCK_SKEW_MIN == 5 and published.zero_state(True, near, True, GEN) == ("ok", "")
+    assert published.zero_state(True, GOOD, True, None) == ("unknown", "")    # no build time: nothing is vouched for
+
+
+@pytest.mark.parametrize("case", ["ok missing", "ok 'true'", "fetched_at +2 h", "degraded 'false'"])
+def test_static_pages_unknown_for_an_unconfirmed_or_future_record(out_mofa, case):
+    d = out_mofa
+    _empty_alerts(d)
+    gen = json.loads((d / "meta.json").read_text(encoding="utf-8"))["generated_at"]
+    rec = {**UNCONFIRMED[case]}
+    for k in ("fetched_at", "attempted_at"):  # the same offsets, from this export's own publish time
+        if isinstance(rec.get(k), str) and rec[k].startswith("2026-10-08T"):
+            from datetime import datetime
+            rec[k] = (datetime.fromisoformat(gen) + (datetime.fromisoformat(rec[k]) - datetime.fromisoformat(GEN))).isoformat(timespec="seconds")
+    _meta_alerts(d, **rec)
+    for html in _pages(d):
+        assert not any(x in html for x in NONE_PLAIN), case
+        assert 'data-none="cdc"' not in html and 'data-unknown="cdc"' in html, case
+
+
+def test_static_pages_future_record_with_rows_lists_them_and_never_dates_a_none(out_mofa):
+    d = out_mofa
+    a = json.loads((d / "alerts.json").read_text(encoding="utf-8"))
+    a["countries"] = {k: v for k, v in a["countries"].items() if v["max_level"] != 3}
+    a["country_count"] = len(a["countries"])
+    _set(d, "alerts.json", a)
+    gen = json.loads((d / "meta.json").read_text(encoding="utf-8"))["generated_at"]
+    _meta_alerts(d, fetched_at=_at(gen, hours=2), attempted_at=_at(gen, hours=2), ok=True, degraded=False)
+    static, brief = _pages(d)
+    for html in (static, brief):
+        assert not any(x in html for x in NONE_PLAIN) and 'data-none="cdc"' not in html
+        assert 'data-dated="cdc"' not in html and 'data-unknown="cdc"' in html   # a time after the build dates nothing
+    n2 = sum(1 for c in a["countries"].values() if c["max_level"] == 2)
+    assert n2 and f"疾管署旅遊疫情建議（{n2}）" in static                     # the rows are still listed
+
+
+def test_validate_rejects_unconfirmed_or_future_records(out):
+    d = out
+    raw_m, raw_a = (d / "meta.json").read_bytes(), (d / "alerts.json").read_bytes()
+    m, a = json.loads(raw_m), json.loads(raw_a)
+    assert not validate.validate_dir(d)
+    gen = a["generated_at"]
+    # alerts.json source: a time after its own publish time, and a download that ends long after its attempt
+    a2 = {**a, "source": {**a["source"], "fetched_at": _at(gen, hours=2), "attempted_at": _at(gen, hours=2)}}
+    _set(d, "alerts.json", a2)
+    errs = validate.validate_dir(d)
+    assert any("alerts.json.source" in e and "later than generated_at" in e for e in errs), errs
+    a3 = {**a, "source": {**a["source"], "fetched_at": _at(gen, minutes=-1), "attempted_at": _at(gen, hours=-3)}}
+    _set(d, "alerts.json", a3)
+    assert any("alerts.json.source" in e and "after its attempted_at" in e for e in validate.validate_dir(d))
+    _set(d, "alerts.json", a)
+    # meta.json sources.alerts: ok not a boolean, a time after generated_at, fetched_at long after attempted_at
+    for patch, want in (({"ok": "true"}, "alerts.ok"), ({"ok": 1}, "alerts.ok"),
+                        ({"fetched_at": _at(m["generated_at"], hours=2)}, "later than generated_at"),
+                        ({"attempted_at": _at(m["generated_at"], minutes=10)}, "later than generated_at"),
+                        ({"fetched_at": _at(m["generated_at"], minutes=-1), "attempted_at": _at(m["generated_at"], hours=-3)},
+                         "after its attempted_at")):
+        m2 = json.loads(json.dumps(m))
+        m2["sources"]["alerts"].update(patch)
+        if "fetched_at" in patch and "attempted_at" in patch:  # a successful download (the fixture never fetched)
+            m2["sources"]["alerts"].update(ok=True, degraded=False)
+            for k in ("error", "reason"):
+                m2["sources"]["alerts"].pop(k, None)
+        _set(d, "meta.json", m2)
+        errs = validate.validate_dir(d)
+        assert any(want in e for e in errs), (patch, errs)
+    (d / "meta.json").write_bytes(raw_m)
+    (d / "alerts.json").write_bytes(raw_a)
+    assert not validate.validate_dir(d)

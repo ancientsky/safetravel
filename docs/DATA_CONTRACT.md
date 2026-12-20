@@ -56,7 +56,15 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
   freshness pill, trip.js "CDC data" stamp, `js/source-stamp.js`, the quick-check and board data line) use the older of
   the two CDC `fetched_at` and treat the CDC data as stale when `ok` is false or it is 26 h old or more
   (`util.ALERTS_STALE_HOURS`), and as reused ("沿用 M/D HH:MM 的疾管署資料（最近一次更新失敗）") when `ok` is false or
-  `degraded` is true. An unknown time stays unknown: the stamp never falls back to `generated_at`. The quick-check and
+  `degraded` is true. An unknown time stays unknown: the stamp never falls back to `generated_at`. Every record is
+  judged by `util.cdcRecordCheck` (#41 r5): only `ok` = the boolean `true` confirms a download (missing, `null`,
+  `"true"`, `1` do not); `degraded`, when present, must be a boolean; `fetched_at` / `attempted_at` must be full ISO
+  times with an offset (a date alone, a number or anything before 2016 is no download time), not later than the
+  reader's clock + 5 min (`util.CDC_CLOCK_SKEW_MIN`), and `fetched_at` not more than 5 min after `attempted_at`. A
+  record that fails is not current: "time later than this device's clock" (`future`) or "cannot confirm the download"
+  (`unverified`), never "Taiwan CDC update failed" unless `ok` is false / `degraded` is true / the source is listed in
+  the top-level `degraded`. validate rejects a non-boolean `ok` / `degraded`, a source time later than `generated_at`,
+  and a `fetched_at` more than 5 min after its `attempted_at`. The quick-check and
   board data line fall back to `alerts.json` `generated_at` ("網站資料 HH:MM" / "Site data HH:MM") only when `meta.json`
   has no `sources.alerts` block at all.
 
@@ -141,9 +149,11 @@ Rules:
 - `source` (#41 r4, added by every export): `{fetched_at, attempted_at, ok, degraded}`, the same values as
   `meta.json` `sources.alerts` (validate fails when they differ). Pages that could not read `meta.json` use it to tell
   a reused or never-downloaded snapshot from a fresh one. An empty `countries` map counts as "no notices" only when
-  this record (or `meta.json`'s) says the latest download succeeded, is not reused and is under 26 h old
-  (`util.alertsFreshness().trusted`); otherwise the levels are unknown. A populated untrusted file is shown with its
-  date, never as a plain "none".
+  this record (or `meta.json`'s) positively says the latest download succeeded (`ok` the boolean `true`), is not
+  reused, has times not later than the reader's clock (+ 5 min) and is under 26 h old (`util.alertsFreshness().trusted`
+  = `util.cdcRecordCheck`, #41 r5); otherwise the levels are unknown. A populated untrusted file is shown with its
+  date, never as a plain "none". validate rejects a `source` time later than this file's `generated_at`, a non-boolean
+  `ok` / `degraded`, and a `fetched_at` more than 5 min after `attempted_at`.
 - Resolution (`export.resolve_alerts`), per (disease, ISO or area, areaDetail): a row whose `effective` is still in the
   future (Asia/Taipei) is not current yet and takes over on the first export at or after that time; among the others
   the latest `effective` wins (a date-only stamp ties with every timed stamp of the same Taipei day); on an equal
@@ -302,7 +312,8 @@ allows `frame-src 'self'`), above the link to `static.html`. Both languages, no 
 latest effective date (`meta.json` `sources.alerts.period.to`), the MOFA time (未知 / unknown when not known), one
 `role="status"` note per degraded CDC or MOFA source ("疾管署：沿用 M/D HH:MM 的資料（最近一次更新失敗）" /
 "Taiwan CDC: showing data from M/D HH:MM (the latest update failed)"), an empty list worded by `published.zero_state`
-(#60 r4, the rule of `util.alertsFreshness().trusted`): `data-none` "目前沒有 / None at present" only for trusted
+(#60 r4, the rule of `util.alertsFreshness().trusted`, applied at the build time = `meta.json` `generated_at` by
+`published.record_vouches`, #41 r5: `ok` the boolean `true`, times not after the build time + 5 min): `data-none` "目前沒有 / None at present" only for trusted
 data, `data-dated` "M/D HH:MM 的資料中沒有…" for reused data with a known time, `data-unknown` "無法判定…" plus the
 official link for missing data or an empty unvouched snapshot (counts read "—"); validate rejects a page whose
 wording the data cannot support, the CDC level 3 list, the number of level 2
@@ -513,12 +524,16 @@ exported from the Chinese and the English page gives the same bytes. File name `
   `cdc_global_basis_zh` / `cdc_global_basis_en`.
 - `*_status`: `ok`, `not_listed` (file read, no entry: a CDC level 0 is a true zero) or `unavailable` (the file could not
   be used: level cells empty, never 0). `*_reason`: `warnings_load_failed`, `warnings_malformed`, `alerts_load_failed`,
-  `alerts_malformed`, `refresh_failed`, `fetch_too_old`, `fetch_time_unknown`, `meta_unavailable`.
+  `alerts_malformed`, `refresh_failed`, `fetch_too_old`, `fetch_time_unknown`, `meta_unavailable`,
+  `fetch_time_future`, `download_unconfirmed` (#41 r5).
 - `cdc_freshness` from `meta.json` `sources.alerts`, judged at the moment of export (not when the page loaded its
   data): `current`; `stale` when `ok` is false or `degraded` is true (the last good download is kept, e.g. a failed or
   rolled-back download; reason `refresh_failed`) or the last successful download is 26 h old or more
   (`util.ALERTS_STALE_HOURS`, the same rule as the page's CDC stamp; reason `fetch_too_old`); `unknown` when there is
-  no `fetched_at` (time cells empty, never `generated_at`).
+  no readable `fetched_at` (time cells empty, never `generated_at`), when a download or attempt time is later than the
+  export moment + 5 min (reason `fetch_time_future`), or when the record does not otherwise confirm the download (`ok`
+  not the boolean `true`, an unreadable `attempted_at`, a `fetched_at` long after `attempted_at`; reason
+  `download_unconfirmed`) — `util.cdcRecordCheck`, #41 r5. Only `current` leaves the file name without a suffix.
 - With no row carrying `global: true` (see `alerts.json`), `cdc_level_global_background` is 0,
   `cdc_diseases_global` and `cdc_global_basis` empty for every listed country. A place that has only an `unlisted`
   item has `cdc_status` `ok`, `cdc_max_scope` `global` and `cdc_global_basis` `cdc_website_worldwide_unlisted`.

@@ -34,14 +34,14 @@ function renderDataBar() {
   const bar = $('#board-data');
   if (!bar) return;
   const now = Date.now();
-  const { at, basis } = levelsTime(now);
+  const { at, basis, why } = levelsTime(now);
   const st = levelsState(now);
   const src = Number.isFinite(at) ? t(basis === 'fetched' ? 'm_data_src' : 'm_data_pub', { time: dayHm(at, now) }) : t('m_data_src_unknown');
   const checked = dstat.checkedAt ? t('m_data_checked', { time: dayHm(dstat.checkedAt, now) }) : '';
   // a new publish whose CDC download failed carries the old CDC data: "loaded", not "updated to" (#56)
   const notice = dstat.notice === 'applied' ? t(st === 'ok' ? 'm_data_applied' : 'm_data_applied_old', { time: Number.isFinite(at) ? dayHm(at, now) : '—' })
     : dstat.notice === 'failed' ? t('m_data_check_failed', { time: dayHm(dstat.noticeAt, now), data: Number.isFinite(at) ? dayHm(at, now) : t('m_time_unknown') })
-      : dstat.notice === 'current' ? t(st === 'ok' ? 'm_data_current' : 'm_data_current_old') : ''; // nothing newer on the site is not "latest" while the CDC data is old or reused (#56)
+      : dstat.notice === 'current' ? t(st === 'ok' ? 'm_data_current' : why === 'future' || why === 'unverified' ? 'm_data_current_unsure' : 'm_data_current_old') : ''; // nothing newer on the site is not "latest" while the CDC data is old or reused (#56), or its record cannot vouch (#41 r5)
   const bad = dstat.notice === 'failed' || st === 'stale' || st === 'failed';
   bar.dataset.state = dstat.notice || 'idle';
   bar.classList.toggle('is-stale', bad);
