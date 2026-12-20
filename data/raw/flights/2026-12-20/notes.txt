@@ -1,10 +1,15 @@
-# flight fetch 2026-12-20T09:22:47+08:00
-tdx auth: token ok
-tdx_fids_tpe	https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/TPE?%24format=JSON	200	1510296 bytes	1997 physical flights (all days)
-tdx_airports	469 airports
-tdx_fids_all	https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport?%24format=JSON	200	1753806 bytes	airports CMJ,CYI,GNI,HUN,KHH,KNH,KYD,LZN,MFK,MZG,RMQ,TNN,TPE,TSA,TTT
-hub TSA: 40 international flights (all days), 8 routes / 40 flights on 2026-12-20
-hub RMQ: 49 international flights (all days), 14 routes / 49 flights on 2026-12-20
-hub TNN: 4 international flights (all days), 2 routes / 4 flights on 2026-12-20
-hub KHH: 126 international flights (all days), 24 routes / 126 flights on 2026-12-20
-RESULT ok=True source=https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/TPE kind=tdx day=2026-12-20 routes=83 reason=None warn=None
+# flight fetch 2026-12-20T11:19:03+08:00
+tdx auth: token request failed: ConnectTimeout
+tdx_fids_tpe	https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/TPE?%24format=JSON	FAILED	ConnectTimeout: HTTPSConnectionPool(host='tdx.transportdata.tw', port=443): Max retries exceeded with url: /api/basic/v2/Air/FIDS/Airport/TPE?%24format=JSON (Caused by ConnectTimeoutError(<HTTPSConnection(host='tdx.transportdata.tw', port=443) at 0x7fcb12d8d1d0>, 'Connection to tdx.transportdata.tw timed out. (connect timeout=10)'))
+datagov_26194	https://data.gov.tw/api/v2/rest/dataset/26194	200	application/json	3240 bytes	datagov_26194.json
+datagov_177644	https://data.gov.tw/api/v2/rest/dataset/177644	200	application/json	3156 bytes	datagov_177644.json
+a_flight_v4_0	https://odp.taoyuan-airport.com/dataset/2023081816?format=csv	FAILED	ConnectTimeout: HTTPSConnectionPool(host='odp.taoyuan-airport.com', port=443): Max retries exceeded with url: /dataset/2023081816?format=csv (Caused by ConnectTimeoutError(<HTTPSConnection(host='odp.taoyuan-airport.com', port=443) at 0x7fcb129cf390>, 'Connection to odp.taoyuan-airport.com timed out. (connect timeout=5)'))
+a_flight_v4_1	https://odp.taoyuan-airport.com/dataset/2025102001?format=csv	FAILED	ConnectTimeout: HTTPSConnectionPool(host='odp.taoyuan-airport.com', port=443): Max retries exceeded with url: /dataset/2025102001?format=csv (Caused by ConnectTimeoutError(<HTTPSConnection(host='odp.taoyuan-airport.com', port=443) at 0x7fcb129ced50>, 'Connection to odp.taoyuan-airport.com timed out. (connect timeout=5)'))
+a_flight_v4_2	https://www.taoyuan-airport.com/uploads/flight/a_flight_v4.txt	FAILED	HTTP 404 for https://www.taoyuan-airport.com/uploads/flight/a_flight_v4.txt
+a_flight_v4_3	https://www.taoyuan-airport.com/a_flight_v4.txt	200	text/html	18208 bytes	a_flight_v4_3.html
+  parsed as html: 0 records
+timetable_en	https://www.taoyuan-airport.com/flight_timetable?lang=en	200	text/html	19322 bytes	timetable_en.html
+  parsed as html: 0 records
+timetable_zh	https://www.taoyuan-airport.com/flight_timetable?lang=zh	200	text/html	19322 bytes	timetable_zh.html
+  parsed as html: 0 records
+RESULT ok=False source=None kind=None day=2026-12-20 routes=0 reason=no live flight data: TDX returned nothing usable and the Taoyuan site/open-data attempts failed warn=None
