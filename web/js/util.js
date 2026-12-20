@@ -413,8 +413,9 @@ export function cdcDatasetAbsence(meta, key, now = Date.now(), doc = undefined) 
 export function mofaAbsence(warnings, now = Date.now()) {
   const s = isObj(warnings?.sources?.mofa) ? warnings.sources.mofa : null;
   // the record and the list travel in one file: a download later than the file's own publish time cannot be its source
-  if (!s || !isObj(warnings.countries)) return { absence: 'unknown', at: NaN, why: 'unverified' };
+  if (!s || !isObj(warnings.countries)) return { absence: 'unknown', at: NaN, why: 'unverified', check: null };
   const c = cdcRecordCheck(s, now, false, recordFits(s, warnings.generated_at));
   const empty = Object.keys(warnings.countries).length === 0;
-  return { absence: c.trusted ? 'none' : c.recorded && !empty ? 'dated' : 'unknown', at: c.at, why: c.why };
+  // `check`: the record check itself, for the trip CSV's reason codes (trip-csv.js)
+  return { absence: c.trusted ? 'none' : c.recorded && !empty ? 'dated' : 'unknown', at: c.at, why: c.why, check: c };
 }

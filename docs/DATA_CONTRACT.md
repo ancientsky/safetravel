@@ -553,12 +553,23 @@ exported from the Chinese and the English page gives the same bytes. File name `
   `cdc_global_basis_zh` / `cdc_global_basis_en`.
 - `*_status`: `ok`, `not_listed` (file read, no entry: a CDC level 0 is a true zero, current or — with
   `cdc_freshness` `stale` — of the last successful download), `unavailable` (the file could not be used: level cells
-  empty, never 0) or, for CDC only, `unknown` (#41 r6: the file has no entry for the place, but its download record
-  shows no successful download — `cdc_freshness` `unknown`: level and level-label cells empty, never 0). With
+  empty, never 0) or `unknown` (#41 r6: the file has no entry for the place, but its download record
+  shows no successful download — for CDC `cdc_freshness` `unknown`: level and level-label cells empty, never 0). With
   `cdc_freshness` `unknown`, a 0 in `cdc_level_national` / `cdc_level_area_max` / `cdc_level_global_background` of a
   listed place is left empty too (no row for that scope is no evidence of none). `*_reason`: `warnings_load_failed`, `warnings_malformed`, `alerts_load_failed`,
   `alerts_malformed`, `refresh_failed`, `fetch_too_old`, `fetch_time_unknown`, `meta_unavailable`,
   `fetch_time_future`, `download_unconfirmed` (#41 r5).
+- MOFA columns of a place without an entry in `warnings.json` (`trip-csv.mofaListing`, the rule of the quick-check
+  page, `util.mofaAbsence`): judged at the moment of export by the file's own record `sources.mofa`, which must fit
+  the file's `generated_at` (5 min tolerance). `mofa_status` `not_listed` when a successful download is on record:
+  `mofa_reason` empty when it is the latest and under 26 h old, `refresh_failed` (`ok` false: the kept list is the
+  last successful download) or `fetch_too_old` (26 h old or more). `unknown` when no successful download can be
+  confirmed, with the reason in the order of `cdc_freshness`: `fetch_time_future`, `fetch_time_unknown` (no record, no
+  readable `fetched_at`), `download_unconfirmed` (`ok` not a boolean, a record later than its file, a file without a
+  readable `generated_at`); an empty `countries` under a record that is not current is `unknown` too.
+  `mofa_source_checked_at` holds the `fetched_at` of that record when it is a readable time, else nothing; the level,
+  scope, source and URL cells of such a row are always empty. A place WITH an entry is not affected: `ok`, the level
+  the file gives, `mofa_reason` empty. The file name carries no MOFA suffix.
 - `cdc_freshness` from `meta.json` `sources.alerts` (else `alerts.json` `source`, like the pages, #41 r6), judged at
   the moment of export (not when the page loaded its data): `current`; `stale` when `ok` is false or `degraded` is true (the last good download is kept, e.g. a failed or
   rolled-back download; reason `refresh_failed`) or the last successful download is 26 h old or more

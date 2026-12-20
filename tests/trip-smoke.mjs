@@ -635,6 +635,65 @@ async function run(page, context) {
     return out.join(' · ');
   });
 
+  // The MOFA columns follow the same rule through warnings.json's own download record (sources.mofa): a place without
+  // an entry (Greenland) is "not_listed" only when a successful download is on record — with the reason when it is
+  // not the latest — and "unknown" otherwise; it used to be "not_listed" whatever the record said. A place with an
+  // entry (Japan) keeps the level the file gives.
+  await check('#46 CSV download, MOFA columns: Greenland (no entry) → not_listed with a download on record (reason when old / failed), unknown when the record shows none (02-30, ok "true", a file older than its record); Japan keeps its level', async () => {
+    const t8 = (ms) => `${new Date(ms + 8 * 3600e3).toISOString().slice(0, 19)}+08:00`;
+    const T = Date.parse('2026-03-02T12:00:00+08:00');
+    const H = 3600e3;
+    const rec = (at, ok = true) => ({ url: 'https://www.boca.gov.tw/sp-trwa-list-1.html', rss: 'https://www.boca.gov.tw/sp-trwa-rss-1.xml', fetched_at: at, items: 260, ok });
+    // [label, lang, width, record, warnings.json publish time, expected status/reason, expected mofa_source_checked_at]
+    const CASES = [
+      ['control: downloaded an hour ago, one publish', 'zh', 390, rec(t8(T - H)), t8(T - 30 * 60e3), 'not_listed/', t8(T - H)],
+      ['last successful download 30 h ago', 'en', 320, rec(t8(T - 30 * H)), t8(T - 30 * H + 60e3), 'not_listed/fetch_too_old', t8(T - 30 * H)],
+      ['latest update failed, data of 5 h ago kept', 'zh', 320, rec(t8(T - 5 * H), false), t8(T - 30 * 60e3), 'not_listed/refresh_failed', t8(T - 5 * H)],
+      ['fetched_at 2026-02-30T11:00', 'en', 390, rec('2026-02-30T11:00:00+08:00'), t8(T - 30 * 60e3), 'unknown/fetch_time_unknown', ''],
+      ['ok is the string "true"', 'zh', 390, rec(t8(T - H), 'true'), t8(T - 30 * 60e3), 'unknown/download_unconfirmed', t8(T - H)],
+      ['warnings.json three days older than its record', 'en', 320, rec(t8(T - H)), t8(T - 72 * H), 'unknown/download_unconfirmed', t8(T - H)],
+    ];
+    const out = [];
+    const bad = [];
+    for (const [label, lang, width, mofaRec, gen, want, checked] of CASES) {
+      const ctx = await context.browser().newContext({ ...PHONE, viewport: { width, height: width === 320 ? 640 : 844 }, timezoneId: 'Asia/Taipei', acceptDownloads: true });
+      const pc = await ctx.newPage();
+      await pc.clock.install({ time: new Date(T) });
+      let jpLevel = null;
+      await pc.route('**/data/warnings.json*', async (r) => {
+        const res = await r.fetch();
+        const w = await res.json();
+        delete w.countries.GL;
+        w.sources = { ...w.sources, mofa: mofaRec };
+        w.generated_at = gen;
+        jpLevel = w.countries.JP.level;
+        await r.fulfill({ response: res, json: w });
+      });
+      await pc.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}`, { waitUntil: 'load' });
+      await pc.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await showView(pc, 'all', { tap: true });
+      const [dl] = await Promise.all([pc.waitForEvent('download', { timeout: 6000 }), pc.locator('[data-testid="export-csv"]').click()]);
+      const file = path.join(SHOTS_DIR, `trip-export-mofa-${out.length}.csv`);
+      await dl.saveAs(file);
+      const { rows, col } = readCsv(file);
+      const gl = rows.find((r) => r[col.iso2] === 'GL');
+      const jp = rows.find((r) => r[col.iso2] === 'JP');
+      const wide = await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      await ctx.close();
+      const csv = gl ? `${gl[col.mofa_status]}/${gl[col.mofa_reason]}` : 'no GL row';
+      const lv = gl ? ['mofa_source', 'mofa_level', 'mofa_level_max', 'mofa_scope'].map((k) => gl[col[k]]).join(',') : '?';
+      const at = gl ? gl[col.mofa_source_checked_at] : '?';
+      const labelOk = gl && (want.startsWith('unknown')
+        ? /^無法判定（資料中沒有此地，但無法確認下載成功）：/.test(gl[col.mofa_status_zh]) && /^Cannot be determined/.test(gl[col.mofa_status_en])
+        : /^已取得，未列入/.test(gl[col.mofa_status_zh]) && (want === 'not_listed/' ? !/：/.test(gl[col.mofa_status_zh]) : /：/.test(gl[col.mofa_status_zh])));
+      const jpOk = jp && jp[col.mofa_status] === 'ok' && jp[col.mofa_reason] === '' && jp[col.mofa_level] === String(jpLevel);
+      if (csv !== want || lv !== ',,,' || at !== checked || !labelOk || !jpOk || wide) bad.push({ label, lang, width, csv, lv, at, zh: gl?.[col.mofa_status_zh], jp: jp && `${jp[col.mofa_status]}/${jp[col.mofa_reason]}/${jp[col.mofa_level]}`, wide });
+      out.push(`${label}/${lang}@${width}: GL ${csv}, checked "${at}"`);
+    }
+    assert(!bad.length, JSON.stringify(bad));
+    return out.join(' · ');
+  });
+
   await check('weather section renders 80 city cards with CWA provenance', async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await showView(page, 'weather', { expand: true });

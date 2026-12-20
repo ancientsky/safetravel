@@ -7,10 +7,13 @@
 // (status "unavailable"), or the place has no row in a file whose download record shows no successful download
 // (status "unknown", #41 r6; a 0 for a scope without rows is left empty too). A CDC level 0 with status "not_listed" is
 // a true zero (no row for the place in a file whose download is on record; cdc_freshness says how current it is).
+// The MOFA columns follow the same rule through warnings.json's own download record (util.js mofaAbsence): a place
+// without an entry is "not_listed" only when a successful download is on record (mofa_reason says when it is not the
+// latest), otherwise "unknown".
 // Human-readable Chinese / English label columns follow the machine columns (suffix _zh / _en).
 import zh from '../i18n/trip-zh-Hant.js';
 import en from '../i18n/trip-en.js';
-import { clean, cdcRecordCheck, alertsRecord, isoTime, parseDay, ALERTS_STALE_HOURS } from './util.js';
+import { clean, cdcRecordCheck, alertsRecord, mofaAbsence, isoTime, parseDay, ALERTS_STALE_HOURS } from './util.js';
 
 export const CSV_SCHEMA = 'safetravel-trip-csv/3';
 
@@ -78,15 +81,34 @@ export function cdcFreshness(meta, now = Date.now(), alerts = null) {
   const attempted = Number.isFinite(c.attempted) ? isoTaipei(s.attempted_at) : '';
   const url = typeof s.url === 'string' && /^https:\/\//.test(s.url) ? s.url : '';
   const absence = c.trusted ? 'none' : c.recorded ? 'dated' : 'unknown';
-  const out = (freshness, reason) => ({ freshness, reason, fetched, attempted, url, absence });
-  if (c.future) return out('unknown', 'fetch_time_future');
-  if (!fetched) return out('unknown', 'fetch_time_unknown');
+  const [freshness, reason] = recordVerdict(c, !!fetched);
+  return { freshness, reason, fetched, attempted, url, absence };
+}
+
+/** [freshness, reason code] of one checked download record (util.js cdcRecordCheck), in the order of the contract. */
+function recordVerdict(c, hasTime) {
+  if (c.future) return ['unknown', 'fetch_time_future'];
+  if (!hasTime) return ['unknown', 'fetch_time_unknown'];
   // #41 r6: an old or reused record that does not even show its download is unconfirmed, not "an older download"
-  if (!c.recorded) return out('unknown', 'download_unconfirmed');
-  if (c.reused) return out('stale', 'refresh_failed');
-  if (c.ageH >= ALERTS_STALE_HOURS) return out('stale', 'fetch_too_old');
-  if (!c.trusted) return out('unknown', 'download_unconfirmed');
-  return out('current', '');
+  if (!c.recorded) return ['unknown', 'download_unconfirmed'];
+  if (c.reused) return ['stale', 'refresh_failed'];
+  if (c.ageH >= ALERTS_STALE_HOURS) return ['stale', 'fetch_too_old'];
+  if (!c.trusted) return ['unknown', 'download_unconfirmed'];
+  return ['current', ''];
+}
+
+/**
+ * What a place WITHOUT an entry in warnings.json means at `now`, by the rule of the quick-check page (util.js
+ * mofaAbsence, #41): judged by the file's own record sources.mofa, which must fit the file's generated_at. `absence`
+ * 'none' → "not_listed"; 'dated' → "not_listed" with the reason it is not the latest (refresh_failed / fetch_too_old);
+ * 'unknown' → status "unknown". `reason` uses the codes of cdcFreshness; `fetched` = the download time, '' when not
+ * readable. Places WITH an entry are not touched by this: their level is what the file says.
+ */
+export function mofaListing(warnings, now = Date.now()) {
+  const m = mofaAbsence(warnings, now);
+  if (!m.check) return { absence: 'unknown', reason: 'fetch_time_unknown', fetched: '' };
+  const fetched = Number.isFinite(m.at) ? isoTaipei(warnings.sources.mofa.fetched_at) : '';
+  return { absence: m.absence, reason: recordVerdict(m.check, !!fetched)[1], fetched };
 }
 
 /** Download name: `<base>-<export day, Taipei>.csv`, plus `-cdc-stale` / `-cdc-unknown` when the CDC part is not
@@ -113,6 +135,7 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
   const wState = W ? 'ok' : (state.warnings === 'malformed' ? 'malformed' : 'load_failed');
   const aState = A ? 'ok' : (state.alerts === 'malformed' ? 'malformed' : 'load_failed');
   const fresh = cdcFreshness(meta, now, A);
+  const mList = W ? mofaListing(W, now) : null;
   const regionOf = (key, L) => (key === 'Other' ? labels(L === 'en' ? en : zh, 'region_Other') : (W?.regions?.[key]?.[L] || key));
   const disease = (n, L) => clean(A?.diseases?.[n]?.[L] || n);
   const mofaText = (lv, src, L) => {
@@ -122,23 +145,28 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
     return W?.levels?.[lv]?.[L] || labels(dict, `mofa_full_${lv}`);
   };
   const cdcText = (lv, L) => (lv ? A?.levels?.[lv]?.[L] || labels(L === 'en' ? en : zh, `cdc_full_${lv}`) : labels(L === 'en' ? en : zh, 'cdc_full_0'));
-  const statusText = (L, status, reason) => {
+  // `src` 'mofa': a reason whose wording names its source has a MOFA wording too (csv_rs_mofa_<reason>)
+  const statusText = (L, status, reason, src = '') => {
     const dict = L === 'en' ? en : zh;
     const s = labels(dict, `csv_st_${status}`);
-    return reason ? `${s}${labels(dict, 'csv_st_sep')}${labels(dict, `csv_rs_${reason}`)}` : s;
+    const why = reason ? (src && labels(dict, `csv_rs_${src}_${reason}`)) || labels(dict, `csv_rs_${reason}`) : '';
+    return why ? `${s}${labels(dict, 'csv_st_sep')}${why}` : s;
   };
 
   return [...dests].sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0)).map((d) => {
     const w = obj(d.w);
     // ---- MOFA / MAC
-    const mStatus = !W ? 'unavailable' : w ? 'ok' : 'not_listed';
-    const mReason = !W ? `warnings_${wState}` : '';
+    // no entry in a file whose own download record shows no successful download is unknown, not "not listed"; an
+    // older successful download keeps "not_listed" and says why it is not the latest (same rule as the quick check)
+    const mStatus = !W ? 'unavailable' : w ? 'ok' : mList.absence === 'unknown' ? 'unknown' : 'not_listed';
+    const mReason = !W ? `warnings_${wState}` : w ? '' : mList.reason;
     const mSource = w ? (w.source === 'mac' ? 'mac' : 'mofa') : '';
     const mLevel = w ? lv4(w.level) : null;
     const mMax = w ? lv4(w.max_level) : null;
     const mScope = !w ? '' : mLevel != null ? 'national' : mMax != null ? 'areas_only' : '';
     const srcInfo = w ? obj(W?.sources?.[mSource]) : null;
-    const mChecked = srcInfo ? (isoTaipei(srcInfo.fetched_at) || day(srcInfo.confirmed)) : '';
+    // when the source was read: of a place without an entry, the MOFA download its absence is judged by
+    const mChecked = srcInfo ? (isoTaipei(srcInfo.fetched_at) || day(srcInfo.confirmed)) : W && !w ? mList.fetched : '';
     const mUrl = w && typeof w.url === 'string' && /^https:\/\//.test(w.url) ? w.url : '';
 
     // ---- Taiwan CDC
@@ -175,7 +203,7 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
       w ? (mLevel == null ? (mMax != null ? labels(en, 'mofa_regional_only') : '') : mofaText(mLevel, mSource, 'en')) : '',
       lvLabel('zh'), lvLabel('en'),
       allDiseases.map((n) => disease(n, 'en')).join(SEP),
-      statusText('zh', mStatus, mReason), statusText('en', mStatus, mReason),
+      statusText('zh', mStatus, mReason, 'mofa'), statusText('en', mStatus, mReason, 'mofa'),
       statusText('zh', cStatus, cReason), statusText('en', cStatus, cReason),
       basis, basis ? labels(zh, basisKey) : '', basis ? labels(en, basisKey) : '',
     ];

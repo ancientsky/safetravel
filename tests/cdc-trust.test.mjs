@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import {
   alertsFreshness, alertsUsable, alertsShapeOk, cdcSourceState, cdcRecordCheck, CDC_CLOCK_SKEW_MIN, cdcDatasetAbsence, mofaAbsence, isoTime, parseDay,
 } from '../web/js/util.js';
-import { cdcFreshness, csvFileName, csvRows, CSV_COLUMNS, isoTaipei } from '../web/js/trip-csv.js';
+import { cdcFreshness, csvFileName, csvRows, CSV_COLUMNS, isoTaipei, mofaListing } from '../web/js/trip-csv.js';
 import { buildModel } from '../web/js/trip-data.js';
 
 const NOW = Date.parse('2026-12-20T12:00:00+08:00');
@@ -176,34 +176,61 @@ for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 
   check('r6 epidemics listed in meta degraded', ep(good(), ['epidemics']) === 'dated', '');
   check('r6 epidemics no record / no meta.json', cdcDatasetAbsence({ sources: {} }, 'epidemics', NOW).absence === 'unknown' && cdcDatasetAbsence(null, 'epidemics', NOW).absence === 'unknown', '');
 }
+// the MOFA columns of the trip CSV for a place without an entry (GL) and one with (JP), exported at `now`
+function mofaCsv(w, now) {
+  const dests = [{ iso: 'GL', nameZh: '格陵蘭', nameEn: 'Greenland', region: 'Other', w: null },
+    { iso: 'JP', nameZh: '日本', nameEn: 'Japan', region: 'AsiaPacific', w: w && !Array.isArray(w.countries) && w.countries?.JP ? { source: 'mofa', level: 1, max_level: 1 } : null }];
+  const rows = Object.fromEntries(csvRows(dests, { warnings: w, alerts: null, meta: null, state: {}, now }).map((x) => [x[1], x]));
+  const col = (r, c) => String(r[CSV_COLUMNS.indexOf(c)]);
+  const pick = (r) => ({ status: col(r, 'mofa_status'), reason: col(r, 'mofa_reason'), lv: ['mofa_level', 'mofa_level_max', 'mofa_scope'].map((c) => col(r, c)).join(','),
+    checked: col(r, 'mofa_source_checked_at'), zh: col(r, 'mofa_status_zh'), en: col(r, 'mofa_status_en') });
+  return { gl: pick(rows.GL), jp: pick(rows.JP) };
+}
 // MOFA travel warnings follow the same rule through warnings.json's own record, sources.mofa (no attempted_at there)
 {
   const mrec = (patch = () => {}) => { const r = { url: 'https://www.boca.gov.tw/sp-trwa-list-1.html', rss: 'x', fetched_at: t8(NOW - H), items: 260, ok: true }; patch(r); return r; };
   const W = (r, countries = { JP: { level: 1 } }) => ({ generated_at: genFor(r), sources: { mofa: r }, countries });
   const abs = (w) => mofaAbsence(w, NOW).absence;
   const MOFA = [
-    ['trusted', W(mrec()), 'none'],
-    ['ok missing', W(mrec((r) => { delete r.ok; })), 'unknown'],
-    ['ok "true"', W(mrec((r) => { r.ok = 'true'; })), 'unknown'],
-    ['ok null', W(mrec((r) => { r.ok = null; })), 'unknown'],
-    ['ok false, past download (reused)', W(mrec((r) => { r.ok = false; r.fetched_at = t8(NOW - 5 * H); })), 'dated'],
-    ['ok true, 30 h old', W(mrec((r) => { r.fetched_at = t8(NOW - 30 * H); })), 'dated'],
-    ['ok true, 25 h old', W(mrec((r) => { r.fetched_at = t8(NOW - 25 * H); })), 'none'],
-    ['ok missing, 30 h old', W(mrec((r) => { delete r.ok; r.fetched_at = t8(NOW - 30 * H); })), 'unknown'],
-    ['fetched_at empty (never downloaded)', W(mrec((r) => { r.fetched_at = ''; })), 'unknown'],
-    ['fetched_at empty, ok false', W(mrec((r) => { r.fetched_at = ''; r.ok = false; })), 'unknown'],
-    ['fetched_at a date only', W(mrec((r) => { r.fetched_at = '2026-12-20'; })), 'unknown'],
-    ['fetched_at 2 h ahead of this device', W(mrec((r) => { r.fetched_at = t8(NOW + 2 * H); })), 'unknown'],
-    [`fetched_at ${CDC_CLOCK_SKEW_MIN - 1} min ahead (clock tolerance)`, W(mrec((r) => { r.fetched_at = t8(NOW + (CDC_CLOCK_SKEW_MIN - 1) * 60e3); })), 'none'],
-    ['no sources.mofa', { generated_at: t8(NOW), sources: { mac: { manual: true } }, countries: { JP: { level: 1 } } }, 'unknown'],
-    ['no sources', { generated_at: t8(NOW), countries: { JP: { level: 1 } } }, 'unknown'],
-    ['record is a string', W('ok'), 'unknown'],
-    ['countries not an object', { generated_at: t8(NOW), sources: { mofa: mrec() }, countries: [] }, 'unknown'],
-    ['empty file, trusted', W(mrec(), {}), 'none'],
-    ['empty file, reused', W(mrec((r) => { r.ok = false; }), {}), 'unknown'],
-    ['no warnings.json', null, 'unknown'],
+    ['trusted', W(mrec()), 'none', 'not_listed', ''],
+    ['ok missing', W(mrec((r) => { delete r.ok; })), 'unknown', 'unknown', 'download_unconfirmed'],
+    ['ok "true"', W(mrec((r) => { r.ok = 'true'; })), 'unknown', 'unknown', 'download_unconfirmed'],
+    ['ok null', W(mrec((r) => { r.ok = null; })), 'unknown', 'unknown', 'download_unconfirmed'],
+    ['ok false, past download (reused)', W(mrec((r) => { r.ok = false; r.fetched_at = t8(NOW - 5 * H); })), 'dated', 'not_listed', 'refresh_failed'],
+    ['ok true, 30 h old', W(mrec((r) => { r.fetched_at = t8(NOW - 30 * H); })), 'dated', 'not_listed', 'fetch_too_old'],
+    ['ok true, 25 h old', W(mrec((r) => { r.fetched_at = t8(NOW - 25 * H); })), 'none', 'not_listed', ''],
+    ['ok missing, 30 h old', W(mrec((r) => { delete r.ok; r.fetched_at = t8(NOW - 30 * H); })), 'unknown', 'unknown', 'download_unconfirmed'],
+    ['fetched_at empty (never downloaded)', W(mrec((r) => { r.fetched_at = ''; })), 'unknown', 'unknown', 'fetch_time_unknown'],
+    ['fetched_at empty, ok false', W(mrec((r) => { r.fetched_at = ''; r.ok = false; })), 'unknown', 'unknown', 'fetch_time_unknown'],
+    ['fetched_at a date only', W(mrec((r) => { r.fetched_at = '2026-12-20'; })), 'unknown', 'unknown', 'fetch_time_unknown'],
+    ['fetched_at 2 h ahead of this device', W(mrec((r) => { r.fetched_at = t8(NOW + 2 * H); })), 'unknown', 'unknown', 'fetch_time_future'],
+    [`fetched_at ${CDC_CLOCK_SKEW_MIN - 1} min ahead (clock tolerance)`, W(mrec((r) => { r.fetched_at = t8(NOW + (CDC_CLOCK_SKEW_MIN - 1) * 60e3); })), 'none', 'not_listed', ''],
+    ['no sources.mofa', { generated_at: t8(NOW), sources: { mac: { manual: true } }, countries: { JP: { level: 1 } } }, 'unknown', 'unknown', 'fetch_time_unknown'],
+    ['no sources', { generated_at: t8(NOW), countries: { JP: { level: 1 } } }, 'unknown', 'unknown', 'fetch_time_unknown'],
+    ['record is a string', W('ok'), 'unknown', 'unknown', 'fetch_time_unknown'],
+    ['countries not an object', { generated_at: t8(NOW), sources: { mofa: mrec() }, countries: [] }, 'unknown', 'unknown', 'fetch_time_unknown'],
+    ['empty file, trusted', W(mrec(), {}), 'none', 'not_listed', ''],
+    ['empty file, reused', W(mrec((r) => { r.ok = false; }), {}), 'unknown', 'unknown', 'refresh_failed'],
+    ['no warnings.json', null, 'unknown', 'unavailable', 'warnings_load_failed'],
   ];
   for (const [name, w, want] of MOFA) check(`mofa ${name}`, abs(w) === want, `${abs(w)} (want ${want})`);
+  // the trip CSV writes the same verdict in its MOFA columns (trip-csv.js mofaListing): a place without an entry is
+  // "not_listed" only with a successful download on record (the reason says when it is not the latest), else
+  // "unknown"; its level cells are empty either way, and a place WITH an entry keeps what the file says
+  for (const [name, w, want, status, reason] of MOFA) {
+    const { gl, jp } = mofaCsv(w, NOW);
+    const at = isoTime(w?.sources?.mofa?.fetched_at);
+    const checked = Number.isFinite(at) && at >= Date.UTC(2016, 0, 1) && status !== 'unavailable' && !Array.isArray(w.countries) ? t8(at) : '';
+    check(`mofa CSV ${name}`, gl.status === status && gl.reason === reason && gl.lv === ',,' && gl.checked === checked
+      && (status === 'unavailable' || (gl.status === 'unknown') === (want === 'unknown')), JSON.stringify({ gl, want: [status, reason, checked] }));
+    const labelOk = status === 'unavailable' ? /^未取得：/.test(gl.zh)
+      : (status === 'unknown' ? /^無法判定/.test(gl.zh) && /^Cannot be determined/.test(gl.en) : /^已取得，未列入/.test(gl.zh))
+        && (reason === 'fetch_too_old' ? /外交部資料/.test(gl.zh) && /MOFA download/.test(gl.en) && !/疾管署|CDC/.test(gl.zh + gl.en) : true)
+        && !!reason === /：/.test(gl.zh) && !!reason === /: /.test(gl.en);
+    check(`mofa CSV ${name}: labels`, labelOk, JSON.stringify(gl));
+    if (w && w.countries && !Array.isArray(w.countries) && w.countries.JP) check(`mofa CSV ${name}: a listed place keeps its level`, jp.status === 'ok' && jp.reason === '' && jp.lv.startsWith('1,'), JSON.stringify(jp));
+  }
+  check('mofa CSV listing: future says why', mofaListing(W(mrec((r) => { r.fetched_at = t8(NOW + 2 * H); })), NOW).reason === 'fetch_time_future', '');
   check('mofa future says why', mofaAbsence(W(mrec((r) => { r.fetched_at = t8(NOW + 2 * H); })), NOW).why === 'future', '');
   check('mofa dated keeps the download time', mofaAbsence(W(mrec((r) => { r.ok = false; r.fetched_at = t8(NOW - 5 * H); })), NOW).at === NOW - 5 * H, '');
 }
@@ -269,6 +296,10 @@ for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 
     check(`r7 ${odd}: stamp`, st.failed && st.unverified && st.at === null, JSON.stringify(st));
     check(`r7 ${odd}: outbreak news`, cdcDatasetAbsence({ sources: { epidemics: rr } }, 'epidemics', now).absence === 'unknown', '');
     check(`r7 ${odd}: MOFA`, mofaAbsence(warn(gen, { fetched_at: odd, ok: true }), now).absence === 'unknown', '');
+    {
+      const { gl } = mofaCsv(warn(gen, { fetched_at: odd, ok: true }), now);
+      check(`r7 ${odd}: MOFA CSV`, gl.status === 'unknown' && gl.reason === 'fetch_time_unknown' && gl.checked === '' && gl.lv === ',,', JSON.stringify(gl));
+    }
     // the file's own publish time is odd: not a valid alerts.json, the levels are unavailable (never 0)
     {
       const r = { url: 'https://www.cdc.gov.tw/x', fetched_at: t8(now - H), ok: true, degraded: false };
@@ -328,6 +359,14 @@ for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 
   check('r7 MOFA record later than its own file', mofaAbsence(warn(oldGen, { fetched_at: t8(NOW - H), ok: true }), NOW).absence === 'unknown', '');
   check('r7 MOFA file without a publish time', mofaAbsence({ sources: { mofa: { fetched_at: t8(NOW - H), ok: true } }, countries: { JP: { level: 1 } } }, NOW).absence === 'unknown', '');
   check('r7 MOFA one publish', mofaAbsence(warn(t8(NOW - 50 * M), { fetched_at: t8(NOW - H), ok: true }), NOW).absence === 'none', '');
+  {
+    const older = mofaCsv(warn(oldGen, { fetched_at: t8(NOW - H), ok: true }), NOW).gl;
+    const noGen = mofaCsv({ sources: { mofa: { fetched_at: t8(NOW - H), ok: true } }, countries: { JP: { level: 1 } } }, NOW).gl;
+    const one = mofaCsv(warn(t8(NOW - 50 * M), { fetched_at: t8(NOW - H), ok: true }), NOW).gl;
+    check('r7 MOFA CSV: record later than its own file', older.status === 'unknown' && older.reason === 'download_unconfirmed', JSON.stringify(older));
+    check('r7 MOFA CSV: file without a publish time', noGen.status === 'unknown' && noGen.reason === 'download_unconfirmed', JSON.stringify(noGen));
+    check('r7 MOFA CSV: one publish', one.status === 'not_listed' && one.reason === '' && one.checked === t8(NOW - H), JSON.stringify(one));
+  }
 }
 // the record check on its own: a non-object record never vouches
 check('null record', !cdcRecordCheck(null, NOW).trusted && !cdcRecordCheck(undefined, NOW).trusted, 'trusted');

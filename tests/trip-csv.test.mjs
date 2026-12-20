@@ -20,6 +20,8 @@ const alerts = {
   },
 };
 const warnings = {
+  // one publish: the file is written after the MOFA download it records (a record later than its file vouches for nothing)
+  generated_at: '2026-12-19T16:46:40+08:00',
   regions: { AsiaPacific: { zh: '亞太地區', en: 'Asia-Pacific' }, NorthAmerica: { zh: '北美地區', en: 'North America' } },
   levels: { 0: { zh: '未發布旅遊警示分級', en: 'No warning issued' }, 1: { zh: '第一級：灰色提醒', en: 'Level 1: Grey – be aware' }, 2: { zh: '第二級：黃色注意', en: 'Level 2: Yellow – exercise caution' } },
   sources: { mofa: { fetched_at: '2026-12-19T08:46:27Z', ok: true }, mac: { confirmed: '2026-02-02', manual: true } },
@@ -79,6 +81,46 @@ assert.equal(nz.cdc_status_en, 'Obtained, not listed (level 0)');
 // MOFA areas only; MAC row with its confirmed date
 assert.deepEqual([ok.by.KR.mofa_level, ok.by.KR.mofa_level_max, ok.by.KR.mofa_scope, ok.by.KR.mofa_level_en], ['', '2', 'areas_only', 'No nationwide level']);
 assert.deepEqual([ok.by.HK.mofa_source, ok.by.HK.mofa_level, ok.by.HK.mofa_source_checked_at, ok.by.HK.mofa_level_zh], ['mac', '3', '2026-02-02', '橙色燈號：避免非必要旅行']);
+
+// MOFA columns of a place WITHOUT an entry in warnings.json (JP removed; its row comes from alerts.json): the file's
+// own download record decides, by the rule of the quick-check page. Level cells are empty in every case, never 0
+{
+  const without = (patch = (w) => w) => {
+    const w = structuredClone(warnings);
+    delete w.countries.JP;
+    return run({ warnings: patch(w) || w, alerts, meta, state: { warnings: 'ok', alerts: 'ok' } }).by;
+  };
+  const M = (x) => [x.mofa_status, x.mofa_reason, x.mofa_source, x.mofa_level, x.mofa_level_max, x.mofa_scope, x.mofa_source_checked_at];
+  // a successful download on record, under 26 h old at export → not listed, with the time of that download
+  const cur = without();
+  assert.deepEqual(M(cur.JP), ['not_listed', '', '', '', '', '', '2026-12-19T16:46:27+08:00']);
+  assert.deepEqual([cur.JP.mofa_status_zh, cur.JP.mofa_status_en], ['已取得，未列入（等級 0）', 'Obtained, not listed (level 0)']);
+  assert.deepEqual(M(cur.US).slice(0, 2), ['ok', ''], 'a listed place is not touched');
+  // the last update failed, or the last successful download is 26 h old or more → still not listed, and says why
+  const failed = without((w) => { w.sources.mofa.ok = false; });
+  assert.deepEqual(M(failed.JP).slice(0, 2), ['not_listed', 'refresh_failed']);
+  const old = without((w) => { w.sources.mofa.fetched_at = '2026-12-18T10:00:00+08:00'; });
+  assert.deepEqual(M(old.JP), ['not_listed', 'fetch_too_old', '', '', '', '', '2026-12-18T10:00:00+08:00']);
+  assert.match(old.JP.mofa_status_zh, /^已取得，未列入（等級 0）：外交部資料最後一次成功下載已超過 26 小時/);
+  assert.match(old.JP.mofa_status_en, /: last successful MOFA download is more than 26 hours old/);
+  // no successful download on record → unknown, never "not listed"
+  for (const [name, patch, reason, checked] of [
+    ['ok not a boolean', (w) => { w.sources.mofa.ok = 'true'; }, 'download_unconfirmed', '2026-12-19T16:46:27+08:00'],
+    ['no fetched_at', (w) => { delete w.sources.mofa.fetched_at; }, 'fetch_time_unknown', ''],
+    ['02-30', (w) => { w.sources.mofa.fetched_at = '2026-02-30T11:00:00+08:00'; }, 'fetch_time_unknown', ''],
+    ['24:00', (w) => { w.sources.mofa.fetched_at = '2026-12-18T24:00:00+08:00'; }, 'fetch_time_unknown', ''],
+    ['later than the export', (w) => { w.sources.mofa.fetched_at = '2026-12-19T20:00:00+08:00'; w.generated_at = '2026-12-19T20:00:10+08:00'; }, 'fetch_time_future', '2026-12-19T20:00:00+08:00'],
+    ['no record', (w) => { delete w.sources.mofa; }, 'fetch_time_unknown', ''],
+    ['file published before the download it records', (w) => { w.generated_at = '2026-12-16T16:46:40+08:00'; }, 'download_unconfirmed', '2026-12-19T16:46:27+08:00'],
+    ['file without a publish time', (w) => { delete w.generated_at; }, 'download_unconfirmed', '2026-12-19T16:46:27+08:00'],
+  ]) {
+    const r = without(patch);
+    assert.deepEqual(M(r.JP), ['unknown', reason, '', '', '', '', checked], name);
+    assert.match(r.JP.mofa_status_zh, /^無法判定（資料中沒有此地，但無法確認下載成功）：/, name);
+    assert.deepEqual([r.US.mofa_status, r.US.mofa_reason, r.US.mofa_level], ['ok', '', '1'], `${name}: listed place`);
+    assert.deepEqual([r.JP.cdc_status, r.JP.cdc_level_max], ['ok', '1'], `${name}: the CDC columns are judged on their own`);
+  }
+}
 
 // not obtained: alerts.json failed to load → CDC cells empty, status unavailable + reason, never 0
 for (const [st, reason] of [['load_failed', 'alerts_load_failed'], ['malformed', 'alerts_malformed']]) {
