@@ -531,12 +531,13 @@ def zero_state(doc_ok: bool, rec, empty: bool, ref: str | None, max_age_h: float
     - "ok": the download record `rec` vouches for the data at the publish time `ref` (record_vouches: ok is True, not
       reused, readable times not after the publish time beyond CLOCK_SKEW_MIN, fetched_at under `max_age_h` old) — an
       empty list is a real "none" (目前沒有 / None at present);
-    - "dated": usable data that is not vouched for (reused after a failed update, old, or a record that does not confirm
-      the download) with a readable download time not after the publish time — an empty list reads "none in the data of
-      <time>, not confirmed as current";
+    - "dated": usable data that is not vouched for (reused after a failed update, or old) whose record still shows a
+      successful download (record_shows_download, #41 r6) at a readable time not after the publish time — an empty list
+      reads "none in the data of <time>, not confirmed as current";
     - "unknown": no readable data, an EMPTY snapshot nobody vouches for (reused, never downloaded, no record, a record
-      that does not confirm the download or with a time after the publish time), or populated data without a usable
-      download time where a list is empty — "cannot be determined" + the official page.
+      that does not confirm the download or with a time after the publish time), or populated data whose record shows no
+      successful download (ok not a boolean, unreadable / inconsistent times, #41 r6) or has no usable download time
+      where a list is empty — "cannot be determined" + the official page.
     """
     from datetime import timedelta
     if not doc_ok:
@@ -548,9 +549,32 @@ def zero_state(doc_ok: bool, rec, empty: bool, ref: str | None, max_age_h: float
     now = _record_time(ref) if ref else None
     # a download time after the publish time cannot date anything (#41 r5)
     at = _md_hm(rec["fetched_at"]) if fetched is not None and (now is None or fetched <= now + timedelta(minutes=CLOCK_SKEW_MIN)) else ""
-    if empty or not at:
+    if empty or not at or not record_shows_download(rec, now):
         return "unknown", ""
     return "dated", at
+
+
+def record_shows_download(rec, now=None) -> bool:
+    """util.js cdcRecordCheck().recorded (#41 r6), apart from the time checks zero_state already makes: the record at
+    least shows a successful download at fetched_at (an old one, or one followed by a failed attempt: ok False). `ok`
+    must be a boolean, `degraded` a boolean when present, `attempted_at` readable when present, not more than
+    CLOCK_SKEW_MIN before fetched_at and (with `now`, the build time) not after now + CLOCK_SKEW_MIN. Without that, a list missing a place is "cannot be determined", not "none in the
+    data of <time>"."""
+    from datetime import timedelta
+    if not isinstance(rec, dict) or not isinstance(rec.get("ok"), bool):
+        return False
+    if "degraded" in rec and not isinstance(rec["degraded"], bool):
+        return False
+    fetched = _record_time(rec.get("fetched_at"))
+    if fetched is None:
+        return False
+    if rec.get("attempted_at") is not None:
+        attempted = _record_time(rec["attempted_at"])
+        if attempted is None or fetched > attempted + timedelta(minutes=CLOCK_SKEW_MIN):
+            return False
+        if now is not None and attempted > now + timedelta(minutes=CLOCK_SKEW_MIN):
+            return False
+    return True
 
 
 def cdc_zero_state(meta: dict, alerts) -> tuple[str, str]:

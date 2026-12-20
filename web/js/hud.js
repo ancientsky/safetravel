@@ -1,6 +1,7 @@
 // Header HUD (clock, stat tiles, freshness), legend, and flight HUD.
 import {
   state, levelOf, warnLevel, warnPartial, mofaMode, activeHubs, hubData, levelsKnown, CDC_LEVELS_URL,
+  levelsFilterable,
 } from './state.js';
 import {
   t, fmtNum, fmtDateTime, fmtRelative, fmtDay, levelShort, getLang, wLevelShort,
@@ -62,6 +63,8 @@ export function renderTiles(node, { animate = false } = {}) {
   const counts = { ...derivedCounts(), ...(meta?.counts || {}) };
   // alerts.json missing or incomplete: the level counts are unknown ("—"), not 0 or meta.json's figures (#41)
   if (!levelsKnown()) ['countries_with_alerts', 'level3', 'level2', 'level1'].forEach((k) => { counts[k] = null; });
+  // … and a 0 from data with no successful download on record is unknown too (#41 r6)
+  else if (!levelsFilterable()) ['countries_with_alerts', 'level3', 'level2', 'level1'].forEach((k) => { if (!counts[k]) counts[k] = null; });
   if (state.data.epidemics && counts.epidemic_items == null) counts.epidemic_items = state.data.epidemics.items.length;
   // The level tiles are also the Health-layer level filter, like the legend (same state.filter): tap one to
   // highlight that level, "Countries w/ alerts" shows them all again. The digest counts are not for travellers or
@@ -245,6 +248,7 @@ export function renderLegend(node) {
   // levels unknown (alerts.json missing or incomplete): no counts, a notice and Taiwan CDC's own list (#41)
   const known = levelsKnown();
   if (!known) [0, 1, 2, 3].forEach((l) => { counts[l] = null; });
+  else if (!levelsFilterable()) [0, 1, 2, 3].forEach((l) => { if (!l || !counts[l]) counts[l] = null; }); // #41 r6: places without a row are unknown
   const rows = [3, 2, 1].map((l) => levelRow(l, `lvl-${l}`, levelShort(l), counts[l], state.filter)).join('');
   const unknown = known ? '' : `<p class="legend-unknown" role="status" data-testid="legend-levels-failed">${esc(t('m_levels_failed'))} <a href="${
     esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a></p>`;

@@ -4131,9 +4131,10 @@ async function run(browser) {
     assert(news.paused && news.items > 0 && !/目前沒有/.test(news.text), `news ${JSON.stringify({ ...news, text: news.text.slice(0, 100) })}`);
     assert(pop.every((p) => p.ok), `reused populated ${JSON.stringify(pop)}`);
     assert(recState.rec && recState.same && !recState.notice, `recovery ${JSON.stringify(recState)}`);
-    assert(/lvl-2/.test(unv.badge) && /cannot be confirmed/.test(unv.notice) && /In the data of (\d\d-\d\d )?\d\d:\d\d/.test(unvNone), `meta 500 + full file ${JSON.stringify({ unv, unvNone: unvNone.slice(0, 160) })}`);
+    // #41 r6: with no download record at all a place without a row is "cannot be determined", no longer a dated none
+    assert(/lvl-2/.test(unv.badge) && /cannot be confirmed/.test(unv.notice) && /Cannot be determined \(it cannot be confirmed that the advisory levels were downloaded/.test(unvNone) && !/In the data of/.test(unvNone), `meta 500 + full file ${JSON.stringify({ unv, unvNone: unvNone.slice(-220) })}`);
     assert(!errs.length, errs[0]);
-    return `12 empty cases (reused / never / meta 500 × role × lang) unknown on card, home, search; news L2+ paused (${news.items}); reused populated: L2 kept + "reused ${kept}"; meta 500 + full file: L2 + "cannot be confirmed", dated none; retry → L2 in place`;
+    return `12 empty cases (reused / never / meta 500 × role × lang) unknown on card, home, search; news L2+ paused (${news.items}); reused populated: L2 kept + "reused ${kept}"; meta 500 + full file: L2 + "cannot be confirmed", missing level "cannot be determined" (r6); retry → L2 in place`;
   });
 
   await check('#41 r4 board + map: a reused empty snapshot keeps the flights, pauses L2+ and shows the CDC link (no 0); the map tiles read "—" and the panel "unknown"; a reused populated snapshot filters with a "reused" bar', async () => {
@@ -4291,7 +4292,7 @@ async function run(browser) {
     return `${R5_KINDS.length} records × 2 roles/langs + 4 via alerts.json source × 2: card / home / search "cannot be determined"; wording: future = "later than this device's clock", unconfirmed = "cannot confirm the download"; control: real "none"`;
   });
 
-  await check('#41 r5 full file with a future / unconfirmed record: levels kept and marked (m.html card + home, zh + en, 390 px), a missing level is "cannot be confirmed" or dated, the "Update" button never says "latest"; board: rows + L2+ filter with a "later than this device\'s clock" bar, empty file → filter paused, no 0; map panel and freshness pill: no plain "none"', async () => {
+  await check('#41 r5 full file with a future / unconfirmed record: levels kept and marked (m.html card + home, zh + en, 390 px), a missing level is "cannot be confirmed" / "cannot be determined" (r6), the "Update" button never says "latest"; board: rows kept, L2+ filter paused (r6) with a "later than this device\'s clock" bar, empty file → filter paused, no 0; map panel and freshness pill: no plain "none"', async () => {
     r5Gen = Date.now();
     const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const pm = await ctx.newPage();
@@ -4322,7 +4323,8 @@ async function run(browser) {
     }
     const why = (o) => (o.k.startsWith('ok') ? 'unverified' : 'future');
     const bad = out.filter((o) => !/lvl-2/.test(o.l2.badge) || !o.l2.notice.startsWith(`levels-${why(o)}`) || /^(目前沒有|None)/.test(o.none) || !/無法確認目前的疾管署資料是否為最新|cannot be confirmed that the Taiwan CDC data shown is the latest/.test(o.note) || o.wide
-      || (why(o) === 'future' ? !/無法確認（資料時間晚於本裝置時鐘|Cannot be confirmed \(the data time is later than this device’s clock/.test(o.none) : !/的資料中|In the data of/.test(o.none)));
+      // #41 r6: with no successful download on record a missing level is "cannot be determined", not dated
+      || (why(o) === 'future' ? !/無法確認（資料時間晚於本裝置時鐘|Cannot be confirmed \(the data time is later than this device’s clock/.test(o.none) : !/無法判定（無法確認分級資料是否下載成功|Cannot be determined \(it cannot be confirmed that the advisory levels were downloaded/.test(o.none)));
     // board (arrivals.html): full file + future record → filtered by L2 with a "later than this device's clock" bar;
     // empty file → both rows kept, the filter paused, the CDC link, no 0
     const pb = await ctx.newPage();
@@ -4360,13 +4362,133 @@ async function run(browser) {
       pill: document.querySelector('#freshness')?.dataset.state || '', pillText: document.querySelector('#freshness')?.textContent || '' }));
     await ctx.close();
     assert(!bad.length, `full file: ${JSON.stringify(bad)}`);
-    assert(bFull.rows === 'b2' && bFull.bar === 'stale' && /later than this device’s clock/.test(bFull.text) && !/Taiwan CDC update failed/.test(bFull.text), `board full + future ${JSON.stringify(bFull)}`);
+    // #41 r6: no successful download on record → the L2+ filter is paused (both flights, no count), the bar says why
+    assert(bFull.rows === 'b1,b2' && bFull.bar === 'stale' && bFull.l2 === '' && /later than this device’s clock/.test(bFull.text) && /filter is paused/.test(bFull.text) && !/Taiwan CDC update failed/.test(bFull.text), `board full + future ${JSON.stringify(bFull)}`);
     assert(bEmpty.rows === 'b1,b2' && bEmpty.bar === 'failed' && /晚於本裝置時鐘/.test(bEmpty.text) && /cdc\.gov\.tw/.test(bEmpty.link) && bEmpty.l2 === '', `board empty + future ${JSON.stringify(bEmpty)}`);
     assert(bUnv.rows === 'b1,b2' && bUnv.bar === 'failed' && /cannot be confirmed that the levels were downloaded/.test(bUnv.text), `board empty + unconfirmed ${JSON.stringify(bUnv)}`);
     assert(/Cannot be confirmed/.test(panel.none) && !/^Taiwan CDC does not list/.test(panel.none) && panel.badge !== 'None' && /later than this device’s clock/.test(panel.stamp)
       && panel.pill === 'future' && /ahead of this clock/.test(panel.pillText), `map panel / pill ${JSON.stringify(panel)}`);
     assert(!errs.length, errs[0]);
     return `m.html: ${out.length} cases L2 kept + levels-future / levels-unverified, missing level "cannot be confirmed" / dated, Update never "latest"; board: future bar + filter, empty → paused (zh + en); map panel "Cannot be confirmed", pill "future"`;
+  });
+
+  // ---- round 6, group A (#41 r6, with #46 #56): a FULL alerts.json whose download record shows no successful download
+  // (ok missing / "true", also when old or reused, or a time later than this device's clock) is no evidence that a
+  // place WITHOUT a row has no notice: the card / search say "level unknown" / "cannot be determined", the officer home
+  // and the board pause the L2+ filter (a flight from such a place must not vanish as level 0) and show no count; a
+  // record that shows a past successful download (ok false / old) still dates the "none". The epidemics record decides
+  // the "no outbreak news" sentence, and a flight snapshot dated later than this device's clock is never "no flights".
+  await check('#41 r6 unconfirmed record + full file: place without a row = "level unknown" on card / search (zh + en, 390 px), officer home + board L2+ filter paused with no count, news L2+ filter paused; ok:false / old record still dated; epidemics record decides "no news"; future flight snapshot → no "no flights", L2 count "—"', async () => {
+    r5Gen = Date.now();
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const errs = [];
+    let alertsRec = r5Rec('fresh');
+    let epiRec = r5Rec('fresh');
+    let flightsAhead = 0;
+    const now0 = Date.now();
+    const recOf = (k) => {
+      const r = r5Rec('fresh');
+      if (k === 'ok-missing') delete r.ok;
+      else if (k === 'ok-string') r.ok = 'true';
+      else if (k === 'old-okmissing') { delete r.ok; r.fetched_at = t8(now0 - 30 * 3600000); r.attempted_at = t8(now0 - 30 * 3600000 - 4000); }
+      else if (k === 'deg-okmissing') { delete r.ok; r.degraded = true; }
+      else if (k === 'future-2h') { r.fetched_at = t8(now0 + 2 * 3600000); r.attempted_at = r.fetched_at; }
+      else if (k === 'reused') { r.ok = false; r.degraded = true; r.fetched_at = t8(now0 - 5 * 3600000); }
+      return r;
+    };
+    await ctx.route('**/data/alerts.json*', (r) => jsonRoute(r5Full())(r));
+    await ctx.route('**/data/meta.json*', (r) => jsonRoute({ generated_at: t8(r5Gen), degraded: [], sources: { alerts: alertsRec, epidemics: epiRec } })(r));
+    await ctx.route('**/data/arrivals.json*', (r) => {
+      const d = mDoc({ flights: flightsAhead ? [] : [['n1', 'BR 1', 20, r4NoRow], ['b2', 'CI 2', 25, l2iso]] });
+      if (flightsAhead) { const a = t8(Date.now() + flightsAhead); d.generated_at = a; d.tdx_updated = a; }
+      return jsonRoute(d)(r);
+    });
+    await ctx.route('**/data/epidemics-recent.json*', (r) => jsonRoute({ generated_at: t8(Date.now()), days: 60, since: '2026-01-01', details_dir: 'epidemics/', items: [] })(r));
+    const pm = await ctx.newPage();
+    pm.on('pageerror', (e) => errs.push(e.message));
+    let v = 0;
+    const card = async (role, lang) => {
+      await pm.goto(new URL(`m.html?role=${role}&lang=${lang}&v=r6c${v++}#/c/${r4NoRow}`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('[data-testid="country-card"] .c-block', { timeout: 10000 });
+      await pm.waitForSelector('[data-testid="country-card"] [data-testid="news-none"]', { timeout: 10000 }).catch(() => {});
+      return pm.evaluate(() => {
+        const b = document.querySelector('[data-testid="country-card"] .c-block');
+        return { badge: b.querySelector('.c-level .badge')?.textContent || '', text: b.textContent.replace(/\s+/g, ' '), news: document.querySelector('[data-testid="country-card"] [data-testid="news-none"]')?.textContent || '' };
+      });
+    };
+    const officer = async (lang) => {
+      await pm.goto(new URL(`m.html?role=officer&lang=${lang}&v=r6o${v++}#/`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('#view-home .m-sec .f-stamp, #view-home [data-testid="risky-unconfirmed"]', { timeout: 10000 });
+      await pm.waitForTimeout(300);
+      return pm.evaluate(() => {
+        const s = document.querySelector('#view-home .m-sec');
+        return { unconfirmed: !!s.querySelector('[data-testid="risky-unconfirmed"]'), rows: [...s.querySelectorAll('.f-list li')].length, text: s.textContent.replace(/\s+/g, ' ') };
+      });
+    };
+    const board = async (lang) => {
+      await pm.evaluate(() => localStorage.setItem('safetravel.arrivals.cfg', JSON.stringify({ risk: true, win: 60 })));
+      await pm.goto(new URL(`arrivals.html?lang=${lang}&v=r6b${v++}`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('#arrivals .arr-row, #arrivals .arr-empty', { timeout: 15000 });
+      await pm.waitForTimeout(300);
+      return pm.evaluate(() => {
+        const l2 = document.querySelector('[data-testid="arrivals-l2"]');
+        const bar = document.querySelector('[data-testid="arrivals-levels-failed"]');
+        return { rows: [...document.querySelectorAll('#arrivals .arr-row')].map((r) => r.dataset.id).sort().join(), l2: l2.hidden ? '' : l2.textContent.trim(),
+          bar: bar.hidden ? '' : bar.textContent, paused: bar.dataset.paused || '', empty: document.querySelector('#arrivals .arr-empty')?.textContent || '' };
+      });
+    };
+    const news = async () => {
+      await pm.goto(new URL(`m.html?role=public&lang=zh&v=r6n${v++}#/news`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('[data-nrisk="1"]', { timeout: 10000 });
+      await pm.click('[data-nrisk="1"]');
+      await pm.waitForSelector('[data-testid="news-filter-paused"], #view-news .m-empty', { timeout: 5000 });
+      return pm.evaluate(() => ({ paused: !!document.querySelector('[data-testid="news-filter-paused"]'), text: document.querySelector('#view-news').textContent.replace(/\s+/g, ' ') }));
+    };
+    const UNKNOWN_CARD = /無法判定（無法確認分級資料是否下載成功|Cannot be determined \(it cannot be confirmed that the advisory levels were downloaded|無法確認（資料時間晚於本裝置時鐘|Cannot be confirmed \(the data time is later/;
+    const NONE = /目前沒有|None at the moment|的資料中疾管署未列出|In the data of|未列出此地的旅遊疫情建議（不代表|does not list a travel health notice for this destination \(|無建議（待確認）|No notice \(unconfirmed\)/;
+    const bad = [];
+    for (const [k, lang] of [['ok-missing', 'zh'], ['ok-string', 'en'], ['old-okmissing', 'zh'], ['deg-okmissing', 'en'], ['future-2h', 'zh']]) {
+      alertsRec = recOf(k);
+      const c = await card('public', lang);
+      const o = await officer(lang);
+      const b = await board(lang);
+      await pm.goto(new URL(`m.html?role=public&lang=${lang}&v=r6s${v++}#/`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('#view-home .m-sec', { timeout: 10000 });
+      await pm.fill('#m-q', lang === 'en' ? 'Isle of Man' : '馬恩島');
+      await pm.waitForSelector(`#m-results li[data-iso="${r4NoRow}"]`, { timeout: 5000 });
+      const sr = (await pm.locator(`#m-results li[data-iso="${r4NoRow}"]`).first().textContent()).replace(/\s+/g, ' ');
+      const ok = /等級不明|Level unknown/.test(c.badge) && UNKNOWN_CARD.test(c.text) && !NONE.test(c.text) && /等級不明|Level unknown/.test(sr) && !NONE.test(sr)
+        && o.unconfirmed && b.rows === 'b2,n1' && b.l2 === '' && b.paused === '1' && /篩選暫停|filter is paused/.test(b.bar);
+      if (!ok) bad.push({ k, lang, c: { badge: c.badge, text: c.text.slice(0, 300) }, sr, o: { u: o.unconfirmed, text: o.text.slice(0, 160) }, b });
+    }
+    alertsRec = recOf('ok-missing');
+    const nw = await news();
+    // controls: a record that shows a past successful download dates the "none" and filters; a trusted one is plain
+    alertsRec = recOf('reused');
+    const reusedCard = await card('public', 'zh');
+    const reusedBoard = await board('zh');
+    alertsRec = recOf('fresh');
+    const freshCard = await card('public', 'en');
+    const freshBoard = await board('en');
+    // the epidemics record decides "no outbreak news" (alerts trusted): plain / dated / unknown
+    const epi = {};
+    for (const k of ['fresh', 'reused', 'ok-missing', 'future-2h']) { epiRec = recOf(k); epi[k] = (await card('public', 'zh')).news; }
+    epiRec = recOf('fresh');
+    // a flight snapshot dated 3 days ahead of this device: never "no flights" / "0 risky flights"
+    flightsAhead = 72 * 3600000;
+    const fo = await officer('zh');
+    const fb = await board('en');
+    flightsAhead = 0;
+    await ctx.close();
+    assert(!bad.length, `unconfirmed record + full file: ${JSON.stringify(bad)}`);
+    assert(nw.paused && !/目前沒有/.test(nw.text), `news L2+ filter ${JSON.stringify(nw)}`);
+    assert(/無建議（待確認）/.test(reusedCard.badge) && /的資料中疾管署未列出此地/.test(reusedCard.text) && reusedBoard.rows === 'b2' && /1/.test(reusedBoard.l2), `reused control ${JSON.stringify({ reusedCard, reusedBoard })}`);
+    assert(/No notice/.test(freshCard.badge) && /does not list a travel health notice/.test(freshCard.text) && freshBoard.rows === 'b2' && freshBoard.bar === '', `fresh control ${JSON.stringify({ freshCard, freshBoard })}`);
+    assert(/^近 60 天沒有此地的疫情快訊/.test(epi.fresh) && /^依 .* 的疫情資料，近 60 天沒有/.test(epi.reused) && /^無法判定近 60 天/.test(epi['ok-missing']) && /^無法判定近 60 天/.test(epi['future-2h']), `epidemics record ${JSON.stringify(epi)}`);
+    assert(!/沒有來自第二級以上地區的班機/.test(fo.text) && /晚於本裝置時鐘/.test(fo.text), `officer home, future flight snapshot ${JSON.stringify(fo)}`);
+    assert(!/No flights from level 2\+|No flights in this/.test(fb.empty) && fb.l2.endsWith('—'), `board, future flight snapshot ${JSON.stringify(fb)}`);
+    assert(!errs.length, errs[0]);
+    return '5 unconfirmed records (zh/en): card + search "level unknown", officer home + board filter paused, no count; news filter paused; reused → dated + filtered; fresh → plain; epidemics plain / dated / unknown ×2; future flight snapshot: no "no flights", L2 "—"';
   });
 
   // #53: an English reader is told which text is a machine translation and which is the Chinese original shown because

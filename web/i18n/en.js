@@ -714,4 +714,18 @@ export default {
   // #53: an AI overview held for a person's review (not the same as one being regenerated)
   ov_held_chip: 'AI overview awaiting review',
   spot_ov_held: 'Awaiting review',
+  // #41 r6: the download record shows no successful download (ok not true/false, unreadable / future times): a place
+  // without a row is unknown, never "none" / 0; filters on the levels are paused; outbreak news "none" follows the
+  // epidemics download record
+  levels_none_unconfirmed: 'Cannot be determined (it cannot be confirmed that the advisory levels were downloaded; this does not mean there is no notice. Check the Taiwan CDC website)',
+  m_risky_unconfirmed: 'It cannot be confirmed that the advisory levels were downloaded, so flights from Level 2+ areas cannot be identified; see all flights.',
+  arr_levels_paused_unverified: ({ time }) => `It cannot be confirmed that the levels were downloaded (site data ${time}): flight levels are for reference only, the Level 2+ filter is paused and all flights are listed. Check levels on the Taiwan CDC website:`,
+  arr_levels_paused_future: ({ time }) => `The time of the levels (${time}) is later than this device’s clock, so they cannot be confirmed: flight levels are for reference only, the Level 2+ filter is paused and all flights are listed. Check the device time; levels on the Taiwan CDC website:`,
+  m_news_filter_paused_unconfirmed: 'It cannot be confirmed that the advisory levels were downloaded, so the "Level 2+ countries" filter is paused and all news is listed.',
+  m_news_none_dated: ({ time }) => `In the outbreak data of ${time}, no outbreak news for this destination in the last 60 days; the data is not the latest and may have changed. Check the Taiwan CDC website.`,
+  m_news_none_unknown: 'Cannot be determined whether there is outbreak news for this destination in the last 60 days (it cannot be confirmed that the outbreak data was downloaded; this does not mean there is none). Check the Taiwan CDC website.',
+  m_news_none_all_dated: ({ time }) => `In the outbreak data of ${time}, no outbreak news in the last 60 days; the data is not the latest and may have changed.`,
+  m_news_none_all_unknown: 'Cannot be determined whether there is outbreak news in the last 60 days (it cannot be confirmed that the outbreak data was downloaded; this does not mean there is none). Check the Taiwan CDC website.',
+  arr_time_future: 'data time later than this device’s clock',
+  arr_time_future_bar: ({ time }) => `The flight data time (${time}) is later than this device’s clock, so it cannot be confirmed as current. Check the device time and the airport's own displays.`,
 };

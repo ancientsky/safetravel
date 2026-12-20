@@ -276,7 +276,12 @@ export function cdcRecordCheck(s, now = Date.now(), listed = false) {
   const ageH = Number.isFinite(at) ? Math.max(0, (now - at) / 3.6e6) : null;
   const old = ageH != null && ageH >= ALERTS_STALE_HOURS;
   const why = future ? 'future' : old ? 'old' : reused ? 'reused' : !confirmed ? 'unverified' : '';
-  return { at, attempted, ageH, failed, reused, future, why, trusted: !why };
+  // #41 r6: does the record at least show a successful download at `at` (now or earlier), even an old one or one
+  // followed by a failed attempt? Only then is a place without a row "none in the data of <time>"; otherwise a
+  // missing row is unknown, never 0 (ok not a boolean, unreadable / inconsistent / future times)
+  const recorded = typeof s?.ok === 'boolean' && Number.isFinite(at) && !future && (!hasAtt || Number.isFinite(attempted))
+    && !(s && 'degraded' in s && typeof s.degraded !== 'boolean') && !(at > attempted + SKEW_MS);
+  return { at, attempted, ageH, failed, reused, future, why, trusted: !why, recorded };
 }
 /**
  * How old are the advisory levels on screen (#41, #48), and may an empty answer be trusted (#41 r4, r5)?
@@ -290,6 +295,10 @@ export function cdcRecordCheck(s, now = Date.now(), listed = false) {
  * `trusted` is THE rule for "none" / 0 on every page (and in pipeline/published.py for the pages without JavaScript):
  * cdcRecordCheck(...).trusted. Without a record nothing is trusted. Otherwise `why` says why not: 'old', 'reused',
  * 'future' or 'unverified' (see cdcRecordCheck; a publish time with no record is 'unverified', or 'future').
+ * `absence` (#41 r6) = what a place WITHOUT a row in a usable file means: 'none' (trusted: a real "no notice", 0),
+ * 'dated' (the record shows a past successful download: "none in the data of <time>"), 'unknown' (the record does not
+ * show any successful download — ok not a boolean, no / unreadable / inconsistent / future times, no record at all:
+ * "cannot be determined", never 0, and a level filter must not drop such a place).
  */
 export function alertsFreshness(meta, alerts, now = Date.now()) {
   const fromMeta = isObj(meta?.sources?.alerts);
@@ -298,14 +307,15 @@ export function alertsFreshness(meta, alerts, now = Date.now()) {
     const c = cdcRecordCheck(s, now, fromMeta && Array.isArray(meta.degraded) && meta.degraded.includes('alerts'));
     const unknown = !Number.isFinite(c.at);
     return { stale: unknown || c.ageH >= ALERTS_STALE_HOURS, unknown, at: c.at, ageH: c.ageH, failed: c.failed, reused: c.reused,
-      future: c.future, basis: unknown ? 'none' : 'fetched', trusted: c.trusted, why: c.why };
+      future: c.future, basis: unknown ? 'none' : 'fetched', trusted: c.trusted, why: c.why,
+      absence: c.trusted ? 'none' : c.recorded ? 'dated' : 'unknown' };
   }
   const at = recordTime(alerts?.generated_at);
   const unknown = !Number.isFinite(at);
   const ageH = unknown ? null : Math.max(0, (now - at) / 3.6e6);
   const future = at > now + SKEW_MS;
   return { stale: unknown || ageH >= ALERTS_STALE_HOURS, unknown, at, ageH, failed: false, reused: false, future,
-    basis: unknown ? 'none' : 'published', trusted: false, why: future ? 'future' : 'unverified' };
+    basis: unknown ? 'none' : 'published', trusted: false, why: future ? 'future' : 'unverified', absence: 'unknown' };
 }
 /**
  * Can this alerts.json answer "which level is X?" at all (#41)? It must pass alertsShapeOk, and an EMPTY one (no
@@ -316,4 +326,17 @@ export function alertsFreshness(meta, alerts, now = Date.now()) {
 export function alertsUsable(meta, alerts, now = Date.now()) {
   if (!alertsShapeOk(alerts)) return false;
   return Object.keys(alerts.countries).length > 0 || alertsFreshness(meta, alerts, now).trusted;
+}
+
+/**
+ * The download record of one more Taiwan CDC dataset (#41 r6), e.g. 'epidemics' (meta.json sources.epidemics, also
+ * listed in meta.json `degraded`), judged by cdcRecordCheck: what an EMPTY answer from that dataset means ("no outbreak
+ * news for this place"): 'none' (trusted), 'dated' (a past successful download at `at`) or 'unknown' (no record, meta.json
+ * missing, or a record that does not show a successful download). `at` = the download time (NaN when unknown).
+ */
+export function cdcDatasetAbsence(meta, key, now = Date.now()) {
+  const s = isObj(meta?.sources?.[key]) ? meta.sources[key] : null;
+  if (!s) return { absence: 'unknown', at: NaN, why: 'unverified' };
+  const c = cdcRecordCheck(s, now, Array.isArray(meta.degraded) && meta.degraded.includes(key));
+  return { absence: c.trusted ? 'none' : c.recorded ? 'dated' : 'unknown', at: c.at, why: c.why };
 }

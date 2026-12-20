@@ -6,14 +6,14 @@
 // index (places.js) only when a view needs them. Every data string is escaped (esc) before it reaches innerHTML.
 import {
   state, levelOf, groupAlerts, warnLevel, warningOf, warnAreasAbove, levelsKnown, setAlerts, levelsState, levelsTime, CDC_LEVELS_URL,
-  noneKey, levelsUnvouched, unvouchedKey,
+  noneKey, levelsUnvouched, unvouchedKey, levelsFilterable,
 } from './state.js';
 import {
   setLang, getLang, isEn, t, applyStatic, bindData, countryName, countryAltName, diseaseName, levelShort, levelFull,
   levelInstruction, badge, wbadge, wLevelShort, wLevelFull, fmtDay, pick,
 } from './i18n.js';
 import {
-  $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, syncUrlLang, alertsShapeOk,
+  $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, syncUrlLang, alertsShapeOk, cdcDatasetAbsence,
 } from './util.js';
 import {
   findPlaces, placeName, COUNTRY_ALIASES, popRank, placeRank, placesState, followPlaces,
@@ -252,7 +252,8 @@ function needArrivals(force = false) {
 const lvlBadge = (iso, cls = '') => {
   const l = levelOf(iso);
   // a zero from a snapshot that is not trusted (old / reused, #41 r4) is not a plain "no notice"
-  const key = !levelsKnown() ? 'm_level_unknown' : levelsState() === 'ok' ? 'm_no_level' : 'm_no_level_unsure';
+  // … and with no successful download on record a missing row is unknown, not "no notice (unconfirmed)" (#41 r6)
+  const key = !levelsKnown() ? 'm_level_unknown' : levelsState() === 'ok' ? 'm_no_level' : !levelsFilterable() ? 'm_level_unknown' : 'm_no_level_unsure';
   return l ? badge(l, levelShort(l), cls) : `<span class="badge ${esc(cls)}">${esc(t(key))}</span>`;
 };
 const chip = (iso, extra = '') => `<button type="button" class="m-chip" data-iso="${esc(iso)}"><i class="dot lvl-${levelOf(iso)}" aria-hidden="true"></i>${
@@ -291,6 +292,19 @@ function noneText(key) {
   const { at } = levelsTime();
   return t(k, { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') });
 }
+/**
+ * "No outbreak news" (#41 r6): plain only when meta.json's epidemics download record is trusted; a past successful
+ * download dates it ("in the outbreak data of <time>"); no successful download on record (or no record) is "cannot be
+ * determined", never "none".
+ */
+function newsNone(key) {
+  const { absence, at } = cdcDatasetAbsence(state.data.meta, 'epidemics');
+  if (absence === 'none') return t(key);
+  if (absence === 'dated' && Number.isFinite(at)) return t(`${key}_dated`, { time: dayHm(at, Date.now()) });
+  return t(`${key}_unknown`);
+}
+/** A level count that may be a "0" only when a missing row is a real zero (#41 r6): else "—". */
+const levelCount = (n) => (n || levelsFilterable() ? n : '—');
 /** Link to the airport's own flight information (#42). */
 const officialFlights = (code = app.fcfg.airport) => `<a href="${esc(officialFlightsUrl(code))}" target="_blank" rel="noopener noreferrer" data-testid="m-flights-official">${esc(t('arr_official'))} ↗</a>`;
 /**
@@ -307,7 +321,7 @@ function flightStamp(now, extra = '') {
   }
   const s = arrivalsStale(arrivals, now);
   const failedNote = arrivalsFailedAt ? ` ${t('m_flights_retry_failed', { time: dayHm(arrivalsFailedAt, now) })}` : '';
-  if (s.unknown) return `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale" data-state="unknown">${esc(t('arr_time_unknown_bar') + failedNote)} ${officialFlights()} ${retry}${extra}</p>`;
+  if (s.unknown) return `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale" data-state="${s.future ? 'future' : 'unknown'}">${esc((s.future ? t('arr_time_future_bar', { time: dayHm(s.gen, now) }) : t('arr_time_unknown_bar')) + failedNote)} ${officialFlights()} ${retry}${extra}</p>`;
   if (s.stale) {
     return `<p class="f-stamp is-stale" role="status" data-testid="m-flights-stale" data-state="stale">${esc(t('arr_stale_bar', { time: dayHm(s.gen, now), ago: t('arr_ago', { n: s.ageMin }) }) + failedNote)} ${officialFlights()} ${retry}${extra}</p>`;
   }
@@ -430,7 +444,7 @@ const saveFcfg = () => storageSet(FCFG_KEY, JSON.stringify(app.fcfg));
 /** Flights in ±win minutes: arriving, arrived and (apart, never counted as either) cancelled. A risk filter while the
  *  levels are unknown is paused, not "nothing is risky". */
 function windowed(list, now, win = app.fcfg.win, risk = app.fcfg.risk) {
-  const lvlRisk = risk && levelsKnown();
+  const lvlRisk = risk && levelsFilterable(); // … or a record that shows no successful download (#41 r6)
   const rows = list.filter((f) => (!win || Math.abs(bestTime(f) - now) <= win * 60000) && (!lvlRisk || levelOf(f.country) >= 2));
   const live = rows.filter((f) => !isCancelled(f));
   const isUp = (f) => f.status !== 'arrived' && bestTime(f) >= now;
@@ -467,6 +481,8 @@ function renderHome() {
     else if (known.length && !known.includes(code)) {
       body = `${flightStamp(now)}<p class="m-empty m-fail" role="status" data-testid="risky-nodata">${esc(t('m_airport_nodata', { ap: airportLabel(code) }))}</p>`;
     } else if (!levelsKnown()) body = `${flightStamp(now)}<p class="m-empty m-fail" role="status" data-testid="risky-unknown">${esc(t('m_risky_unknown'))}</p>`;
+    // levels shown but no successful download on record: a flight from a place without a row is not "level 0" (#41 r6)
+    else if (!levelsFilterable()) body = `${flightStamp(now)}<p class="m-empty m-fail" role="status" data-testid="risky-unconfirmed">${esc(t('m_risky_unconfirmed'))}</p>`;
     else {
       const { up } = windowed(airportFlights(code), now, 60, true);
       const stale = arrivalsStale(arrivals, now).stale; // an old snapshot is no evidence that nothing risky is coming
@@ -479,8 +495,8 @@ function renderHome() {
     if (!levelsKnown()) parts.push(sec(t('m_sec_levels'), levelsFailed()));
     else {
       if (levelsState(now) === 'stale') parts.push(sec(t('m_sec_levels'), levelsStale()));
-      parts.push(sec(t('m_sec_l3'), levelList(l3), { sub: t('m_count', { n: l3.length }) }));
-      parts.push(sec(t('m_sec_l2'), levelList(l2), { sub: t('m_count', { n: l2.length }) }));
+      parts.push(sec(t('m_sec_l3'), levelList(l3), { sub: t('m_count', { n: levelCount(l3.length) }) }));
+      parts.push(sec(t('m_sec_l2'), levelList(l2), { sub: t('m_count', { n: levelCount(l2.length) }) }));
     }
   } else {
     // travellers (#68): the staff entry, a short row of popular destinations, the level lists behind one button
@@ -495,15 +511,15 @@ function renderHome() {
     else {
       const open = app.levelsOpen;
       parts.push(sec(t('m_sec_warn'), `${levelsNotice()}<button type="button" class="m-disclose" data-levels aria-expanded="${open}" aria-controls="m-levels" data-testid="levels-toggle">${
-        esc(t('m_levels_toggle', { l3: l3.length, l2: l2.length }))}<span class="caret" aria-hidden="true"></span></button>
-        <div id="m-levels" class="m-levels"${open ? '' : ' hidden'}><h3>${esc(t('m_sec_l3'))} <small>${esc(t('m_count', { n: l3.length }))}</small></h3>${levelList(l3)}
-        <h3>${esc(t('m_sec_l2'))} <small>${esc(t('m_count', { n: l2.length }))}</small></h3>${levelList(l2)}</div>`));
+        esc(t('m_levels_toggle', { l3: levelCount(l3.length), l2: levelCount(l2.length) }))}<span class="caret" aria-hidden="true"></span></button>
+        <div id="m-levels" class="m-levels"${open ? '' : ' hidden'}><h3>${esc(t('m_sec_l3'))} <small>${esc(t('m_count', { n: levelCount(l3.length) }))}</small></h3>${levelList(l3)}
+        <h3>${esc(t('m_sec_l2'))} <small>${esc(t('m_count', { n: levelCount(l2.length) }))}</small></h3>${levelList(l2)}</div>`));
     }
   }
   needRecent();
   const items = (recent?.items || []).slice(0, 3);
   parts.push(sec(t('m_sec_news'), !recent ? `<p class="m-empty">${esc(t('m_loading'))}</p>` : recent.failed ? newsFailed()
-    : items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(t('m_news_none_all'))}</p>`,
+    : items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty" data-testid="news-none">${esc(newsNone('m_news_none_all'))}</p>`,
   { more: `<button type="button" class="m-link-btn more" data-go="news">${esc(t('m_all_news'))} →</button>` }));
   node.innerHTML = parts.join('');
 }
@@ -611,7 +627,7 @@ function renderCard() {
   const items = threaded.slice(0, cut);
   if (items.some(({ it }) => Array.isArray(it.countries) && it.countries.length > 1)) needDetails(iso);
   const news = `<div class="c-block"><h3>${esc(t('m_news_country'))}</h3>${!recent ? `<p class="c-text">${esc(t('m_loading'))}</p>`
-    : recent.failed ? newsFailed('c-text') : items.length ? `<ul class="n-list">${items.map(({ it, role, of }) => newsItem(it, iso, role, of)).join('')}</ul>` : `<p class="c-text">${esc(t('m_news_none'))}</p>`}</div>`;
+    : recent.failed ? newsFailed('c-text') : items.length ? `<ul class="n-list">${items.map(({ it, role, of }) => newsItem(it, iso, role, of)).join('')}</ul>` : `<p class="c-text" data-testid="news-none">${esc(newsNone('m_news_none'))}</p>`}</div>`;
   const mapLink = `<a class="m-btn" href="./#/country/${esc(iso)}">${esc(t('m_on_map'))}</a>`;
   const tripLink = (cls = 'm-btn') => `<a class="${cls}" href="trip.html#${esc(iso)}" data-testid="card-trip">${esc(t('m_trip_full'))}</a>`;
   // travellers: what to do before the trip comes right after the two official ratings, before news and the map (#68)
@@ -647,9 +663,10 @@ function renderFlights() {
   if (airports.length && !airports.includes(app.fcfg.airport)) app.fcfg.airport = airports.includes('TPE') ? 'TPE' : airports[0];
   const { up, past, cancelled } = windowed(airportFlights(), now);
   const risky = windowed(airportFlights(), now, app.fcfg.win, false);
-  const known = levelsKnown();
-  const nRisk = [...risky.up, ...risky.past].filter((f) => levelOf(f.country) >= 2).length;
+  const known = levelsFilterable(); // the L2+ filter and its count need a successful download on record (#41 r6)
   const fresh = arrivalsStale(arrivals, now); // the board's rule: older than 2× the refresh interval + 5 min
+  const nRisk0 = [...risky.up, ...risky.past].filter((f) => levelOf(f.country) >= 2).length;
+  const nRisk = !nRisk0 && (fresh.stale || arrivals.failed) ? '—' : nRisk0; // no "0" from an unusable snapshot (#41 r6)
   const opts = (airports.length ? airports : [app.fcfg.airport]).map((code) => {
     const a = arrivals.airports?.[code];
     const name = a ? (isEn() ? a.name_en : a.name_zh) : code;
@@ -684,13 +701,15 @@ function renderNews() {
   const onlyRisk = !!app.newsRisk;
   // levels unknown: the level 2+ filter is paused — every item is listed with a notice, the choice is kept and applies
   // again once the levels load (#41); "none right now" only from loaded news and current levels
-  const paused = onlyRisk && !levelsKnown();
+  const paused = onlyRisk && !levelsFilterable(); // … also with no successful download on record (#41 r6)
   const items = (recent.items || []).filter((it) => !onlyRisk || paused || (Array.isArray(it.countries) ? it.countries : []).some((c) => levelOf(c) >= 2));
   let body;
   if (recent.failed) body = newsFailed();
   else {
     const list = items.length ? `<ul class="n-list">${items.map(newsItem).join('')}</ul>` : `<p class="m-empty">${esc(onlyRisk ? noneText('m_news_none_l2') : t('m_news_none_all'))}</p>`;
-    body = `${paused ? `${levelsFailed()}<p class="m-note" data-testid="news-filter-paused">${esc(t('m_news_filter_paused'))}</p>` : onlyRisk ? levelsNotice() : ''}${list}`;
+    const pausedNote = levelsKnown() ? `${levelsNotice()}<p class="m-note" data-testid="news-filter-paused">${esc(t('m_news_filter_paused_unconfirmed'))}</p>`
+      : `${levelsFailed()}<p class="m-note" data-testid="news-filter-paused">${esc(t('m_news_filter_paused'))}</p>`;
+    body = `${paused ? pausedNote : onlyRisk ? levelsNotice() : ''}${list}`;
   }
   node.innerHTML = `${viewHead('m_tab_news')}<div class="f-tools"><div class="seg" role="group" aria-label="${esc(t('m_news_filter'))}">
       <button type="button" data-nrisk="0" aria-pressed="${!onlyRisk}">${esc(t('m_news_all'))}</button>
