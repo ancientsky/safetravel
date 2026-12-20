@@ -314,9 +314,40 @@ def s7_degraded(base, site):
         first = (r.stdout.splitlines() or [""])[0]
         out.update(check_exit=r.returncode, check_line=first[:240],
                    check_ok=r.returncode == 1 and "cdc WARNING" in first and "reusing the snapshot" in first)
-    out["ok"] = out["brief_ok"] and out.get("check_ok", True)
-    out["threshold"] = "static-brief.html under 40 KB; a reused CDC snapshot makes --check WARNING naming cdc"
+        out.update(s7_arrivals(site))
+    out["ok"] = out["brief_ok"] and out.get("check_ok", True) and out.get("arrivals_ok", True)
+    out["threshold"] = ("static-brief.html under 40 KB; a reused CDC snapshot makes --check WARNING naming cdc; a flight "
+                        "snapshot whose per-airport counts do not match its rows makes the arrivals line INVALID")
     return out
+
+
+def s7_arrivals(site):
+    """Local only: the mirror serving a flight snapshot whose total is right but whose per-airport counts do not match
+    its rows (#49 r6) must read INVALID on the arrivals line; the same snapshot with correct counts reads OK."""
+    live = site.dir / "releases" / "a" / "data" / "arrivals.json"
+    fixture = ROOT / "data/raw/flights/probe3/tdx_fids_tpe.json"
+    r = subprocess.run([sys.executable, "-m", "pipeline", "arrivals", "--offline", str(fixture), "--shift-to-now",
+                        "--out", str(live)], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode or not live.exists():
+        return {"arrivals_ok": False, "arrivals_line": "could not build a flight snapshot: " + (r.stderr or r.stdout)[-200:]}
+
+    def line():
+        env = dict(os.environ, SAFETRAVEL_CONF="/dev/null", BASE=str(site.dir))
+        out = subprocess.run(["bash", str(ROOT / "scripts/mirror/safetravel-sync.sh"), "--check"], capture_output=True,
+                             text=True, env=env).stdout
+        return next((ln.strip() for ln in out.splitlines() if ln.startswith("  arrivals ")), "")
+    good = line()
+    doc = json.loads(live.read_text(encoding="utf-8"))
+    tpe = doc["airports"]["TPE"]
+    moved = min(5, tpe["flights"])
+    tpe["flights"] -= moved  # the total stays right: another airport claims the rows TPE gave up
+    doc["airports"]["KHH"] = {"name_zh": "高雄", "name_en": "Kaohsiung", "lat": 22.5771, "lon": 120.35, "flights": moved,
+                              "checkpoints": []}
+    live.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    bad = line()
+    live.unlink()
+    return {"arrivals_good_line": good[:160], "arrivals_line": bad[:200],
+            "arrivals_ok": good.split()[1:2] == ["OK"] and "INVALID" in bad and "do not match the rows" in bad}
 
 
 def deployed_version(base):
