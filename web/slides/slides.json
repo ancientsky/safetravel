@@ -20,7 +20,7 @@
       "until": "2027-02-26",
       "measure": {
         "bulletin_url": "https://www.cdc.gov.tw/Bulletin/Detail/OCxCVOizQZTsvryygPTnVw?typeId=9",
-        "bulletin_date": "2026-05-15",
+        "bulletin_date": "2026-11-24",
         "verified_by": "YL",
         "verified_on": "2026-11-24",
         "_note": "Temporary border measure (#63). The bulletin above extends it to 2027-02-26 (= until, Asia/Taipei). bulletin_date / verified_by / verified_on were filled in by the maintainer; a renewal needs a fresh check and new values. Before until: re-check; only when a new bulletin extends the measure, move until and replace bulletin_url / bulletin_date / verified_by / verified_on."
@@ -110,7 +110,7 @@
       "until": "2027-02-26",
       "measure": {
         "bulletin_url": "https://www.cdc.gov.tw/Bulletin/Detail/OCxCVOizQZTsvryygPTnVw?typeId=9",
-        "bulletin_date": "2026-05-15",
+        "bulletin_date": "2026-11-24",
         "verified_by": "YL",
         "verified_on": "2026-11-24",
         "_note": "Temporary border measure (#63). The bulletin above extends it to 2027-02-26 (= until, Asia/Taipei). bulletin_date / verified_by / verified_on were filled in by the maintainer; a renewal needs a fresh check and new values. Before until: re-check; only when a new bulletin extends the measure, move until and replace bulletin_url / bulletin_date / verified_by / verified_on."
