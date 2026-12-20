@@ -201,3 +201,36 @@ def test_travel_warning_repeat_is_held(conn):
                  (zh, bad))
     conn.commit()
     assert "w1" in mofa.held_translations(conn)
+
+
+# An opening phrase names the owner of the clause after its comma (In Vietnam, 45 cases ...). The English text was
+# split at every comma, so such a count had no owner and was never compared.
+LEADS = [
+    (S, "In Vietnam, 45 cases were reported.", True),
+    (S, "Thailand reported 45 cases and Vietnam 120. In Vietnam, 45 cases were children.", True),
+    (S, "Thailand reported 45 cases, and in Thailand, 120 were also reported.", True),
+    (S, "For Vietnam, the figure was 45.", True),
+    (S, "Across Thailand, 120 cases were logged.", True),
+    (Y, "In 2024, 45 cases were reported.", True),
+    (DIS, "For rubella, 120 cases were reported.", True),
+    (TWO, "In Vietnam, 45 cases were reported.", True),
+    # the right owner, the clause's own owner, lists, totals and spans still pass
+    (S, "In Thailand, 45 cases were reported; in Vietnam, 120 cases were reported.", False),
+    (S, "In Thailand, 45 cases were reported, and in Vietnam, 120.", False),
+    (S, "In Vietnam, Thailand's 45 cases drew attention.", False),
+    (S, "In Vietnam, 120 cases were reported, compared with 45 in Thailand.", False),
+    (S, "In Thailand and Vietnam, 45 and 120 cases were reported respectively.", False),
+    (S, "In Thailand, Vietnam and Laos, 45 cases were reported.", False),
+    (S, "In total, 165 cases were reported, 45 of them in Thailand.", False),
+    (S, "In 2 weeks, Vietnam reported 120 cases.", False),
+    (TWO, "In Laos, 45 cases were reported.", False),
+    (Y, "In 2024, 120 cases were reported, compared with 45 in 2025.", False),
+    (Y, "Since 2025, 120 cases have been reported.", False),
+    (DIS, "For measles, 120 cases were reported; for rubella, 45.", False),
+]
+
+
+@pytest.mark.parametrize("src,text,hold", LEADS, ids=[t[:44] for _s, t, _h in LEADS])
+def test_opening_phrase_owns_the_clause(src, text, hold):
+    for notes in (F.summary_notes(src, text, "en"), F.risk_notes(src, text)):
+        assert bool([n for n in notes if NOTE in n]) is hold, notes

@@ -773,7 +773,7 @@ def _pair_text(text: str, zh: bool) -> str:
                r"\b(?:(?:sero|geno|sub)?types?|levels?|phases?|grades?|stages?|categor(?:y|ies)|class|waves?|weeks?|"
                r"doses?|lineages?|clades?|groups?|No\.?)\s+\d+\b", " ", t, flags=0 if zh else re.I)
     if zh:
-        y, d =r"(?:(?:19|20)\d{2}\s*年)?", r"\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?"  # (3月120例: March, then 120)
+        y, d = r"(?:(?:19|20)\d{2}\s*年)?", r"\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?"  # (3月120例: March, then 120)
         t = re.sub(rf"{y}{d}(?:\s*[-–‒—~～至到]\s*{y}(?:\d{{1,2}}\s*月)?(?:\s*\d{{1,2}}(?!\d|\.\d)\s*日?(?![例人名件起國]))?)?",
                    " ", t)
         return re.sub(r"(?<![\d.])\d{1,2}\s*日(?!內|以內|以上|前|後|間|期間|起|齡)", " ", t)
@@ -870,12 +870,18 @@ def _en_outcome(sent: str, a: int, b: int) -> bool:
                 or re.search(r"(?:deaths?|death toll(?: of)?|fatalities|hospitali[sz]ations?)\s*[:=]?\s*$", sent[:a], re.I))
 
 
+# an opening phrase that names where / when / what the clause after its comma is about (In Vietnam, 45 cases ...)
+_EN_LEAD = re.compile(r"\s*(?:(?:and|but|while|whereas|meanwhile|elsewhere)\s+)?"
+                      r"(?:in|within|across|throughout|for|as for|during)\s", re.I)
+
+
 def _en_pairs(text: str, subjects: list[tuple[str, str]]) -> list[tuple[str, dict[str, tuple[str, str]]]]:
     """The same for an English text, with the subjects of its Chinese source: a number belongs to the one subject of
     each kind named in its part of the sentence (split at commas, semicolons, "and", "while", "but", "compared with").
-    A sentence that lists subjects of a kind together (Thailand and Vietnam reported 45 and 120) or says
-    "respectively" pairs nothing of that kind. A death / severe / hospitalised count with no place in its part takes
-    the place of the count right before it (Vietnam: 120 cases, 3 deaths), unless it is a total."""
+    An opening phrase (In Vietnam, 45 cases were reported) gives its subject to the part after its comma when that part
+    names none of that kind. A sentence that lists subjects of a kind together (Thailand and Vietnam reported 45 and
+    120) or says "respectively" pairs nothing of that kind. A death / severe / hospitalised count with no place in its
+    part takes the place of the count right before it (Vietnam: 120 cases, 3 deaths), unless it is a total."""
     t = _pair_text(text, False)
     out = []
     for sent in re.split(r"(?<=[.;!?])\s+|\n", t):
@@ -912,6 +918,23 @@ def _en_pairs(text: str, subjects: list[tuple[str, str]]) -> list[tuple[str, dic
                     if len(rxs) == 1:
                         rx, zh = next(iter(rxs.items()))
                         own[k] = (zh, rx)
+            lead = segs[segs.index(seg) - 1] if seg and not resp and segs.index(seg) else None
+            if lead and re.fullmatch(r",\s*", sent[lead[1]:seg[0]]) and _EN_LEAD.match(sent[lead[0]:lead[1]]):
+                # "In Vietnam, 45 cases were reported": an opening phrase gives its subject to the clause it opens
+                inl = [f for f in found if lead[0] <= f[0] < lead[1]]
+                rest = sent[lead[0]:lead[1]]
+                for f in sorted(inl, reverse=True):
+                    rest = rest[:f[0] - lead[0]] + " " + rest[f[1] - lead[0]:]
+                if not re.search(_NUM, rest):
+                    for k in {f[2] for f in inl} - lists - set(own):
+                        if any(f[2] == k and seg[0] <= f[0] < seg[1] for f in found):
+                            continue  # the clause names its own subjects of that kind (a list or a span of years)
+                        if k == "year" and any(_year_bound(sent, f[0], f[1]) for f in inl if f[2] == k):
+                            continue
+                        rxs = {f[4]: f[3] for f in inl if f[2] == k}
+                        if len(rxs) == 1:
+                            rx, zh = next(iter(rxs.items()))
+                            own[k] = (zh, rx)
             if prev and not resp and "place" not in own and "place" in prev[1] and not _YEAR.fullmatch(prev[2]) \
                     and _en_outcome(sent, m.start(), m.end()) \
                     and not any(prev[0] < f[0] < m.start() for f in found if f[2] == "place") \

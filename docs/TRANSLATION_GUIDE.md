@@ -89,7 +89,8 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
      the notice gives it: 泰國45例、越南120例 → "Thailand 120 cases, Vietnam 45" or "Vietnam: 45 cases"
      (`45 belongs to 泰國 in the Chinese source, to 越南 in the summary`; full translations too). Every mention is
      checked (round 8): "Thailand 45 cases, Vietnam 120. Vietnam's 45 cases were children." is held although the first
-     sentence is right; a repeat with no place beside it ("Of these 45 cases") passes, and a number the notice gives to
+     sentence is right, and so is "In Vietnam, 45 cases were reported." (an opening phrase owns the clause after its
+     comma); a repeat with no place beside it ("Of these 45 cases") passes, and a number the notice gives to
      two places (泰國45例、寮國45例) may go with either. A number naming a type or level (type 2, 第2級) is no count. A death, severe-case
      or hospital count written after a country's case count is that country's (越南120例,其中3例死亡 → "Thailand: 3
      deaths" is held); a total for the notice (共3例死亡) or a count after a list of countries is not compared. Leaving a place out,
