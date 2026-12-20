@@ -433,7 +433,8 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     const opts = (list.length ? list : [cfg.airport]).map((code) => {
       const a = data?.airports?.[code];
       const name = a ? (isEn() ? a.name_en : a.name_zh) : code;
-      const n = Number.isFinite(a?.flights) ? ` · ${a.flights}` : '';
+      // the rows the file carries for this airport, not its own count field (#49 r6: a forged file can disagree)
+      const n = a ? ` · ${(data?.flights || []).filter((f) => f.airport === code).length}` : '';
       return `<option value="${esc(code)}"${code === cfg.airport ? ' selected' : ''}>${esc(name)} ${esc(code)}${esc(n)}</option>`;
     }).join('');
     // the controls are rebuilt only when their markup changed (the 20 s re-render and the 60 s poll must not reset a

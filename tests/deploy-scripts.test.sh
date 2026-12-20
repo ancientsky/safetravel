@@ -250,7 +250,7 @@ badarr "an HTML error page served with 200" 'raw = "<!doctype html><title>502</t
 badarr "a truncated download" 'raw = json.dumps(d)[:400]' "is not valid JSON"
 badarr "an empty file" 'raw = ""' "is not valid JSON (empty file)"
 badarr "airports missing" 'del d["airports"]' "arrivals.json has no airports"
-badarr "airports empty" 'd["airports"] = {}' "arrivals.json has no airports" no
+badarr "airports empty" 'd["airports"] = {}' "arrivals.json has no airports"
 badarr "airports a list" 'd["airports"] = [1]' "arrivals.json has no airports"
 badarr "flights not a list" 'd["flights"] = {"TPE": rows}' "flights is not a list"
 badarr "a row without a flight number" 'rows[1]["flight"] = ""' "1 of 3 flight rows are unusable (first #1: no flight number)"
@@ -264,12 +264,12 @@ badarr "a row without an origin airport" 'rows[0]["from"] = ""' "(first #0: orig
 badarr "an unknown status" 'rows[0]["status"] = "kaboom"' "(first #0: status 'kaboom' unknown)"
 badarr "every flight 6 h in the past" 'for r in rows: r["scheduled"] = iso(G - datetime.timedelta(hours=6))[:16] + "+08:00"' "3 of 3 flight rows are unusable (first #0: time"
 badarr "every flight 3 days ahead" 'for r in rows: r["scheduled"] = iso(G + datetime.timedelta(days=3))[:16] + "+08:00"' "outside the window"
-badarr "airport counts disagree with the rows" 'd["airports"]["TPE"]["flights"] = 40' "airport flight counts (41) do not match the 3 flight rows"
-badarr "no flights at all (busy hour)" 'd["flights"] = []; d["airports"]["TPE"]["flights"] = 0; d["airports"]["TSA"]["flights"] = 0' "lists 0 flights in its window" no
-badarr "every flight cancelled" 'for r in rows: r["status"] = "cancelled"' "lists 3 flights, 3 of them cancelled" no
+badarr "airport counts disagree with the rows" 'd["airports"]["TPE"]["flights"] = 40' "airport flight counts do not match the rows: TPE says 40, rows 2"
+badarr "no flights at all (busy hour)" 'd["flights"] = []; d["airports"]["TPE"]["flights"] = 0; d["airports"]["TSA"]["flights"] = 0' "lists 0 flights at TPE in its window" no
+badarr "every flight cancelled" 'for r in rows: r["status"] = "cancelled"' "lists 2 flights at TPE, 2 of them cancelled" no
 badarr "no window" 'del d["window"]' "arrivals.json has no window"
 badarr "window reversed" 'd["window"] = {"from": d["window"]["to"], "to": d["window"]["from"]}' "is empty, reversed or longer than 24 h"
-badarr "window of yesterday around a fresh time" 'd["window"] = {k: iso(datetime.datetime.fromisoformat(v) - datetime.timedelta(days=1)) for k, v in d["window"].items()}; [r.update(scheduled=iso(datetime.datetime.fromisoformat(r["scheduled"]) - datetime.timedelta(days=1))) for r in rows]' "does not contain its own generated_at" no
+badarr "window of yesterday around a fresh time" 'd["window"] = {k: iso(datetime.datetime.fromisoformat(v) - datetime.timedelta(days=1)) for k, v in d["window"].items()}; [r.update(scheduled=iso(datetime.datetime.fromisoformat(r["scheduled"]) - datetime.timedelta(days=1))) for r in rows]' "does not contain its own generated_at"
 badarr "generated_at without a timezone" 'd["generated_at"] = d["generated_at"][:19]' "generated_at '"
 badarr "generated_at 3 h in the future" 'd["generated_at"] = d["tdx_updated"] = iso(G + datetime.timedelta(hours=3))' "generated_at" no
 badarr "tdx_updated not a time" 'd["tdx_updated"] = "yesterday"' "tdx_updated 'yesterday' is not an ISO time"
@@ -298,6 +298,57 @@ expect "valid flights again: OK" "$(mcheck)" "0 OK"
 arr 180; touch -d '3 hours ago' "$M/state/last_success"
 expect "sync itself 3 h old and arrivals stale: still CRITICAL" "$(mcheck)" "2 CRITICAL"
 
+echo "== safetravel-sync.sh --check: each airport's count against its own rows, not only the total (#49 r6)"
+touch "$M/state/last_success"
+# every case keeps the TOTAL right (sum of the airports' counts == number of rows); each breaks one per-airport fact
+badarr "counts swapped (TPE 1, TSA 2; rows 2 TPE + 1 TSA, total 3)" 'd["airports"]["TPE"]["flights"] = 1; d["airports"]["TSA"]["flights"] = 2' "do not match the rows: TPE says 1, rows 2, TSA says 2, rows 1"
+badarr "every row TPE while TSA claims 1 (total 3)" 'rows[2]["airport"] = "TPE"' "TPE says 2, rows 3, TSA says 1, rows 0"
+badarr "every row TSA while TPE claims 2 (total 3)" '[r.update(airport="TSA") for r in rows]' "TPE says 2, rows 0, TSA says 1, rows 3"
+badarr "TPE 100 / KHH 29 with 129 rows that are all TPE (total 129)" 'd["airports"] = {"TPE": ap("桃園", "Taoyuan", 100), "KHH": ap("高雄", "Kaohsiung", 29)}; d["flights"] = [row(i, -60 + i) for i in range(129)]' "KHH says 29, rows 0, TPE says 100, rows 129"
+arr 3 '[r.update(airport="TSA") for r in rows]'
+expect "…the same file with ARR_AIRPORT empty: still INVALID (the counts, not the airport)" "$(ARR_AIRPORT= mcheck)" "1 WARNING"
+badarr "a row whose airport is missing (total kept by TSA 2)" 'del rows[0]["airport"]; d["airports"]["TPE"]["flights"] = 1; d["airports"]["TSA"]["flights"] = 2' "(first #0: airport None not listed)"
+badarr "a row of an airport not listed (total kept)" 'rows[2]["airport"] = "RMQ"' "(first #2: airport 'RMQ' not listed)"
+badarr "a count as a string" 'd["airports"]["TPE"]["flights"] = "2"' "airport 'TPE' has no valid flight count"
+badarr "a count as a float" 'd["airports"]["TPE"]["flights"] = 2.0' "airport 'TPE' has no valid flight count"
+badarr "a count true (== 1 in Python)" 'd["airports"]["TSA"]["flights"] = True' "airport 'TSA' has no valid flight count"
+badarr "a negative count balanced by another (TPE 4, TSA -1)" 'd["airports"]["TPE"]["flights"] = 4; d["airports"]["TSA"]["flights"] = -1' "airport 'TSA' has no valid flight count"
+badarr "an airport key with a newline (TSA\\n)" 'd["airports"]["TSA\n"] = d["airports"].pop("TSA"); rows[2]["airport"] = "TSA\n"' "airport key 'TSA\\n' is not an IATA code"
+badarr "an origin with a newline (NRT\\n)" 'rows[0]["from"] = "NRT\n"' "(first #0: origin 'NRT\\n' is not an IATA code)"
+badarr "a time with a newline" 'rows[0]["scheduled"] += "\n"' "not ISO with a UTC offset"
+badarr "rows out of time order" 'rows.reverse()' "out of time order"
+badarr "a window longer than 24 h around its flights" 'd["window"]["from"] = iso(G - datetime.timedelta(hours=30))' "longer than 24 h"
+# the rest of the data contract: what the validator refuses, the mirror does not call usable (#49 r6)
+badarr "a row without from_zh" 'del rows[0]["from_zh"]' "(first #0: no from_zh)"
+badarr "a gate that is a number" 'rows[0]["gate"] = 5' "(first #0: gate 5 is not text)"
+badarr "codeshares not sorted" 'rows[0]["codeshares"] = ["Z 1", "A 1"]' "codeshares"
+badarr "a domestic origin (country TW)" 'rows[0]["country"] = "TW"' "a domestic flight (country TW)"
+badarr "latitude 200" 'rows[0]["lat"] = 200' "out of range"
+badarr "checkpoint E" 'rows[0]["checkpoint"] = "E"' "checkpoint 'E' not A-D"
+badarr "an airport without a name" 'd["airports"]["TSA"]["name_en"] = ""' "airport TSA has no name"
+badarr "no tdx_updated key" 'del d["tdx_updated"]' "has no tdx_updated"
+badarr "no quota" 'del d["quota"]' "has no quota"
+badarr "quota day outside its month" 'd["quota"]["day"] = "1999-01-01"' "is not a valid call counter"
+arr 3 'd["note"] = "added later"; rows[0]["belt_colour"] = "red"'
+expect "a key the contract does not know yet: the mirror still accepts it (its script is updated by hand)" "$(mcheck)" "0 OK"
+expect "…while the pipeline's validator refuses it (it must not publish one by mistake)" "$(vcheck "$ARR")" "errors"
+# ARR_MIN_FLIGHTS counts the flights of ARR_AIRPORT (the board's airport) that are not cancelled
+badarr "TPE's flights all cancelled, TSA's not" 'rows[0]["status"] = rows[1]["status"] = "cancelled"' "lists 2 flights at TPE, 2 of them cancelled (expected at least 1 that are not)" no
+arr 3 'rows[0]["status"] = rows[1]["status"] = "cancelled"'
+expect "…ARR_AIRPORT empty: every airport's flights count, OK" "$(ARR_AIRPORT= mcheck)" "0 OK"
+expect "…ARR_AIRPORT=TSA: OK" "$(ARR_AIRPORT=TSA mcheck)" "0 OK"
+badarr "TPE listed with 0 flights, all rows TSA (counts right)" 'd["airports"]["TPE"]["flights"] = 0; d["airports"]["TSA"]["flights"] = 3; [r.update(airport="TSA") for r in rows]' "lists 0 flights at TPE in its window" no
+arr 3 'd["airports"]["TPE"]["flights"] = 0; d["airports"]["TSA"]["flights"] = 3; [r.update(airport="TSA") for r in rows]'
+expect "…ARR_MIN_FLIGHTS=0 accepts it (structure only)" "$(ARR_MIN_FLIGHTS=0 mcheck)" "0 OK"
+# a correct multi-airport snapshot still passes, whatever ARR_AIRPORT says
+MULTI='d["airports"]["KHH"] = ap("高雄", "Kaohsiung", 1); rows.insert(2, row(3, 20, "KHH"))'
+arr 3 "$MULTI"
+expect "a correct TPE + TSA + KHH snapshot: OK" "$(mcheck)" "0 OK"
+expect "…and the pipeline's validator agrees" "$(vcheck "$ARR")" "ok"
+expect "…with ARR_AIRPORT empty: OK" "$(ARR_AIRPORT= mcheck)" "0 OK"
+expect "…with ARR_AIRPORT=KHH: OK" "$(ARR_AIRPORT=KHH mcheck)" "0 OK"
+arr 2
+
 echo "== safetravel-sync.sh: the sync keeps the last good arrivals.json; a step back is refused; recovery clears (#49)"
 sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only
 mkdir -p "$W/site/data" "$M/tmp"
@@ -315,7 +366,7 @@ fetch
 expect "a fresh but unusable download (every flight cancelled): the last good copy stays" "$(gdt "$M/state/arrivals.json")" "$good"
 if grep -q 'keeping the previous copy' "$W/flog"; then ok "…the sync says so"; else no "keep text" "$(cat "$W/flog")"; fi
 expect "…--check still WARNING while the good copy is in date (the refused download is named)" "$(mcheck)" "1 WARNING"
-if grep -qE '^  arrivals .*latest download rejected .*3 of them cancelled .*\(last good copy kept\)' "$W/log"; then ok "…naming the refused download and its reason"; else no "rejected text" "$(grep '^  arrivals' "$W/log")"; fi
+if grep -qE '^  arrivals .*latest download rejected .*2 of them cancelled .*\(last good copy kept\)' "$W/log"; then ok "…naming the refused download and its reason"; else no "rejected text" "$(grep '^  arrivals' "$W/log")"; fi
 printf '<html>Service Unavailable</html>' > "$PUB"
 fetch
 expect "an HTML error page: the last good copy stays" "$(gdt "$M/state/arrivals.json")" "$good"
@@ -501,6 +552,9 @@ agree() { # agree <label>: write status.json now and compare with --check run at
   if [ "${r#* }" = "${s%% *}" ] && [ "${s##* }" = "$a" ]; then ok "--check and status.json agree [$1]: $r / $s"; else no "agree [$1]" "--check '$r' arrivals '$a', status.json '$s'"; fi
 }
 agree "all fresh"; arr 180; agree "arrivals STALE"; rm -f "$ARR"; agree "arrivals MISSING"; arr 3 'raw = "{"'; agree "arrivals INVALID"; arr 2
+arr 3 'rows[2]["airport"] = "TPE"'; agree "arrivals per-airport counts wrong, total right (#49 r6)"
+if [ "$(astate)" = INVALID ]; then ok "…and both call it INVALID"; else no "per-airport agree" "$(grep '^  arrivals' "$W/log")"; fi
+arr 2
 gen meta.json 60 'd["degraded"] = ["alerts"]'; agree "cdc reused"; gen meta.json 60
 touch -d '3 hours ago' "$M/state/last_success"; agree "sync 3 h old (CRITICAL)"; touch "$M/state/last_success"
 # the sync line names a failed last attempt; the version line does not claim "same as the public site" when that
@@ -557,12 +611,22 @@ expect "…a refused download adds nothing" "$(wc -l < "$M/state/arrivals.histor
 expect "…kept to ARR_HISTORY_MAX lines" "$(wc -l < "$M/state/arrivals.history" | tr -d ' ')" "2"
 SAFETRAVEL_CONF=/dev/null BASE=$M bash "$ROOT/scripts/mirror/safetravel-sync.sh" --arrivals-history 3 >"$W/log" 2>&1
 if grep -q '^hour  snapshots  lowest  median  highest' "$W/log" && grep -q 'lowest count recorded: 2. ARR_MIN_FLIGHTS now: 1' "$W/log" \
-   && grep -q 'ARR_MIN_FLIGHTS=3 would have refused 1 of these 2 good snapshots' "$W/log" && grep -q 'less than 7 days recorded' "$W/log"; then
-  ok "--arrivals-history 3: counts per hour, the lowest, what ARR_MIN_FLIGHTS=3 would have refused, and 'not enough days yet'"
+   && grep -q 'ARR_MIN_FLIGHTS=3 would have refused 2 of these 2 good snapshots' "$W/log" && grep -q 'less than 7 days recorded' "$W/log" \
+   && grep -q '^flights not cancelled at TPE in the file' "$W/log"; then
+  ok "--arrivals-history 3: counts at TPE per hour (the airport ARR_MIN_FLIGHTS counts), the lowest, what ARR_MIN_FLIGHTS=3 would have refused, and 'not enough days yet'"
 else no "--arrivals-history" "$(cat "$W/log")"; fi
 rm -f "$M/state/arrivals.history"
 r=$(SAFETRAVEL_CONF=/dev/null BASE=$M bash "$ROOT/scripts/mirror/safetravel-sync.sh" --arrivals-history 2>&1)
 if [[ "$r" == "no record yet"* ]]; then ok "--arrivals-history with no record yet says so"; else no "history empty" "$r"; fi
+# a download whose per-airport counts do not match its rows (the total does) is refused like any INVALID file (#49 r6)
+rm -f "$M/state/arrivals."*
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 4; good=$(gdt "$PUB"); fetch
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 1 'rows[2]["airport"] = "TPE"'; fetch
+expect "a download with per-airport counts that do not match its rows (total right): the last good copy stays" "$(gdt "$M/state/arrivals.json")" "$good"
+expect "…it adds no line to the flight-count record (--arrivals-history never sees it as good)" "$(wc -l < "$M/state/arrivals.history" | tr -d ' ')" "1"
+r=$(mcheck); if [ "$r" = "1 WARNING" ] && grep -qE '^  arrivals .*latest download rejected .*do not match the rows: TPE says 2, rows 3, TSA says 1, rows 0 .*\(last good copy kept\)' "$W/log"; then ok "…--check names the refused download and the airports whose counts are wrong"; else no "per-airport rejected" "$r $(grep '^  arrivals' "$W/log")"; fi
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 0; good=$(gdt "$PUB"); fetch
+expect "…the next correct download clears it" "$(mcheck)" "0 OK"
 rm -f "$PUB" "$M/state/arrivals."* "$M/state/clock"; arr 2; touch "$M/state/last_success"
 
 echo "== safetravel-sync.sh status.json (what monitoring reads over HTTPS)"

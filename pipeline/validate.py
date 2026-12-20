@@ -10,8 +10,8 @@ TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2}
 ISO2 = re.compile(r"^[A-Z]{2}$")
 DETAIL_FILE = re.compile(r"^([A-Z]{2}|_global)\.json$")
 CDC_URL = re.compile(r"^https://([a-z0-9-]+\.)*cdc\.gov\.tw/")
-IATA = re.compile(r"^[A-Z]{3}$")
-TS_ARR = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?[+-]\d{2}:\d{2}$")  # arrivals.json: seconds optional, offset mandatory
+IATA = re.compile(r"^[A-Z]{3}\Z")  # \Z, not $: "TPE\n" is not a code (#49 r6, the mirror reads it the same way)
+TS_ARR = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?[+-]\d{2}:\d{2}\Z")  # arrivals.json: seconds optional, offset mandatory
 ARR_STATUS = ("arrived", "on_time", "early", "delayed", "changed", "cancelled", "other")
 
 
@@ -586,8 +586,14 @@ def check_arrivals(v: V, a):
     if v.keys(w + ".window", win, ["from", "to"]):
         v.pat(w, win["from"], TS_ARR, "window.from")
         v.pat(w, win["to"], TS_ARR, "window.to")
-        if _ts(win["from"]) and _ts(win["to"]) and _ts(win["from"]) >= _ts(win["to"]):
+        lo, hi, gen = _ts(win["from"]), _ts(win["to"]), _ts(a["generated_at"])
+        if lo and hi and lo >= hi:
             v.err(w, "window.from must be before window.to")
+        elif lo and hi and (hi - lo).total_seconds() > 86400:
+            v.err(w, "window longer than 24 h")
+        elif lo and hi and gen and not lo <= gen <= hi:
+            # a fresh generated_at around yesterday's flights (#49 r6: the mirror refuses it too)
+            v.err(w, "window does not contain generated_at")
     if v.keys(w + ".refresh_minutes", a["refresh_minutes"], ["day", "night"], ["night_until"]):
         for k in ("day", "night"):
             if (k in a["refresh_minutes"] and v.typ(w, a["refresh_minutes"][k], int, f"refresh_minutes.{k}")
@@ -613,6 +619,8 @@ def check_arrivals(v: V, a):
     if not isinstance(airports, dict):
         v.err(w, "airports must be an object")
         airports = {}
+    elif "TPE" not in airports:  # pipeline/arrivals.py always lists TPE, the board's default airport (#49 r6)
+        v.err(w, "airports does not list TPE")
     counts: dict[str, int] = {}
     for iata, ap in airports.items():
         aw = f"{w}.airports.{iata}"
@@ -668,7 +676,7 @@ def check_arrivals(v: V, a):
         v.pat(fw, f["from"], IATA, "from")
         if not f["flight"]:
             v.err(fw, "empty flight")
-        if isinstance(f["country"], str) and f["country"] and not ISO2.match(f["country"]):
+        if isinstance(f["country"], str) and f["country"] and not re.fullmatch(r"[A-Z]{2}", f["country"]):
             v.err(fw, f"country {f['country']!r} is not alpha-2")
         if f["country"] == "TW":
             v.err(fw, "domestic origin (country TW) must not be listed")

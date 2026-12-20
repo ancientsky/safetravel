@@ -150,7 +150,15 @@ Rules:
   `ON TIME` → on_time). `status_zh` / `status_en` keep the source wording split at the first Latin letter.
 - `airports`: every Taiwan airport with ≥ 1 international arrival anywhere in the fetched payload (so the selector is
   stable), plus TPE always. Short names from the table in `pipeline/arrivals.py`; coordinates from `airports.json`.
-  `flights` = count inside `window`.
+  `flights` = count inside `window`: for **each** airport, the number of rows whose `airport` is that code (not only
+  the sum over airports), and every row's `airport` is listed. The board's airport selector shows the number of rows
+  it has for the airport, not this field, so a file where the two disagree cannot show a wrong count (#49 r6).
+- The validator (`pipeline/validate.py check_arrivals`) also refuses a file without TPE, a `window` longer than 24 h or
+  one that does not contain `generated_at`, and codes or times with anything after them (a trailing newline). The
+  intranet mirror (`scripts/mirror/safetravel-sync.sh arrivals_problem`, docs/MIRROR.md) applies the same rules before
+  it publishes a download and in `--check` / `status.json`; it does not refuse a key the contract does not know (its
+  script is updated by hand), and adds what only a clock or the mirror knows (times in the future, a step back,
+  `ARR_AIRPORT`, `ARR_MIN_FLIGHTS`). `pipeline/tests/test_arrivals.py` holds the two to the same verdicts.
 - `flights` sorted by best time ascending. `quota` carries the guard counters forward (reset on a new month / day).
 - File size target < 150 KB.
 

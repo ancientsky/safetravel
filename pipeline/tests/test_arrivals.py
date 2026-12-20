@@ -583,3 +583,144 @@ def test_refresh_minutes_publish_the_night_hour_the_pages_use():
     v = validate.V()
     validate.check_arrivals(v, bad)
     assert any("night_until" in str(e) for e in v.errors)
+
+
+# ---------------------------------------------------------------- the mirror judges the same file the same way (#49 r6)
+SYNC = REPO / "scripts" / "mirror" / "safetravel-sync.sh"
+
+
+def mirror_problem(tmp_path, doc, airport="TPE", min_flights=1):
+    """What the intranet mirror (scripts/mirror/safetravel-sync.sh arrivals_problem, the one rule its sync, --check and
+    status.json use) says about doc, at the doc's own clock: '' = usable, else the reason."""
+    import subprocess
+    lib = tmp_path / "sync-lib.sh"
+    if not lib.exists():
+        text = SYNC.read_text(encoding="utf-8")
+        lib.write_text(text[:text.index('case "${1:-}" in')], encoding="utf-8")  # the functions only
+    f = tmp_path / "arrivals.json"
+    f.write_text(json.dumps(doc, ensure_ascii=False) if not isinstance(doc, str) else doc, encoding="utf-8")
+    now = int(datetime.fromisoformat(doc["generated_at"]).timestamp()) if isinstance(doc, dict) else 0
+    env = {"PATH": "/usr/bin:/bin", "SAFETRAVEL_CONF": "/dev/null", "BASE": str(tmp_path / "m"),
+           "SAFETRAVEL_CHECK_NOW": str(now), "ARR_AIRPORT": airport}
+    out = subprocess.run(["bash", "-c", f'. "{lib}"; trap - ERR; arrivals_problem "{f}" {min_flights}'],
+                         env=env, capture_output=True, text=True, timeout=60)
+    return out.stdout.strip()
+
+
+def multi_doc():
+    """A correct snapshot with three airports (TPE, TSA, KHH)."""
+    return parse([row("1"), row("2", dst="TSA", org="ICN", sched="2026-10-14T18:30", gate=""),
+                  row("3", org="HKG", sched="2026-10-14T19:10", gate="C3"),
+                  row("4", dst="KHH", org="NRT", sched="2026-10-14T19:40", gate="")])
+
+
+def test_a_correct_multi_airport_snapshot_passes_both(tmp_path):
+    doc = multi_doc()
+    assert sorted(doc["airports"]) == ["KHH", "TPE", "TSA"] and errors_of(doc) == []
+    assert {k: a["flights"] for k, a in doc["airports"].items()} == {"TPE": 2, "TSA": 1, "KHH": 1}
+    for airport in ("TPE", "", "KHH", "TSA"):
+        assert mirror_problem(tmp_path, doc, airport) == "", airport
+
+
+# each one keeps every TOTAL right (sum of counts == number of rows) and breaks one per-airport fact
+PER_AIRPORT = {
+    "counts swapped between TPE and TSA": lambda d: d["airports"]["TPE"].update(flights=1) or d["airports"]["TSA"].update(flights=2),
+    "every row moved to TPE": lambda d: [f.update(airport="TPE", id=f"x{i}") for i, f in enumerate(d["flights"])],
+    "every row moved to TSA": lambda d: [f.update(airport="TSA", checkpoint=None) for f in d["flights"]],
+    "TPE 100 / KHH 29, 129 TPE rows (the reviewer's shape)": lambda d: (
+        d.update(flights=[dict(d["flights"][0], id=f"TPE|NRT|{i}", flight=f"CI {i}") for i in range(129)]),
+        d["airports"].pop("TSA"), d["airports"]["TPE"].update(flights=100), d["airports"]["KHH"].update(flights=29)),
+    "a row for an airport not listed, counts shifted to keep the sum": lambda d: (
+        d["flights"][3].update(airport="RMQ"), d["airports"]["TPE"].update(flights=3), d["airports"]["KHH"].update(flights=0)),
+    "a row without an airport, counts shifted to keep the sum": lambda d: (
+        d["flights"][3].pop("airport"), d["airports"]["TPE"].update(flights=3), d["airports"]["KHH"].update(flights=0)),
+}
+
+
+@pytest.mark.parametrize("name", PER_AIRPORT)
+def test_per_airport_counts_are_checked_by_the_validator_and_the_mirror(tmp_path, name):
+    doc = multi_doc()
+    PER_AIRPORT[name](doc)
+    assert sum(a["flights"] for a in doc["airports"].values()) == len(doc["flights"])  # the total still looks right
+    assert errors_of(doc), name
+    for airport in ("TPE", ""):
+        assert mirror_problem(tmp_path, doc, airport), (name, airport)
+
+
+# the contract's other rules: whatever the validator refuses, the mirror does not call usable, and the reverse
+CONTRACT = {
+    "count as a string": lambda d: d["airports"]["TPE"].update(flights="2"),
+    "count as a float": lambda d: d["airports"]["TPE"].update(flights=2.0),
+    "count true": lambda d: d["airports"]["KHH"].update(flights=True),
+    "count negative": lambda d: d["airports"]["KHH"].update(flights=-1) or d["airports"]["TPE"].update(flights=4),
+    "airport key lower case": lambda d: d["airports"].update(khh=d["airports"].pop("KHH")),
+    "airport key with a newline": lambda d: (d["airports"].update({"KHH\n": d["airports"].pop("KHH")}),
+                                             d["flights"][3].update(airport="KHH\n")),
+    "origin with a newline": lambda d: d["flights"][0].update({"from": "NRT\n"}),
+    "time with a newline": lambda d: d["flights"][0].update(scheduled="2026-10-14T18:05+08:00\n"),
+    "duplicate id": lambda d: d["flights"][1].update(id=d["flights"][0]["id"]),
+    "rows out of time order": lambda d: d["flights"].reverse(),
+    "a row outside the window": lambda d: d["flights"][0].update(scheduled="2026-10-14T12:05+08:00"),
+    "window without its generated_at": lambda d: (d["window"].update({"from": "2026-10-14T18:45:00+08:00"}),
+                                                  d["flights"][0].update(scheduled="2026-10-14T18:50+08:00"),
+                                                  d["flights"][1].update(scheduled="2026-10-14T18:55+08:00")),
+    "window longer than 24 h": lambda d: d["window"].update({"from": "2026-10-13T16:40:00+08:00"}),
+    "TPE not listed": lambda d: (d["airports"].pop("TPE"), d.update(flights=[f for f in d["flights"] if f["airport"] != "TPE"])),
+    "no airports": lambda d: d.update(airports={}, flights=[]),
+    "a row without from_zh": lambda d: d["flights"][0].pop("from_zh"),
+    "a row whose gate is a number": lambda d: d["flights"][0].update(gate=5),
+    "codeshares not sorted": lambda d: d["flights"][0].update(codeshares=["Z 1", "A 1"]),
+    "a domestic origin": lambda d: d["flights"][0].update(country="TW"),
+    "a country that is not a code": lambda d: d["flights"][0].update(country="Japan"),
+    "latitude out of range": lambda d: d["flights"][0].update(lat=200),
+    "checkpoint E": lambda d: d["flights"][0].update(checkpoint="E"),
+    "carousel too long": lambda d: d["flights"][0].update(carousel="123456"),
+    "an airport without a name": lambda d: d["airports"]["TSA"].update(name_en=""),
+    "an airport checkpoint F": lambda d: d["airports"]["TPE"]["checkpoints"].append({"id": "F", "terminal": "3"}),
+    "no tdx_updated key": lambda d: d.pop("tdx_updated"),
+    "no endpoint": lambda d: d.pop("endpoint"),
+    "no quota": lambda d: d.pop("quota"),
+    "quota day outside its month": lambda d: d["quota"].update(day="2026-11-01"),
+    "refresh 99999": lambda d: d["refresh_minutes"].update(day=99999),
+}
+
+
+@pytest.mark.parametrize("name", CONTRACT)
+def test_the_mirror_refuses_what_the_validator_refuses(tmp_path, name):
+    doc = multi_doc()
+    assert mirror_problem(tmp_path, doc) == ""
+    CONTRACT[name](doc)
+    assert errors_of(doc), name
+    assert mirror_problem(tmp_path, doc), name
+
+
+def test_keys_the_contract_does_not_know_are_the_only_intended_difference(tmp_path):
+    """The validator refuses an unknown key (the pipeline must not publish one by mistake); the mirror accepts it,
+    because its script is updated by hand and a key the pipeline adds later must not turn every mirror INVALID."""
+    doc = multi_doc()
+    doc["note"] = "x"
+    doc["flights"][0]["belt_colour"] = "red"
+    assert errors_of(doc) and mirror_problem(tmp_path, doc) == ""
+
+
+def test_the_mirror_counts_the_board_airports_flights_for_its_floor(tmp_path):
+    """ARR_MIN_FLIGHTS counts flights at ARR_AIRPORT that are not cancelled: TSA's and KHH's flights do not make a
+    board for TPE whose flights are all cancelled usable. ARR_AIRPORT empty: every airport counts."""
+    doc = multi_doc()
+    for f in doc["flights"]:
+        if f["airport"] == "TPE":
+            f.update(status="cancelled", estimated=None, actual=None)
+    doc["flights"].sort(key=lambda f: f["scheduled"])
+    assert errors_of(doc) == []  # the contract allows a cancelled flight
+    assert "at TPE, 2 of them cancelled" in mirror_problem(tmp_path, doc)
+    assert mirror_problem(tmp_path, doc, "") == ""
+    assert mirror_problem(tmp_path, doc, "TSA") == ""
+    assert "at TSA, 0 of them cancelled (expected at least 2" in mirror_problem(tmp_path, doc, "TSA", 2)
+
+
+def test_pipeline_output_from_the_real_capture_passes_the_mirror(tmp_path):
+    raw = json.loads(LATEST.read_text(encoding="utf-8"))
+    now = datetime.fromisoformat(raw[0]["UpdateTime"]).astimezone(C.TAIPEI)
+    doc = A.parse(raw, None, {}, now, geo=GEO)
+    assert errors_of(doc) == [] and len(doc["flights"]) > 10
+    assert mirror_problem(tmp_path, doc) == ""

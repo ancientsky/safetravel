@@ -51,7 +51,8 @@ DATA_WARN_HOURS=${DATA_WARN_HOURS:-26}    # --check: data/meta.json older than t
 ARR_WARN_MIN=${ARR_WARN_MIN:-auto}        # --check: data/arrivals.json out of date -> WARNING. auto: the board's own rule
                                           #   (older than 2 x its refresh_minutes day/night + 5 min, web/js/arrivals.js);
                                           #   a number of minutes overrides it; 0 = do not check (no arrivals board)
-ARR_MIN_FLIGHTS=${ARR_MIN_FLIGHTS:-1}     # arrivals.json with fewer flights that are not cancelled (window 6 h) -> INVALID
+ARR_MIN_FLIGHTS=${ARR_MIN_FLIGHTS:-1}     # arrivals.json with fewer flights at ARR_AIRPORT that are not cancelled (window
+                                          #   6 h) -> INVALID (ARR_AIRPORT empty: flights of every airport)
 ARR_MAX_KB=${ARR_MAX_KB:-2048}            # arrivals.json bigger than this -> INVALID, never downloaded (it is about 50 KB)
 ARR_REFRESH_MAX=${ARR_REFRESH_MAX:-180}   # refresh_minutes above this many minutes is not believed -> INVALID
 ARR_AIRPORT=${ARR_AIRPORT-TPE}            # arrivals.json must list this airport (the board's default; set empty = any)
@@ -216,8 +217,12 @@ sync_repo() {
 #   - airports a non-empty object of IATA codes with a whole flight count, listing ARR_AIRPORT (TPE: the board's default
 #     airport, which pipeline/arrivals.py always writes, even with 0 flights); flights a list whose rows each have a
 #     unique id, a listed airport, a flight number, an IATA origin, a known status and valid times, with the best
-#     time inside the window (catches a fresh file full of past or far-future flights); counts that match the rows
-#   - at least <min flights> flights that are not cancelled (the window is 6 h: Taoyuan alone always has arrivals)
+#     time inside the window (catches a fresh file full of past or far-future flights), in time order
+#   - each listed airport's count equal to the number of rows that carry it (not only the sum, #49 r6)
+#   - the rest of the contract (every key it requires, text fields, codeshares, country, coordinates, checkpoints,
+#     quota), so a file the validator refuses is not "usable" here; keys the contract does not know are accepted
+#   - at least <min flights> flights that are not cancelled at ARR_AIRPORT (all airports when ARR_AIRPORT is empty;
+#     the window is 6 h: Taoyuan alone always has arrivals)
 #   - not older than a snapshot already published (a step back: GitHub Pages serving an older copy); a recorded newest
 #     time later than now + 5 min is not believed (it can only come from a bad file or a clock that was wrong)
 # Freshness (STALE) is judged separately, by the board's own rule (health_json). SAFETRAVEL_CHECK_NOW sets the clock.
@@ -231,9 +236,17 @@ def num(v, d):
     except (TypeError, ValueError):
         return d
 want, newest, now, max_kb, rmax = num(want, 1), num(newest, None), num(now, 0), num(max_kb, 2048), num(rmax, 180)
-TS = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?[+-]\d{2}:\d{2}$')   # validate.py TS_ARR: offset mandatory
+TS = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?[+-]\d{2}:\d{2}\Z')  # validate.py TS_ARR: offset mandatory
 STATUS = ('arrived', 'on_time', 'early', 'delayed', 'changed', 'cancelled', 'other')   # validate.py ARR_STATUS
-IATA = re.compile(r'^[A-Z]{3}$')
+IATA = re.compile(r'^[A-Z]{3}\Z')   # \Z, not $: "TPE\n" is not a code (#49 r6)
+ISO2 = re.compile(r'^[A-Z]{2}\Z')
+CARO = re.compile(r'^[0-9A-Z-]{0,4}\Z')
+TOP = ('generated_at', 'source', 'endpoint', 'tdx_updated', 'window', 'refresh_minutes', 'quota', 'airports', 'flights')
+AIRPORT_KEYS = ('name_zh', 'name_en', 'lat', 'lon', 'flights', 'checkpoints')
+ROW_KEYS = ('id', 'airport', 'flight', 'airline', 'codeshares', 'from', 'from_zh', 'from_en', 'country', 'lat', 'lon',
+            'terminal', 'gate', 'checkpoint', 'apron', 'scheduled', 'estimated', 'actual', 'status', 'status_zh',
+            'status_en', 'aircraft')
+ROW_TEXT = ('airline', 'from_zh', 'from_en', 'country', 'terminal', 'gate', 'apron', 'status_zh', 'status_en', 'aircraft')
 TPE = datetime.timezone(datetime.timedelta(hours=8))
 SKEW = 300   # seconds a clock may be ahead
 def ts(v):
@@ -248,6 +261,69 @@ def hm(e):
     return '%d/%d %02d:%02d' % (t.month, t.day, t.hour, t.minute)
 def short(v):
     return repr(v)[:30]
+def isnum(v, lim=None):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and (lim is None or -lim <= v <= lim)
+def whole(v):
+    return type(v) is int and v >= 0
+# The rest of the data contract (pipeline/validate.py check_arrivals), so that a file the pipeline's validator refuses
+# is not one the mirror calls usable (#49 r6). Keys the contract does not know are NOT refused here: the mirror's
+# script is updated by hand, and a key the pipeline adds later must not turn every mirror INVALID.
+def entry_problem(a):
+    miss = [k for k in AIRPORT_KEYS if k not in a]
+    if miss:
+        return 'has no %s' % miss[0]
+    if not all(isinstance(a[k], str) and a[k] for k in ('name_zh', 'name_en')):
+        return 'has no name'
+    if not all(a[k] is None or isnum(a[k]) for k in ('lat', 'lon')):
+        return 'has coordinates that are not numbers'
+    cps = a['checkpoints']
+    if not (isinstance(cps, list) and all(isinstance(c, dict) and c.get('id') in ('A', 'B', 'C', 'D') and isinstance(c.get('terminal'), str) for c in cps)):
+        return 'has checkpoints that are not A-D with a terminal'
+    return ''
+def best_time(r):
+    return ts(r['scheduled']) if r['status'] == 'cancelled' else (ts(r.get('actual')) or ts(r.get('estimated')) or ts(r['scheduled']))
+def row_problem(r, ids, ap, lo, hi):
+    if not isinstance(r, dict):
+        return 'not an object'
+    if not (isinstance(r.get('id'), str) and r['id'].strip()):
+        return 'no id'
+    if r['id'] in ids:
+        return 'duplicate id %s' % short(r['id'])
+    if not (isinstance(r.get('flight'), str) and r['flight'].strip()):
+        return 'no flight number'
+    if not isinstance(r.get('airport'), str) or r['airport'] not in ap:
+        return 'airport %s not listed' % short(r.get('airport'))
+    if not (isinstance(r.get('from'), str) and IATA.match(r['from'])):
+        return 'origin %s is not an IATA code' % short(r.get('from'))
+    if r.get('status') not in STATUS:
+        return 'status %s unknown' % short(r.get('status'))
+    if ts(r.get('scheduled')) is None:
+        return 'scheduled time %s not ISO with a UTC offset' % short(r.get('scheduled'))
+    if any(r.get(k) is not None and ts(r.get(k)) is None for k in ('estimated', 'actual')):
+        return 'estimated / actual time not ISO with a UTC offset'
+    miss = [k for k in ROW_KEYS if k not in r]
+    if miss:
+        return 'no %s' % miss[0]
+    txt = [k for k in ROW_TEXT if not isinstance(r[k], str)]
+    if txt:
+        return '%s %s is not text' % (txt[0], short(r[txt[0]]))
+    cs = r['codeshares']
+    if not (isinstance(cs, list) and all(isinstance(x, str) for x in cs) and cs == sorted(cs)):
+        return 'codeshares %s is not a sorted list of flight numbers' % short(cs)
+    if r['country'] and not ISO2.match(r['country']):
+        return 'country %s is not a two-letter code' % short(r['country'])
+    if r['country'] == 'TW':
+        return 'a domestic flight (country TW)'
+    if not (r['lat'] is None or isnum(r['lat'], 90)) or not (r['lon'] is None or isnum(r['lon'], 180)):
+        return 'origin coordinates %s, %s out of range' % (short(r['lat']), short(r['lon']))
+    if r['checkpoint'] not in (None, 'A', 'B', 'C', 'D'):
+        return 'checkpoint %s not A-D' % short(r['checkpoint'])
+    if 'carousel' in r and not (isinstance(r['carousel'], str) and CARO.match(r['carousel'])):
+        return 'carousel %s is not a short code' % short(r['carousel'])
+    best = best_time(r)
+    if not lo <= best <= hi:
+        return 'time %s outside the window' % hm(best)
+    return ''
 def problem():
     size = os.path.getsize(path)
     if size > max_kb * 1024:
@@ -290,56 +366,64 @@ def problem():
         return 'window %s - %s is empty, reversed or longer than 24 h' % (hm(lo), hm(hi))
     if not lo <= gen <= hi:
         return 'window %s - %s does not contain its own generated_at %s' % (hm(lo), hm(hi), hm(gen))
+    miss = [k for k in TOP if k not in d]
+    if miss and miss != ['airports']:   # (no airports: the more telling message below)
+        return 'has no %s' % ', '.join(k for k in miss if k != 'airports')
+    if not isinstance(d['endpoint'], str):
+        return 'endpoint %s is not text' % short(d['endpoint'])
+    q = d['quota']
+    if not (isinstance(q, dict) and all(whole(q.get(k)) for k in ('calls_month', 'cap_month', 'calls_day'))
+            and isinstance(q.get('month'), str) and re.match(r'^\d{4}-\d{2}\Z', q['month'])
+            and isinstance(q.get('day'), str) and re.match(r'^\d{4}-\d{2}-\d{2}\Z', q['day'])
+            and q['day'].startswith(q['month']) and q['calls_day'] <= q['calls_month']):
+        return 'quota %s is not a valid call counter' % short(q)
     ap = d.get('airports')
     if not isinstance(ap, dict) or not ap:
         return 'has no airports'
     for k, a in ap.items():
-        if not (IATA.match(str(k)) and isinstance(a, dict) and type(a.get('flights')) is int and a['flights'] >= 0):
+        if not IATA.match(k):
+            return 'airport key %s is not an IATA code' % short(k)
+        if not (isinstance(a, dict) and type(a.get('flights')) is int and a['flights'] >= 0):
             return 'airport %s has no valid flight count' % short(k)
+        why = entry_problem(a)
+        if why:
+            return 'airport %s %s' % (k, why)
     if home.strip() and home.strip() not in ap:
         return 'does not list %s (airports: %s; a file for another airport?)' % (home.strip(), ', '.join(sorted(map(str, ap)))[:60])
     fl = d.get('flights')
     if not isinstance(fl, list):
         return 'flights is not a list'
-    ids, bad = set(), []
+    ids, bad, last = set(), [], None
     for i, r in enumerate(fl):
-        why = ''
-        if not isinstance(r, dict):
-            why = 'not an object'
-        elif not (isinstance(r.get('id'), str) and r['id'].strip()):
-            why = 'no id'
-        elif r['id'] in ids:
-            why = 'duplicate id %s' % short(r['id'])
-        elif not (isinstance(r.get('flight'), str) and r['flight'].strip()):
-            why = 'no flight number'
-        elif r.get('airport') not in ap:
-            why = 'airport %s not listed' % short(r.get('airport'))
-        elif not (isinstance(r.get('from'), str) and IATA.match(r['from'])):
-            why = 'origin %s is not an IATA code' % short(r.get('from'))
-        elif r.get('status') not in STATUS:
-            why = 'status %s unknown' % short(r.get('status'))
-        elif ts(r.get('scheduled')) is None:
-            why = 'scheduled time %s not ISO with a UTC offset' % short(r.get('scheduled'))
-        elif any(r.get(k) is not None and ts(r.get(k)) is None for k in ('estimated', 'actual')):
-            why = 'estimated / actual time not ISO with a UTC offset'
-        else:
-            best = ts(r['scheduled']) if r['status'] == 'cancelled' else (ts(r.get('actual')) or ts(r.get('estimated')) or ts(r['scheduled']))
-            if not lo <= best <= hi:
-                why = 'time %s outside the window' % hm(best)
+        why = row_problem(r, ids, ap, lo, hi)
+        if not why:
+            best = best_time(r)
+            if last is not None and best < last:
+                why = 'out of time order (rows must be sorted by best time)'
+            last = best
         if isinstance(r, dict) and isinstance(r.get('id'), str):
             ids.add(r['id'])
         if why:
             bad.append((i, why))
     if bad:
         return '%d of %d flight rows are unusable (first #%d: %s)' % (len(bad), len(fl), bad[0][0], bad[0][1])
-    total = sum(a['flights'] for a in ap.values())
-    if total != len(fl):
-        return 'airport flight counts (%d) do not match the %d flight rows' % (total, len(fl))
-    live = [r for r in fl if r['status'] != 'cancelled']
+    # each listed airport's count against the rows that carry it (#49 r6): a sum alone lets a file with TPE 100 /
+    # KHH 29 and 129 rows that are all TPE through. Rows of airports not listed were refused row by row above.
+    rows_at = {k: 0 for k in ap}
+    for r in fl:
+        rows_at[r['airport']] += 1
+    off = ['%s says %d, rows %d' % (k, ap[k]['flights'], rows_at[k]) for k in sorted(ap) if ap[k]['flights'] != rows_at[k]]
+    if off:
+        return 'airport flight counts do not match the rows: %s' % ', '.join(off)[:120]
+    # ARR_MIN_FLIGHTS counts the flights of ARR_AIRPORT (the board's airport) that are not cancelled; with
+    # ARR_AIRPORT empty, those of every airport. Another airport's flights do not make the board's airport usable.
+    at = [r for r in fl if r['airport'] == home.strip()] if home.strip() else fl
+    where = ' at %s' % home.strip() if home.strip() else ''
+    live = [r for r in at if r['status'] != 'cancelled']
     if len(live) < want:
-        if not fl:
-            return 'lists 0 flights in its window (expected at least %d)' % want
-        return 'lists %d flights, %d of them cancelled (expected at least %d that are not)' % (len(fl), len(fl) - len(live), want)
+        if not at:
+            return 'lists 0 flights%s in its window (expected at least %d)' % (where, want)
+        return 'lists %d flights%s, %d of them cancelled (expected at least %d that are not)' % (len(at), where, len(at) - len(live), want)
     if newest is not None and newest <= now + SKEW and t < newest - 60:
         return 'is older (%s) than the copy of %s already published (a step back)' % (hm(t), hm(newest))
     return ''
@@ -896,7 +980,8 @@ try:
         for ln in f:
             p = ln.split('\t')
             if len(p) >= 2 and p[0].strip().isdigit() and p[1].strip().isdigit():
-                rows.append((int(p[0]), int(p[1]), int(p[2]) if len(p) > 2 and p[2].strip().isdigit() else None))
+                # ARR_MIN_FLIGHTS counts the flights of ARR_AIRPORT (third column); lines without it: all airports
+                rows.append((int(p[0]), int(p[2]) if len(p) > 2 and p[2].strip().isdigit() else int(p[1]), int(p[1])))
 except OSError:
     pass
 if not rows:
@@ -906,7 +991,7 @@ days = (rows[-1][0] - rows[0][0]) / 86400
 first = datetime.datetime.fromtimestamp(rows[0][0], TPE).strftime('%Y-%m-%d %H:%M')
 last = datetime.datetime.fromtimestamp(rows[-1][0], TPE).strftime('%Y-%m-%d %H:%M')
 print('arrivals.json snapshots recorded: %d, %s - %s (%.1f days)' % (len(rows), first, last, days))
-print('flights not cancelled in the file (window: 2 h back, 4 h ahead), per Taipei hour of the data time:')
+print('flights not cancelled at %s in the file (window: 2 h back, 4 h ahead), per Taipei hour of the data time:' % home)
 print('hour  snapshots  lowest  median  highest')
 by = {}
 for t, n, _ in rows:
@@ -976,12 +1061,17 @@ do_selftest() {
 import datetime, json, sys
 now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
 iso = lambda dt: dt.isoformat()
-json.dump({'generated_at': iso(now), 'source': 'tdx', 'tdx_updated': iso(now), 'refresh_minutes': {'day': 10, 'night': 30, 'night_until': 5},
+json.dump({'generated_at': iso(now), 'source': 'tdx', 'endpoint': 'selftest', 'tdx_updated': iso(now),
+           'refresh_minutes': {'day': 10, 'night': 30, 'night_until': 5},
            'window': {'from': iso(now - datetime.timedelta(hours=2)), 'to': iso(now + datetime.timedelta(hours=4))},
-           'airports': {'TPE': {'flights': 1}},
-           'flights': [{'id': 'TPE|NRT|CI101', 'airport': 'TPE', 'flight': 'CI 101', 'from': 'NRT', 'status': 'on_time',
-                        'scheduled': now.strftime('%Y-%m-%dT%H:%M+00:00')}]},
-          open(sys.argv[1], 'w', encoding='utf-8'))
+           'quota': {'month': now.strftime('%Y-%m'), 'calls_month': 0, 'cap_month': 4200, 'day': now.strftime('%Y-%m-%d'), 'calls_day': 0},
+           'airports': {'TPE': {'name_zh': '桃園', 'name_en': 'Taoyuan', 'lat': 25.08, 'lon': 121.23, 'flights': 1, 'checkpoints': []}},
+           'flights': [{'id': 'TPE|NRT|CI101', 'airport': 'TPE', 'flight': 'CI 101', 'airline': 'CI', 'codeshares': [], 'from': 'NRT',
+                        'from_zh': '成田', 'from_en': 'Narita', 'country': 'JP', 'lat': 35.76, 'lon': 140.39, 'terminal': '1',
+                        'gate': '', 'checkpoint': None, 'apron': '', 'scheduled': now.strftime('%Y-%m-%dT%H:%M+00:00'),
+                        'estimated': None, 'actual': None, 'status': 'on_time', 'status_zh': '準時', 'status_en': 'On time',
+                        'aircraft': ''}]},
+          open(sys.argv[1], 'w', encoding='utf-8'), ensure_ascii=False)
 PY
   write_status ok selftest; touch "$STATE/last_success"
   json_ok "$STATE/status.json" last_success && ok "status.json written and readable" || no "status.json"
