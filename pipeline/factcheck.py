@@ -792,7 +792,9 @@ def _zh_pairs(text: str) -> list[tuple[str, dict[str, tuple[str, str]]]]:
     """[(number, {kind: (Chinese subject, English regex)})] for every number of a Chinese text, in order. A number
     belongs to the nearest place (year, disease, part of a country) of each kind written before it in the same clause
     with at most a few words between (泰國今年累計45例: 泰國 and 今年); not when the subject is one of a list
-    (泰國及越南共165例, 德國、丹麥…30%) or the words between share it out (各, 共, 分別, 等)."""
+    (泰國及越南共165例, 德國、丹麥…30%) or the words between share it out (各, 共, 分別, 等). A count of deaths, severe
+    cases or people in hospital with no place of its own belongs to the place of the count right before it in the same
+    sentence (越南120例,其中3例死亡), not after a list of places (泰國45例、越南120例,其中…) or a total (共3例死亡)."""
     t = _pair_text(text, True)
     names = _pair_subjects()
     pl = _zh_places(t, names)
@@ -835,15 +837,41 @@ def _zh_pairs(text: str) -> list[tuple[str, dict[str, tuple[str, str]]]]:
                 if k == "year" and (sum(kinds[j] == "year" for j in idx) > 1 or _year_bound(t, pl[i][0], pl[i][1])):
                     continue  # a span of years (2024年至2026年, 自2024年起, 1975年以來): the count is the span's
                 own[k] = (pl[i][2], pl[i][3])
-            out.append((_canon(m.group(1)), own))
-    return out
+            out.append((pos, _canon(m.group(1)), own))
+    for sm in re.finditer(r"[^。；;\n]+", t):  # a death / severe / hospitalised count without a place takes its clause's
+        prev = None  # (越南累計120例,其中3例死亡 / 越南120例及3例死亡: the 3 is Vietnam's)
+        for e in [e for e in out if sm.start() <= e[0] < sm.end()]:
+            pos, n, own = e
+            if prev and "place" not in own and _zh_outcome(t, pos, n) and "place" in prev[2] and not _YEAR.fullmatch(prev[1]):
+                between = t[prev[0] + len(prev[1]):pos]
+                owner = max((p[0] for p in pl if p[2] == prev[2]["place"][0] and sm.start() <= p[0] < prev[0]), default=None)
+                if owner is not None and not any(prev[0] < p[0] < pos and _pair_kind(p[2]) == "place" for p in pl) \
+                        and not re.search(r"各|共|合計|總計|總|分別|均|皆|都|全|累計共|另", between) \
+                        and not re.search(r"[、及和與]\s*$", t[sm.start():owner]):  # 泰國45例、越南120例,其中3例: whose?
+                    own["place"] = prev[2]["place"]
+            prev = e
+    return [(n, own) for _pos, n, own in out]
+
+
+def _zh_outcome(t: str, pos: int, n: str) -> bool:
+    """Whether the number at t[pos:] counts deaths, severe cases or people in hospital (3例死亡, 死亡3例, 重症2名)."""
+    return bool(re.match(r"\s*(?:例|人|名|位)?\s*(?:死亡(?!率)|病逝|死(?!亡率)|重症|住院)", t[pos + len(n):])
+                or re.search(r"(?:死亡|重症|住院)(?:病例|個案|人數|數)?\s*[:：]?\s*$", t[max(0, pos - 8):pos]))
+
+
+def _en_outcome(sent: str, a: int, b: int) -> bool:
+    """The same for an English sentence (3 deaths, 2 died, 4 hospitalised, 2 severe cases, death toll of 3)."""
+    return bool(re.match(r"\s*(?:[a-z-]+\s+){0,2}?(?:deaths?|died|dead|fatal\w*|hospitali[sz]\w*|severe|ICU)\b",
+                         sent[b:], re.I)
+                or re.search(r"(?:deaths?|death toll(?: of)?|fatalities|hospitali[sz]ations?)\s*[:=]?\s*$", sent[:a], re.I))
 
 
 def _en_pairs(text: str, subjects: list[tuple[str, str]]) -> list[tuple[str, dict[str, tuple[str, str]]]]:
     """The same for an English text, with the subjects of its Chinese source: a number belongs to the one subject of
     each kind named in its part of the sentence (split at commas, semicolons, "and", "while", "but", "compared with").
     A sentence that lists subjects of a kind together (Thailand and Vietnam reported 45 and 120) or says
-    "respectively" pairs nothing of that kind."""
+    "respectively" pairs nothing of that kind. A death / severe / hospitalised count with no place in its part takes
+    the place of the count right before it (Vietnam: 120 cases, 3 deaths), unless it is a total."""
     t = _pair_text(text, False)
     out = []
     for sent in re.split(r"(?<=[.;!?])\s+|\n", t):
@@ -867,6 +895,7 @@ def _en_pairs(text: str, subjects: list[tuple[str, str]]) -> list[tuple[str, dic
                 lists.add(x[2])
         segs = [(m.start(), m.end()) for m in re.finditer(
             r"(?:(?!,\s|;|\s(?:and|while|whereas|but|compared (?:with|to)|versus|vs\.?|against)\s).)+", sent, re.I)]
+        prev = None
         for m in re.finditer(_NUM, sent):
             seg = next(((a, b) for a, b in segs if a <= m.start() < b), None)
             own = {}
@@ -879,6 +908,13 @@ def _en_pairs(text: str, subjects: list[tuple[str, str]]) -> list[tuple[str, dic
                     if len(rxs) == 1:
                         rx, zh = next(iter(rxs.items()))
                         own[k] = (zh, rx)
+            if prev and not resp and "place" not in own and "place" in prev[1] and not _YEAR.fullmatch(prev[2]) \
+                    and _en_outcome(sent, m.start(), m.end()) \
+                    and not any(prev[0] < f[0] < m.start() for f in found if f[2] == "place") \
+                    and not re.search(r"\b(?:total|overall|in all|combined|altogether|together|worldwide|globally|each)\b",
+                                      sent[prev[0]:m.end() + 30], re.I):
+                own["place"] = prev[1]["place"]  # Vietnam: 120 cases, 3 deaths / Vietnam reported 120 cases and 3 deaths
+            prev = (m.end(), own, m.group(1))
             out.append((_canon(m.group(1)), own))
     return out
 
