@@ -2352,7 +2352,7 @@ async function run(browser) {
           return {
             dialog: document.querySelector('#role-dialog').open, search: vis('#m-q'), staff: vis('[data-testid="staff-entry"]'),
             chips: document.querySelectorAll('[data-testid="popular"] .m-chip[data-iso]').length, more: !!document.querySelector('[data-testid="popular-more"]'),
-            levelsHidden: document.querySelector('#m-levels')?.hidden, settings: vis('[data-testid="m-settings"]') || vis('[data-testid="textsize-toggle"]'),
+            levelsHidden: document.querySelector('#m-levels')?.hidden, settings: vis('[data-testid="menu-toggle"]'),
             over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };
         });
@@ -2388,14 +2388,15 @@ async function run(browser) {
     const allPop = await pm.evaluate(() => ({ n: document.querySelectorAll('[data-testid="popular"] .m-chip[data-iso]').length, exp: document.querySelector('[data-testid="popular-more"]').getAttribute('aria-expanded') }));
     await pm.tap('[data-testid="levels-toggle"]');
     const lv = await pm.evaluate(() => ({ hidden: document.querySelector('#m-levels').hidden, chips: document.querySelectorAll('#m-levels .m-chip').length, exp: document.querySelector('[data-testid="levels-toggle"]').getAttribute('aria-expanded') }));
-    await pm.tap('[data-testid="m-settings"]');
-    await pm.waitForSelector('[data-testid="m-settings-panel"]:not([hidden])', { timeout: 3000 });
-    await pm.tap('[data-set-ts="l"]');
-    await pm.tap('[data-set-theme="dark"]');
+    // text size and light / dark live in the menu on narrow phones (js/site-menu.js)
+    await pm.tap('[data-testid="menu-toggle"]');
+    await pm.waitForSelector('[data-testid="site-menu"]:not([hidden])', { timeout: 3000 });
+    await pm.tap('[data-testid="sm-size"] [data-value="l"]');
+    await pm.tap('[data-testid="sm-theme"] [data-value="dark"]');
     const set = await pm.evaluate(() => ({ ts: document.documentElement.dataset.ts, stored: localStorage.getItem('safetravel.textSize'), theme: document.documentElement.dataset.theme,
-      pressed: document.querySelector('[data-set-ts="l"]').getAttribute('aria-pressed') }));
+      pressed: document.querySelector('[data-testid="sm-size"] [data-value="l"]').getAttribute('aria-pressed') }));
     await pm.keyboard.press('Escape');
-    const closed = await pm.evaluate(() => document.querySelector('[data-testid="m-settings-panel"]').hidden);
+    const closed = await pm.evaluate(() => document.querySelector('[data-testid="site-menu"]').hidden);
     await pm.reload({ waitUntil: 'load' });
     await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
     const tsKept = await pm.evaluate(() => document.documentElement.dataset.ts);
@@ -4559,6 +4560,108 @@ async function run(browser) {
     }
     assert(!bad.length, JSON.stringify(bad));
     return out.join(' · ');
+  });
+
+  // The "Menu" button of every page other than the map (js/site-menu.js): the same button at the right end of the
+  // header on the quick check, the trip check, the malaria calculator, the full-screen board and the help page. It
+  // lists the other pages (never the page itself) and this page's display settings, which press the page's own
+  // buttons; on phones the header's text-size / theme buttons are hidden because they live in the menu.
+  await check('site menu on every page: button at the header\'s right end, other pages listed (not itself), language / text size / light-dark work and are remembered, Esc + outside tap close, focus returns, Tab stays inside, no overflow (zh 390, en 320, zh 1280)', async () => {
+    const PAGES = { m: 'm.html', trip: 'trip.html', malaria: 'malaria.html', arrivals: 'arrivals.html', help: 'help.html' };
+    const LISTED = ['map', 'm', 'trip', 'arrivals', 'slides', 'help'];
+    const out = [];
+    for (const [id, file] of Object.entries(PAGES)) {
+      for (const [lang, width, height] of [['zh', 390, 844], ['en', 320, 640], ['zh', 1280, 800]]) {
+        const tag = `${id}/${lang}@${width}`;
+        const phone = width < 600;
+        const ctx = await page.context().browser().newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
+        const ps = await ctx.newPage();
+        const errs = [];
+        ps.on('pageerror', (e) => errs.push(e.message));
+        await ps.goto(new URL(`${file}?lang=${lang}`, BASE_URL).href, { waitUntil: 'load' });
+        await ps.waitForFunction(() => document.querySelector('[data-testid="menu-toggle"]')?.getAttribute('aria-controls') === 'site-menu', null, { timeout: 15000 });
+        const head = await ps.evaluate(() => {
+          const b = document.querySelector('[data-testid="menu-toggle"]');
+          const r = b.getBoundingClientRect();
+          const sib = [...b.parentElement.children].filter((x) => x.getClientRects().length);
+          const vis = (t) => !!document.querySelector(`header [data-testid="${t}"]`)?.getClientRects().length;
+          return { last: sib[sib.length - 1] === b, w: r.width, h: r.height, inView: r.right <= innerWidth + 1 && r.left >= 0, name: b.getAttribute('aria-label'), expanded: b.getAttribute('aria-expanded'),
+            ts: vis('textsize-toggle'), theme: vis('theme-toggle'), langBtn: vis('lang-toggle'), wide: document.documentElement.scrollWidth > innerWidth + 1 };
+        });
+        assert(head.last && head.inView && head.w >= 34 && head.h >= 34 && head.expanded === 'false' && head.langBtn && !head.wide, `${tag} button ${JSON.stringify(head)}`);
+        assert(head.name === (lang === 'en' ? 'Menu' : '選單'), `${tag} button name "${head.name}"`);
+        // phones: text size and light / dark are in the menu, not in the header (help.html keeps its theme button: it has room)
+        if (phone && id !== 'help') assert(!head.ts && !head.theme, `${tag}: header still shows text size / theme ${JSON.stringify(head)}`);
+        if (!phone) assert(head.theme && (id === 'help' || head.ts), `${tag}: wide header lost a button ${JSON.stringify(head)}`);
+        await ps.click('[data-testid="menu-toggle"]');
+        await ps.waitForSelector('[data-testid="site-menu"]:not([hidden])', { timeout: 3000 });
+        await ps.waitForTimeout(320); // the sheet slides in (0.22 s)
+        const open = await ps.evaluate(() => {
+          const d = document.querySelector('[data-testid="site-menu"]');
+          const sheet = d.querySelector('.sm-sheet').getBoundingClientRect();
+          return { pages: [...d.querySelectorAll('.sm-item')].map((a) => `${a.dataset.page}=${new URL(a.href).pathname.split('/').pop() || './'}`), title: d.querySelector('#sm-title').textContent,
+            modal: d.getAttribute('role') === 'dialog' && d.getAttribute('aria-modal') === 'true' && d.getAttribute('aria-labelledby') === 'sm-title',
+            focusIn: d.contains(document.activeElement), expanded: document.querySelector('[data-testid="menu-toggle"]').getAttribute('aria-expanded'),
+            inView: sheet.left >= -1 && sheet.right <= innerWidth + 1 && sheet.bottom <= innerHeight + 1 && sheet.top >= -1,
+            rows: ['sm-lang', 'sm-size', 'sm-theme'].filter((t) => d.querySelector(`[data-testid="${t}"]`)), size: d.querySelector('[data-testid="sm-size"] [aria-pressed="true"]')?.dataset.value || '',
+            theme: d.querySelector('[data-testid="sm-theme"] [aria-pressed="true"]')?.dataset.value || '', rootTs: document.documentElement.dataset.ts || '', rootTheme: document.documentElement.dataset.theme };
+        });
+        const want = LISTED.filter((x) => x !== id);
+        assert(open.pages.map((x) => x.split('=')[0]).join() === want.join() && open.pages.every((x) => /=(\.\/|[a-z]+\.html)$/.test(x)), `${tag} pages ${open.pages}`);
+        assert(open.modal && open.focusIn && open.expanded === 'true' && open.inView && open.title === (lang === 'en' ? 'Pages and settings' : '功能與頁面'), `${tag} open ${JSON.stringify(open)}`);
+        assert(open.rows.join() === (id === 'help' ? 'sm-lang,sm-theme' : 'sm-lang,sm-size,sm-theme') && open.theme === open.rootTheme, `${tag} settings ${JSON.stringify(open)}`);
+        // Tab from the last control wraps to the first: focus never leaves the open menu
+        await ps.evaluate(() => { const all = [...document.querySelectorAll('[data-testid="site-menu"] a, [data-testid="site-menu"] button')]; all[all.length - 1].focus(); });
+        await ps.keyboard.press('Tab');
+        assert(await ps.evaluate(() => document.querySelector('[data-testid="site-menu"]').contains(document.activeElement)), `${tag}: Tab left the menu`);
+        // text size: the chosen size is applied, pressed and stored; the menu stays open
+        if (id !== 'help') {
+          for (const v of ['l', 's']) {
+            await ps.click(`[data-testid="sm-size"] [data-value="${v}"]`);
+            const r = await ps.evaluate((x) => ({ root: document.documentElement.dataset.ts, stored: localStorage.getItem('safetravel.textSize'),
+              pressed: document.querySelector(`[data-testid="sm-size"] [data-value="${x}"]`).getAttribute('aria-pressed'), open: !document.querySelector('[data-testid="site-menu"]').hidden,
+              focus: document.activeElement?.dataset.value || '' }), v);
+            assert(r.root === v && r.stored === v && r.pressed === 'true' && r.open && r.focus === v, `${tag} text size ${v}: ${JSON.stringify(r)}`);
+          }
+        }
+        // light / dark
+        const other = open.rootTheme === 'dark' ? 'light' : 'dark';
+        await ps.click(`[data-testid="sm-theme"] [data-value="${other}"]`);
+        const th = await ps.evaluate((x) => ({ root: document.documentElement.dataset.theme, pressed: document.querySelector(`[data-testid="sm-theme"] [data-value="${x}"]`).getAttribute('aria-pressed') }), other);
+        assert(th.root === other && th.pressed === 'true', `${tag} theme ${JSON.stringify(th)}`);
+        // language: the menu itself is re-worded, and the page's language changes
+        await ps.click('[data-testid="sm-lang"]');
+        await ps.waitForFunction((l) => document.querySelector('#sm-title')?.textContent === (l === 'en' ? '功能與頁面' : 'Pages and settings'), lang, { timeout: 5000 });
+        const lg = await ps.evaluate(() => ({ html: document.documentElement.lang, btn: document.querySelector('[data-testid="menu-toggle"]').getAttribute('aria-label'), focus: document.activeElement?.dataset.testid || '' }));
+        assert(lg.html === (lang === 'en' ? 'zh-Hant' : 'en') && lg.btn === (lang === 'en' ? '選單' : 'Menu') && lg.focus === 'sm-lang', `${tag} language ${JSON.stringify(lg)}`);
+        // Esc closes and returns the focus to the button; a tap outside the sheet closes too
+        await ps.keyboard.press('Escape');
+        const esc = await ps.evaluate(() => ({ hidden: document.querySelector('[data-testid="site-menu"]').hidden, focus: document.activeElement?.dataset.testid || '', expanded: document.querySelector('[data-testid="menu-toggle"]').getAttribute('aria-expanded') }));
+        assert(esc.hidden && esc.focus === 'menu-toggle' && esc.expanded === 'false', `${tag} Esc ${JSON.stringify(esc)}`);
+        await ps.click('[data-testid="menu-toggle"]');
+        await ps.waitForSelector('[data-testid="site-menu"]:not([hidden])', { timeout: 3000 });
+        await ps.mouse.click(5, 5);
+        assert(await ps.evaluate(() => document.querySelector('[data-testid="site-menu"]').hidden), `${tag}: a tap outside did not close the menu`);
+        // the theme and the text size survive a reload (each page's own storage)
+        await ps.reload({ waitUntil: 'load' });
+        const kept = await ps.evaluate(() => ({ theme: document.documentElement.dataset.theme, ts: document.documentElement.dataset.ts || '' }));
+        assert(kept.theme === other && (id === 'help' || kept.ts === 's'), `${tag} after reload ${JSON.stringify(kept)}`);
+        assert(!errs.length, `${tag}: ${errs[0]}`);
+        await ctx.close();
+      }
+      out.push(id);
+    }
+    // a link of the menu opens that page, carrying this visit's ?lang=
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pl = await ctx.newPage();
+    await pl.goto(new URL('trip.html?lang=en', BASE_URL).href, { waitUntil: 'load' });
+    await pl.waitForFunction(() => document.querySelector('[data-testid="menu-toggle"]')?.getAttribute('aria-controls') === 'site-menu', null, { timeout: 15000 });
+    await pl.tap('[data-testid="menu-toggle"]');
+    await pl.waitForSelector('[data-testid="site-menu"]:not([hidden])', { timeout: 3000 });
+    await Promise.all([pl.waitForURL(/\/m\.html\?lang=en/, { timeout: 10000 }), pl.tap('[data-testid="site-menu"] .sm-item[data-page="m"]')]);
+    await pl.waitForFunction(() => document.querySelector('[data-testid="menu-toggle"]')?.getAttribute('aria-label') === 'Menu', null, { timeout: 15000 });
+    await ctx.close();
+    return `${out.join(', ')}: 3 sizes each; trip → quick check keeps ?lang=en`;
   });
 
   // Quick check, staff flights view: each arriving flight lists its origin country's diseases as chips, by the rule of

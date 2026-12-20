@@ -77,16 +77,9 @@ button { font: inherit; color: inherit; }
 }
 :root[data-theme="dark"] .i-sun, :root[data-theme="light"] .i-moon { display: none; }
 @media (max-width: 420px) { .m-hide-sm { display: none !important; } }
-.m-show-sm { display: none !important; }
-@media (max-width: 420px) { .m-show-sm { display: inline-flex !important; } }
-/* text size + theme for narrow phones (#68): a small panel under the header */
-.m-settings {
-  position: absolute; top: calc(100% + 4px); right: 12px; z-index: 30; display: grid; gap: 10px; width: max-content; max-width: calc(100vw - 24px);
-  padding: 12px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--card); box-shadow: var(--shadow);
-}
-.m-set-row { display: grid; gap: 4px; font-size: calc(13px * var(--ts)); font-weight: 600; color: var(--fg-dim); }
-.m-set-row .seg { flex-wrap: wrap; }
-.m-set-row .seg button { font-size: calc(14px * var(--ts)); }
+/* the menu button (js/site-menu.js): icon + word, icon only on narrow phones */
+.m-btn.sm-toggle { gap: 5px; }
+@media (max-width: 480px) { .m-btn.sm-toggle .sm-label { display: none; } }
 /* disclosure chevrons drawn with borders (no ▾ / ⌄ characters: LG webOS shows a hollow box for them) */
 .m-disclose .caret {
   display: inline-block; flex: none; width: .45em; height: .45em; margin-left: auto;

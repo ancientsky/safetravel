@@ -581,11 +581,6 @@ export default {
   m_levels_toggle: ({ l3, l2 }) => `看第三級（${l3}）、第二級（${l2}）地區`,
   m_next_title: '出發前要做什麼',
   m_clinics: '找旅遊醫學門診（疫苗、預防用藥）',
-  m_settings: '文字大小與深淺色',
-  m_set_ts: '文字大小',
-  m_set_theme: '外觀',
-  m_set_light: '淺色',
-  m_set_dark: '深色',
   m_airport_label: ({ name, code }) => (name ? `${name.endsWith('機場') ? name : `${name}機場`} ${code}` : code),
   m_airport_nodata: ({ ap }) => `${ap} 目前沒有航班資料，無法判定接下來的班機（不代表沒有風險班機）；請看全部航班或改選機場。`,
   // #40: mainland China / Hong Kong / Macau are rated by the Mainland Affairs Council, not MOFA

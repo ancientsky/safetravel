@@ -888,45 +888,6 @@ function bindRoleDialog() {
   });
 }
 
-// ---------------------------------------------------------------- display settings on narrow phones (#68)
-// The header has no room for the text-size and theme buttons below 420 px; one button opens both choices.
-function bindSettings(textSize) {
-  const btn = $('[data-testid="m-settings"]');
-  const panel = $('#m-settings-panel');
-  if (!btn || !panel) return { refresh() {} };
-  const refresh = () => {
-    const ts = document.documentElement.dataset.ts;
-    panel.querySelectorAll('[data-set-ts]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.setTs === ts)));
-    const th = document.documentElement.dataset.theme;
-    panel.querySelectorAll('[data-set-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.setTheme === th)));
-    panel.querySelectorAll('[data-set-ts]').forEach((b) => { b.textContent = t(`ts_${b.dataset.setTs}`); });
-    btn.setAttribute('aria-label', t('m_settings'));
-    btn.title = t('m_settings');
-  };
-  const show = (open, { focusBtn = false } = {}) => {
-    panel.hidden = !open;
-    btn.setAttribute('aria-expanded', String(open));
-    if (open) { refresh(); panel.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true }); } else if (focusBtn) btn.focus({ preventScroll: true });
-  };
-  btn.addEventListener('click', () => show(panel.hidden));
-  panel.addEventListener('click', (e) => {
-    const s = e.target.closest('[data-set-ts]');
-    if (s && TEXT_SIZES.includes(s.dataset.setTs)) {
-      document.documentElement.dataset.ts = s.dataset.setTs;
-      storageSet(TS_KEY, s.dataset.setTs);
-      textSize.refresh();
-      refresh();
-      return;
-    }
-    const th = e.target.closest('[data-set-theme]');
-    if (th) { storageSet(THEME_KEY, th.dataset.setTheme); applyTheme(th.dataset.setTheme); refresh(); }
-  });
-  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); show(false, { focusBtn: true }); } });
-  document.addEventListener('pointerdown', (e) => { if (!panel.hidden && !e.target.closest('#m-settings-panel, [data-testid="m-settings"]')) show(false); });
-  document.addEventListener('focusin', (e) => { if (!panel.hidden && !e.target.closest('#m-settings-panel, [data-testid="m-settings"]')) show(false); });
-  return { refresh };
-}
-
 // ---------------------------------------------------------------- search
 let countryIndex = null;
 function countries() {
@@ -1065,7 +1026,6 @@ async function main() {
   document.documentElement.classList.remove('i18n-pending');
   applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   const textSize = bindTextSize($('[data-testid="textsize-toggle"]'), { t });
-  const settings = bindSettings(textSize);
   // stored settings are untrusted input (anything on this origin can write them): take known keys only, by type
   try {
     const s = JSON.parse(storageGet(FCFG_KEY) || '{}') || {};
@@ -1177,7 +1137,6 @@ async function main() {
     applyStatic();
     applyTheme(document.documentElement.dataset.theme);
     textSize.refresh();
-    settings.refresh();
     if (app.role) setRole(app.role, { save: false });
     if (input.value.trim()) update();
     renderDataBar();
@@ -1186,7 +1145,6 @@ async function main() {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     storageSet(THEME_KEY, next);
     applyTheme(next);
-    settings.refresh();
   });
 
   // a snapshot that has just become old is re-rendered with its date (#41); no request

@@ -149,6 +149,14 @@ development preview panes. The pages' own CSP allows `frame-src 'self'` only, fo
   panel, legend, spotlight, search and arrivals board widen with it. The header stops at 112 % (100 % below 1500 px);
   the toolbar / panel / zoom / weather bar follow its measured bottom edge (`--hud-top-b`, `--hud-b` from a
   ResizeObserver in `app.js`). `slide.html` posters are fixed canvases and do not scale.
+- Menu: every page with a header ends it with a "Menu" button. The map page has its own (`#phone-menu`, `app.js`: other
+  pages + the map's switches). The other pages (`m.html`, `trip.html`, `malaria.html`, `arrivals.html`, `help.html`) share
+  `js/site-menu.js` + `site-menu.css`: `<button data-site-menu data-page="…" data-testid="menu-toggle">` in the header; the
+  module builds the dialog (`#site-menu`, DOM calls only, its own zh / en strings) with the other pages and the display
+  settings. The settings press the page's own `lang-toggle` / `textsize-toggle` / `theme-toggle` buttons (each page keeps
+  its storage keys); a MutationObserver on `<html lang | data-theme | data-ts>` re-words and re-marks the open menu. On
+  phones the page's stylesheet hides the header's text-size / theme buttons (m.css ≤ 420 px, trip.css ≤ 560 px,
+  styles.css `.board-head` ≤ 760 px) because they live in the menu. `slide.html` (a poster screen without a header) has none.
 - Search: countries plus airports and cities (`js/places.js`: `data/places.json` + `data/airports.json`, loaded on the
   first use of a search box); a place opens its country.
 

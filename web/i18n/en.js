@@ -584,11 +584,6 @@ export default {
   m_levels_toggle: ({ l3, l2 }) => `Show level 3 (${l3}) and level 2 (${l2}) destinations`,
   m_next_title: 'Before you go',
   m_clinics: 'Find a travel medicine clinic (vaccines, preventive medicine)',
-  m_settings: 'Text size and theme',
-  m_set_ts: 'Text size',
-  m_set_theme: 'Appearance',
-  m_set_light: 'Light',
-  m_set_dark: 'Dark',
   m_airport_label: ({ name, code }) => (name ? `${name} ${code}` : code),
   m_airport_nodata: ({ ap }) => `No flight data for ${ap} right now, so upcoming flights cannot be checked (this does not mean none are risky). See all flights or pick another airport.`,
   // #40: mainland China / Hong Kong / Macau are rated by the Mainland Affairs Council, not MOFA

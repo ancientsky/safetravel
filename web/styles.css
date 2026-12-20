@@ -2278,3 +2278,11 @@ pattern.pat path { fill: none; stroke: var(--pat-ink); stroke-width: 1.5; stroke
 .board-head:has(.cdc-stamp:not(:empty)) { flex-wrap: wrap; row-gap: 2px; }
 .board-head .cdc-stamp { order: 4; flex: 1 0 100%; text-align: left; }
 .board-head .cdc-stamp:empty { display: none; }
+
+/* arrivals.html: the menu button (js/site-menu.js) ends the header's buttons; on phones the trip link, text size and
+   light / dark live in the menu */
+.board-head .sm-toggle { display: inline-flex; gap: 4px; }
+.board-head .sm-toggle .sm-label { font-size: calc(12px * var(--ts)); }
+@media (max-width: 760px) {
+  .board-head .toggles > .trip-link, .board-head .toggles > .ts-toggle, .board-head .toggles > .theme-toggle { display: none; }
+}

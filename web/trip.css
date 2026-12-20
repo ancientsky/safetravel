@@ -1153,3 +1153,10 @@ button.chg:hover { background: var(--surface-2); border-color: var(--border); }
 .epi-multi-note { margin: 2px 0 4px; padding-left: 8px; border-left: 3px solid var(--border-strong); color: var(--fg-dim); font-size: calc(13.5px * var(--ts)); }
 /* CDC levels unknown (alerts.json missing or incomplete, #41): like "none", dashed, but with its own text */
 .big.c-n .big-n { border-style: dashed; color: var(--fg-mute); }
+
+/* the menu button (js/site-menu.js) ends the header's buttons; on phones text size and light / dark live in the menu */
+.btn-tg.sm-toggle { gap: 6px; }
+@media (max-width: 560px) {
+  .toggles > .ts-toggle, .toggles > .theme-toggle { display: none; }
+  .btn-tg.sm-toggle .sm-label { display: none; }
+}
