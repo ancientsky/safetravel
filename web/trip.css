@@ -217,7 +217,7 @@ svg { flex: none; }
 .btn-ghost:hover { background: transparent; border-color: var(--border); }
 
 /* ---------- level chips ---------- */
-.m-0, .m-n, .c-0 { --chip-c: var(--none); --chip-fg: var(--none-fg); }
+.m-0, .m-n, .c-0, .c-n { --chip-c: var(--none); --chip-fg: var(--none-fg); }
 .m-1 { --chip-c: var(--m1); --chip-fg: var(--m1-fg); }
 .m-2 { --chip-c: var(--m2); --chip-fg: var(--m2-fg); }
 .m-3 { --chip-c: var(--m3); --chip-fg: var(--m3-fg); }
@@ -237,8 +237,8 @@ svg { flex: none; }
   display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%;
   background: var(--chip-c); color: var(--chip-fg); font: 800 calc(13px * var(--ts))/1 var(--sans);
 }
-.m-n .chip-n, .m-0 .chip-n, .c-0 .chip-n { background: transparent; color: var(--fg-mute); border: 1.5px dashed var(--chip-c); }
-.m-n, .m-0, .c-0 { border-style: dashed; background: transparent; }
+.m-n .chip-n, .m-0 .chip-n, .c-0 .chip-n, .c-n .chip-n { background: transparent; color: var(--fg-mute); border: 1.5px dashed var(--chip-c); }
+.m-n, .m-0, .c-0, .c-n { border-style: dashed; background: transparent; }
 .chip-t { min-width: 0; }
 .chip-sm { font-size: calc(14px * var(--ts)); padding: 2px 9px 2px 2px; gap: 6px; }
 .chip-sm .chip-n { width: 20px; height: 20px; font-size: calc(12px * var(--ts)); }

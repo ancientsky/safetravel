@@ -2,10 +2,10 @@
 // disclaimers. Everything is built with textContent; links pass safeHref().
 import { h, extLink, mofaChip, cdcChip } from './trip-dom.js';
 import {
-  t, isEn, nameOf, altNameOf, mofaFull, cdcFull, cdcShort, cdcInstruction, diseaseName, fmtDay,
+  t, isEn, nameOf, altNameOf, mofaFull, cdcFull, cdcShort, cdcInstruction, diseaseName, fmtDay, fmtStamp,
 } from './trip-i18n.js';
 import { loadWarningsText, loadEpidemics, safeHref, mofaLv, cdcLv, dayAgo } from './trip-data.js';
-import { clean } from './util.js';
+import { clean, alertsFreshness, cdcDatasetAbsence } from './util.js';
 import { medSection } from './trip-med.js';
 
 const CDC_COUNTRY_URL = 'https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09';
@@ -141,7 +141,17 @@ function cdcBlock(d, model) {
     block.append(h('p', { class: 'rate-links' }, extLink(CDC_COUNTRY_URL, t('card_link_cdc'), 'ext rate-link')));
     return block;
   }
-  block.append(big('c', d.cdc, cdcFull(d.cdc)));
+  // #41 r6: a place without a row is "none" only when the download record vouches for the file; a past successful
+  // download dates it; with no successful download on record (ok not a boolean, future / unreadable times) it is
+  // unknown — never a big "0, no notice"
+  const f = alertsFreshness(model.meta, model.alerts);
+  const rowless = !d.alerts.length;
+  if (rowless && f.absence === 'unknown') {
+    block.append(big('c', null, t('card_cdc_unconfirmed')), h('p', { class: 'rate-note', 'data-testid': 'card-cdc-unconfirmed', text: t('card_cdc_unconfirmed_note') }));
+    block.append(h('p', { class: 'rate-links' }, extLink(CDC_COUNTRY_URL, t('card_link_cdc'), 'ext rate-link')));
+    return block;
+  }
+  block.append(big('c', d.cdc, rowless && f.absence === 'dated' ? t('card_cdc_dated_big') : cdcFull(d.cdc)));
   if (d.cdc) block.append(h('p', { class: 'rate-instr', text: cdcInstruction(d.cdc) }));
 
   // group rows by disease + level: one line per advisory with its areas
@@ -168,7 +178,10 @@ function cdcBlock(d, model) {
         g.latest ? h('span', { class: 'adv-date', text: `${g.areas.length > 1 ? t('card_cdc_latest') : t('card_cdc_effective')} ${g.latest}` }) : null)))));
   }
   const globals = d.alerts.filter((r) => r.global);
-  if (!list.length && !globals.length) block.append(h('p', { class: 'rate-note', text: t('card_cdc_none') }));
+  if (!list.length && !globals.length) {
+    block.append(h('p', { class: 'rate-note', 'data-testid': 'card-cdc-none' }, f.trusted ? t('card_cdc_none')
+      : t('card_cdc_none_dated', { time: fmtStamp(Number.isFinite(f.at) ? new Date(f.at).toISOString() : '') || t('stamp_unknown') })));
+  }
   if (globals.length) {
     const items = globals.map((r) => t('card_global_item', {
       disease: diseaseName(r.disease), level: cdcShort(cdcLv(r.level)), date: fmtDay(r.effective),
@@ -185,7 +198,7 @@ function cdcBlock(d, model) {
   return block;
 }
 
-function epiSection(d, token) {
+function epiSection(d, token, model) {
   const list = h('div', { class: 'epi-list', 'aria-busy': 'true' }, h('p', { class: 'muted', text: t('card_epi_loading') }));
   const sec = h('section', { class: 'epi', 'aria-labelledby': 'epi-h' },
     h('div', { class: 'epi-head' },
@@ -200,7 +213,14 @@ function epiSection(d, token) {
       .sort((a, b) => String(b.date).localeCompare(String(a.date)))
       .slice(0, 3);
     list.removeAttribute('aria-busy');
-    if (!items.length) { list.replaceChildren(h('p', { class: 'muted', text: t('card_epi_none') })); return; }
+    if (!items.length) {
+      // #41 r6: "no items" only from a trusted epidemics download; a past one is dated, none on record is unknown
+      const ea = cdcDatasetAbsence(model?.meta, 'epidemics');
+      const text = ea.absence === 'none' ? t('card_epi_none') : ea.absence === 'dated' && Number.isFinite(ea.at)
+        ? t('card_epi_none_dated', { time: fmtStamp(new Date(ea.at).toISOString()) }) : t('card_epi_none_unknown');
+      list.replaceChildren(h('p', { class: 'muted', 'data-testid': 'card-epi-none', text }));
+      return;
+    }
     list.replaceChildren(h('ul', {}, items.map((it) => {
       const en = isEn();
       const head = clean(en ? it.headline_en || it.headline_zh : it.headline_zh || it.headline_en);
@@ -243,7 +263,7 @@ export function renderCard(el, d, { model, onClose, onPrint, localWeather, onCli
         h('button', { type: 'button', class: 'btn', 'data-testid': 'card-print', onclick: onPrint, text: t('card_print') }),
         h('button', { type: 'button', class: 'btn btn-icon', 'aria-label': t('card_close'), title: t('card_close'), onclick: onClose, text: '×' }))),
     h('div', { class: 'ratings' }, mofaBlock(d, model), cdcBlock(d, model)),
-    epiSection(d, token),
+    epiSection(d, token, model),
     medSection(d, { alive: () => token === renderToken, onClinics }),
     localWeather ? localWeather(d.iso) : null,
     h('div', { class: 'card-disc' },

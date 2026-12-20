@@ -39,7 +39,8 @@ export function mofaChip(lv, { full = false, source = 'mofa', size = '', text } 
 
 /** Taiwan CDC level chip (0..3). */
 export function cdcChip(lv, { full = false, size = '', text } = {}) {
-  return h('span', { class: `chip cchip c-${lv || 0}${size ? ` chip-${size}` : ''}` },
-    h('b', { class: 'chip-n', 'aria-hidden': 'true', text: String(lv || 0) }),
+  // null = level unknown (#41 r6: CDC data missing, or no row in data whose download is not on record): "–", never 0
+  return h('span', { class: `chip cchip c-${lv == null ? 'n' : lv || 0}${size ? ` chip-${size}` : ''}` },
+    h('b', { class: 'chip-n', 'aria-hidden': 'true', text: lv == null ? '–' : String(lv || 0) }),
     h('span', { class: 'chip-t', text: text ?? (full ? cdcFull(lv) : cdcShort(lv)) }));
 }

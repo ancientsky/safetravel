@@ -529,18 +529,25 @@ exported from the Chinese and the English page gives the same bytes. File name `
   `cdc_website_worldwide` (Taiwan CDC's website lists the notice as worldwide) or `cdc_website_worldwide_unlisted`
   (the same, and the place is not in CDC's country-by-country list: its row carries `unlisted: true`), with the labels
   `cdc_global_basis_zh` / `cdc_global_basis_en`.
-- `*_status`: `ok`, `not_listed` (file read, no entry: a CDC level 0 is a true zero) or `unavailable` (the file could not
-  be used: level cells empty, never 0). `*_reason`: `warnings_load_failed`, `warnings_malformed`, `alerts_load_failed`,
+- `*_status`: `ok`, `not_listed` (file read, no entry: a CDC level 0 is a true zero, current or — with
+  `cdc_freshness` `stale` — of the last successful download), `unavailable` (the file could not be used: level cells
+  empty, never 0) or, for CDC only, `unknown` (#41 r6: the file has no entry for the place, but its download record
+  shows no successful download — `cdc_freshness` `unknown`: level and level-label cells empty, never 0). With
+  `cdc_freshness` `unknown`, a 0 in `cdc_level_national` / `cdc_level_area_max` / `cdc_level_global_background` of a
+  listed place is left empty too (no row for that scope is no evidence of none). `*_reason`: `warnings_load_failed`, `warnings_malformed`, `alerts_load_failed`,
   `alerts_malformed`, `refresh_failed`, `fetch_too_old`, `fetch_time_unknown`, `meta_unavailable`,
   `fetch_time_future`, `download_unconfirmed` (#41 r5).
-- `cdc_freshness` from `meta.json` `sources.alerts`, judged at the moment of export (not when the page loaded its
-  data): `current`; `stale` when `ok` is false or `degraded` is true (the last good download is kept, e.g. a failed or
+- `cdc_freshness` from `meta.json` `sources.alerts` (else `alerts.json` `source`, like the pages, #41 r6), judged at
+  the moment of export (not when the page loaded its data): `current`; `stale` when `ok` is false or `degraded` is true (the last good download is kept, e.g. a failed or
   rolled-back download; reason `refresh_failed`) or the last successful download is 26 h old or more
   (`util.ALERTS_STALE_HOURS`, the same rule as the page's CDC stamp; reason `fetch_too_old`); `unknown` when there is
   no readable `fetched_at` (time cells empty, never `generated_at`), when a download or attempt time is later than the
   export moment + 5 min (reason `fetch_time_future`), or when the record does not otherwise confirm the download (`ok`
   not the boolean `true`, an unreadable `attempted_at`, a `fetched_at` long after `attempted_at`; reason
-  `download_unconfirmed`) — `util.cdcRecordCheck`, #41 r5. Only `current` leaves the file name without a suffix.
+  `download_unconfirmed`) — `util.cdcRecordCheck`, #41 r5. Order (#41 r6): future, no readable `fetched_at`, a record
+  that does not show any successful download (`ok` not a boolean, `degraded` not a boolean, inconsistent times:
+  `download_unconfirmed`, also when it is old or marked reused), then `refresh_failed`, then `fetch_too_old`. Only
+  `current` leaves the file name without a suffix.
 - With no row carrying `global: true` (see `alerts.json`), `cdc_level_global_background` is 0,
   `cdc_diseases_global` and `cdc_global_basis` empty for every listed country. A place that has only an `unlisted`
   item has `cdc_status` `ok`, `cdc_max_scope` `global` and `cdc_global_basis` `cdc_website_worldwide_unlisted`.
