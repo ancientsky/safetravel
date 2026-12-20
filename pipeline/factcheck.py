@@ -768,8 +768,12 @@ def _pair_text(text: str, zh: bool) -> str:
     """Normalised text (numbers as digits, codes out) without its dates, a date's year included (2025/12/24-2026/1/30,
     24 December 2025, May 2024): the day of a month is no count, and a date's year is no period a count belongs to."""
     t = _norm(text, zh)
+    # a number that names a type, level or week is no count anyone owns (type 2 / 第2型 / 2型 / Level 3 / week 36)
+    t = re.sub(r"第\s*\d+\s*[型級波劑週周期類]|(?<![\d.])\d+\s*[型級]" if zh else
+               r"\b(?:(?:sero|geno|sub)?types?|levels?|phases?|grades?|stages?|categor(?:y|ies)|class|waves?|weeks?|"
+               r"doses?|lineages?|clades?|groups?|No\.?)\s+\d+\b", " ", t, flags=0 if zh else re.I)
     if zh:
-        y, d = r"(?:(?:19|20)\d{2}\s*年)?", r"\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?"  # (3月120例: March, then 120)
+        y, d =r"(?:(?:19|20)\d{2}\s*年)?", r"\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?"  # (3月120例: March, then 120)
         t = re.sub(rf"{y}{d}(?:\s*[-–‒—~～至到]\s*{y}(?:\d{{1,2}}\s*月)?(?:\s*\d{{1,2}}(?!\d|\.\d)\s*日?(?![例人名件起國]))?)?",
                    " ", t)
         return re.sub(r"(?<![\d.])\d{1,2}\s*日(?!內|以內|以上|前|後|間|期間|起|齡)", " ", t)
@@ -922,8 +926,10 @@ def _en_pairs(text: str, subjects: list[tuple[str, str]]) -> list[tuple[str, dic
 def pairing_notes(src, text, text_zh: bool = False) -> list[str]:
     """A count that the summary / overview `text` gives to another place, year, disease or part of a country than its
     Chinese source does (泰國45例、越南120例 → "Thailand 120 cases, Vietnam 45", 越南45例 for Thailand's 45). Checked
-    only where the source is clear: every mention of that number in the source belongs to one and the same subject of
-    that kind, and the text names another subject of the source (of the same kind) beside it and never its own. A
+    only where the source is clear: every mention of that number in the source belongs to a subject of that kind
+    (泰國45例, or 泰國45例 and 寮國45例: either may have it), and the text names another subject of the source (of the
+    same kind) beside it. Every mention in the text is judged on its own (#53 round 8): stating the right pair once
+    does not let a later "Vietnam's 45 cases" through. A mention with no subject beside it ("Of these 45 cases"), a
     text that leaves things out, rounds (about 1,200), reorders the places with their own numbers or shares one count
     out over a list passes."""
     src, text = str(src or ""), str(text or "")
@@ -934,7 +940,7 @@ def pairing_notes(src, text, text_zh: bool = False) -> list[str]:
     names_src = {rx for _zh, rx in subjects}
     tp = _zh_pairs(text) if text_zh else _en_pairs(text, subjects)
     out = []
-    for n, own in tp:
+    for n, own in tp:  # each mention, not each distinct number
         if _YEAR.fullmatch(n) or float(n) < 2:
             continue
         occ = [o for m, o in sp if m == n]
@@ -942,13 +948,11 @@ def pairing_notes(src, text, text_zh: bool = False) -> list[str]:
             if not occ or any(k not in o for o in occ):
                 continue  # a number of the source without a subject of that kind: nothing to compare
             src_own = {o[k][1]: o[k][0] for o in occ}
-            if len(src_own) != 1 or rx in src_own or rx not in names_src:
+            if rx in src_own or rx not in names_src:
                 continue
-            right_rx, right = next(iter(src_own.items()))
-            if k == "year" and (right in dict(_REL_YEARS)) != (zh in dict(_REL_YEARS)):
+            right = "、".join(src_own.values())
+            if k == "year" and any((r in dict(_REL_YEARS)) != (zh in dict(_REL_YEARS)) for r in src_own.values()):
                 continue  # 今年 against 2025: the same year written two ways (the notice's year is not known here)
-            if any(n == m2 and o2.get(k, ("", ""))[1] == right_rx for m2, o2 in tp):
-                continue  # the text also gives the number to its own subject
             note = f"{n} belongs to {right} in the Chinese source, to {zh} in the {'summary' if text_zh else 'English'}"
             if note not in out:
                 out.append(note)
