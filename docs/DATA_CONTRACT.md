@@ -120,7 +120,7 @@ Rules:
     `source_url`, `source_text`, `verified_by`, `verified_at` and `excluded`, its `effective` is the declared notice
     version (a candidate's `effective` is its newest row), and every row of that version (same effective day) of a
     listed, not excluded country carries `"global": true` (and still counts toward `max_level`); a row of the same
-    disease + level with another effective day (a re-issue for that place) is an ordinary row without `global`. Currently one: 新冠併發重症 L1,
+    disease + level with another effective day (a re-issue for that place) is an ordinary row without `global`. A sub-national row is never the worldwide notice, even with the same effective day (a local notice): no `global`, not counted toward the 150 places, and `pipeline validate` rejects one that carries `global`. Currently one: 新冠併發重症 L1,
     registered by the maintainer on 2026-12-20 from the CDC level page, which lists 國家/區域 「全球」 for it.
   - `applied_to_all`: `false` unless the declaration has `apply_to_unlisted: true`. Then it is `true` and the entry
     adds `unlisted`: the sorted ISO codes of the places in `web/data/countries.json` that CDC's file never names for

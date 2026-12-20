@@ -107,7 +107,8 @@ def test_flag_on_adds_one_item_to_every_unlisted_place(conn, root, tmp_path):
     # TW never; the excluded place, the lifted one, another level, a sub-national row: exactly what CDC lists
     assert "TW" not in cs and excl not in cs and lifted not in cs
     assert [(x["level"], x.get("global"), x.get("unlisted")) for x in cs[other]["alerts"]] == [(2, None, None)]
-    assert [(x["area_zh"], x.get("global"), x.get("unlisted")) for x in cs[area]["alerts"]] == [("某省", True, None)]
+    # a sub-national row, even of the same day, is a local notice: never marked worldwide (#62)
+    assert [(x["area_zh"], x.get("global"), x.get("unlisted")) for x in cs[area]["alerts"]] == [("某省", None, None)]
     # listed places keep their own rows (marked global), never a second item
     assert all(sum(x["disease"] == COVID for x in cs[i]["alerts"]) == 1 and cs[i]["alerts"][0].get("global")
                and not cs[i]["alerts"][0].get("unlisted") for i in isos[3:])

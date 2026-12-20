@@ -8,7 +8,7 @@
     "source_text": "CDC's own wording of the scope, copied from that page (e.g. 全球：第一級注意)",
     "verified_by": "name or role of the person who compared the page with this entry",
     "verified_at": "YYYY-MM-DD (Asia/Taipei) of that check",
-    "effective": "YYYY-MM-DD (Asia/Taipei): the effective day of CDC's rows of this disease + level that the check covers (the notice version); a CDC lift or re-issue (new effective day) makes the declaration stale",
+    "effective": "YYYY-MM-DD (Asia/Taipei): the effective day of CDC's rows of this disease + level that the check covers (the notice version; only its NATIONAL rows are the worldwide notice, a sub-national row of the same day is a local notice); a CDC lift or re-issue (new effective day) makes the declaration stale",
     "apply_to_unlisted": "optional true / false (default false). true: the places the CSV does not list for this disease get the advisory too (\"unlisted\": true), as the CDC website lists it worldwide; only for a page whose 國家/區域 column says 全球",
     "exclude": "optional list of ISO alpha-2 codes CDC names as excluded; their rows stay national rows"
   },

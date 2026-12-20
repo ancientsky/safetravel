@@ -158,8 +158,11 @@ export function isBackgroundRow(r) {
   if (!r) return false;
   if (r.global === true) return true;
   if (r.area_zh || r.iso_sub) return false;
+  // a candidate (count only, scope not confirmed) covers the national rows of its disease + level. A CONFIRMED entry
+  // covers exactly the rows the export marked `global` (the notice version the maintainer checked): another national
+  // row of that disease + level is the place's own notice (e.g. re-issued for it) and keeps its chip.
   const gl = state.data.alerts?.global;
-  return Array.isArray(gl) && gl.some((g) => g && g.disease === r.disease && Number(g.level) === Number(r.level));
+  return Array.isArray(gl) && gl.some((g) => g && g.status !== 'confirmed' && g.disease === r.disease && Number(g.level) === Number(r.level));
 }
 /**
  * Group a country's advisories by (disease, level): sub-national rows of the same disease/level

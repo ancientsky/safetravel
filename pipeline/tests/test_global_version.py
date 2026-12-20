@@ -96,7 +96,7 @@ def test_a_worldwide_lifted_and_three_new_level1_rows(cdc, tmp_path):
                                  "iso_sub": ""}]
     assert "PS" not in a["countries"] and "JE" not in a["countries"]
     assert a["global"] == []  # 3 places: not even a candidate
-    _stale_checks(conn, a, "no 新冠併發重症 level 1 row in effect carries effective 2023-11-01 any more; "
+    _stale_checks(conn, a, "no national 新冠併發重症 level 1 row in effect carries effective 2023-11-01 any more; "
                            "CDC's rows of that level by effective day: 2026-12-21 (3)")
 
 
@@ -203,6 +203,46 @@ def test_g_only_new_subnational_rows(cdc, tmp_path):
     assert sorted(x["area_zh"] for x in cn) == ["廣東省", "福建省"] and not any(x.get("global") for x in cn)
     assert [x["area_zh"] for x in _covid(a, "VN")] == ["河內"]
     _stale_checks(conn, a, "2026-12-21 (3)")
+
+
+# ------------------------------------------------------------------ h. a local notice that starts on the same day
+def test_h_same_day_subnational_row_is_never_worldwide(cdc, tmp_path):
+    """The worldwide notice stays, and CDC adds Level 1 rows of the same disease for single areas with the SAME
+    effective day (2023-11-01). They are local notices: not marked worldwide, and they do not count toward the 150
+    places a worldwide notice needs."""
+    def fn(rows):
+        t = next(r for r in rows if _is_l1(r))
+        same_day = t["effective"]
+        return rows + [_new(t, "CN", effective=same_day, area="廣東省", sub="CN-GD"),
+                       _new(t, "VN", effective=same_day, area="河內", sub="VN-HN")]
+    conn = cdc(fn)
+    a = _export(conn, tmp_path / "h")["alerts"]
+    cn = _covid(a, "CN")
+    local = [x for x in cn if x["area_zh"] == "廣東省"]
+    assert len(local) == 1 and local[0]["effective"] == "2023-11-01" and "global" not in local[0]
+    assert [x.get("global") for x in cn if not x["area_zh"]] == [True]  # the national row is still the worldwide one
+    assert [(x["area_zh"], x.get("global")) for x in _covid(a, "VN") if x["area_zh"]] == [("河內", None)]
+    g = next(x for x in a["global"] if x["status"] == "confirmed")
+    assert g["countries"] == 244  # the places CDC lists, unchanged by the local rows
+    assert sorted(g["unlisted"]) == sorted(TODAY_UNLISTED) and validate.global_scope_warnings(conn) == []
+    assert _errors(a) == []
+    # a hand-made file that marks the local row is rejected
+    bad = json.loads(json.dumps(a))
+    next(x for x in bad["countries"]["CN"]["alerts"] if x["disease"] == COVID and x["area_zh"] == "廣東省")["global"] = True
+    errs = _errors(bad)
+    assert any("sub-national row is never the worldwide notice" in e for e in errs), errs[:5]
+
+
+def test_h2_only_same_day_subnational_rows_left_is_stale(cdc, tmp_path):
+    """The national rows are lifted away and only same-day sub-national rows remain: nothing worldwide is left."""
+    def fn(rows):
+        t = next(r for r in rows if _is_l1(r))
+        same_day = t["effective"]
+        return [r for r in rows if not _is_l1(r)] + [_new(t, "CN", effective=same_day, area="廣東省", sub="CN-GD")]
+    conn = cdc(fn)
+    a = _export(conn, tmp_path / "h2")["alerts"]
+    assert not any(x.get("global") for x in _covid(a, "CN"))
+    _stale_checks(conn, a, "no national 新冠併發重症 level 1 row in effect carries effective 2023-11-01 any more")
 
 
 # ------------------------------------------------------------------ report, static page, idempotence, malformed

@@ -408,7 +408,8 @@ def declaration_status(act: list[dict], decl: dict[tuple, dict]) -> tuple[dict[t
     current, stale = {}, []
     for k, x in decl.items():
         rows = [a for a in act if (a["disease"], a["level"]) == k]
-        same = {a["k"] for a in rows if a["ts"].date().isoformat() == x["effective"]}
+        # the worldwide notice is the NATIONAL rows of that day; a sub-national row never counts (nor is it marked)
+        same = {a["k"] for a in rows if a["ts"].date().isoformat() == x["effective"] and not a["row"]["areaDetail"]}
         if len(same) >= C.GLOBAL_MIN_COUNTRIES:
             current[k] = x
             continue
@@ -420,7 +421,7 @@ def declaration_status(act: list[dict], decl: dict[tuple, dict]) -> tuple[dict[t
                               if d != x["effective"])
             why = (f"only {len(same)} place(s) still carry the {x['effective']} notice (fewer than "
                    f"{C.GLOBAL_MIN_COUNTRIES}); rows in effect of that level by effective day: {other}") if same else (
-                   f"no {k[0]} level {k[1]} row in effect carries effective {x['effective']} any more; CDC's rows of "
+                   f"no national {k[0]} level {k[1]} row in effect carries effective {x['effective']} any more; CDC's rows of "
                    f"that level by effective day: {other}")
         stale.append({**x, "why": why})
     return current, stale
@@ -536,9 +537,10 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
               "area_zh": r["areaDetail"], "area_en": names.area_en(r["areaDetail"]) if r["areaDetail"] else "",
               "iso_sub": r["ISO3166_2"]}
         x = confirmed.get((a["disease"], a["level"]))
-        # only rows of the declared notice version: a row of the same disease + level with another effective day (a
-        # re-issue for that place) is an ordinary national / sub-national row (#62)
-        if x and a["iso"] not in x["exclude"] and it["effective"] == x["effective"]:
+        # only the national rows of the declared notice version: a row of the same disease + level with another
+        # effective day (a re-issue for that place), or a sub-national row even of the same day (a local notice that
+        # happens to start with the worldwide one), is an ordinary national / sub-national row (#62)
+        if x and a["iso"] not in x["exclude"] and it["effective"] == x["effective"] and not r["areaDetail"]:
             it["global"] = True
         return it
 

@@ -4276,8 +4276,13 @@ async function run(browser) {
               // the board chips and the spotlight leave a worldwide row out, as before (state.js isBackgroundRow)
               panel.bg = await ph.evaluate(async () => {
                 const S = await import('./js/state.js');
+                const own = { disease: '新冠併發重症', level: 1, area_zh: '', area_en: '', iso_sub: '' };
                 return S.alertsOf('PS').every(S.isBackgroundRow) && S.alertsOf('DE').filter((r) => r.global).every(S.isBackgroundRow)
-                  && !S.alertsOf('DE').filter((r) => !r.global).some(S.isBackgroundRow);
+                  && !S.alertsOf('DE').filter((r) => !r.global).some(S.isBackgroundRow)
+                  // next to a confirmed worldwide notice, a row the export did not mark is the place's own notice: one
+                  // re-issued for a single country (another day), or a local one for an area (even of the same day)
+                  && !S.isBackgroundRow({ ...own, effective: '2026-12-21' })
+                  && !S.isBackgroundRow({ ...own, effective: '2023-11-01', area_zh: '廣東省', iso_sub: 'CN-GD' });
               });
             }
           }
@@ -4372,7 +4377,8 @@ async function run(browser) {
             }, iso, { timeout: 15000 });
             m[role + iso] = await ph.evaluate(() => {
               const el = document.querySelector('[data-testid="country-card"]');
-              return { text: el.innerText, src: !!el.querySelector('[data-testid^="m-src"]'),
+              // the Taiwan CDC block only: the card's news list below may mention 全球 in a headline of the day
+              return { text: (el.querySelector('.c-block') || el).innerText, src: !!el.querySelector('[data-testid^="m-src"]'),
                 areas: [...el.querySelectorAll('.c-list .d-area')].map((x) => x.textContent),
                 over: document.documentElement.scrollWidth > document.documentElement.clientWidth };
             });

@@ -278,13 +278,16 @@ def check_alerts(v: V, a):
             if not isinstance(x, dict):
                 continue
             k = (x.get("disease"), x.get("level"))
-            # #62: only the rows of the declared notice version (global[].effective) are worldwide
-            same = x.get("effective") == geff.get(k)
+            # #62: only the national rows of the declared notice version (global[].effective) are worldwide
+            same = x.get("effective") == geff.get(k) and not x.get("area_zh")
             if k in gkeys and iso not in gexcl.get(k, ()) and same and not x.get("global"):
                 v.err(cw, f"global advisory {x.get('disease')!r} must carry global: true")
             if x.get("global") and (k not in gkeys or iso in gexcl.get(k, ())):
                 v.err(cw, f"{x.get('disease')!r} level {x.get('level')} carries global: true without a confirmed "
                           "declaration in alerts.json global (#62)")
+            elif x.get("global") and x.get("area_zh"):
+                v.err(cw, f"{x.get('disease')!r} level {x.get('level')} for the area {x.get('area_zh')!r} carries "
+                          "global: true; a sub-national row is never the worldwide notice (#62)")
             elif x.get("global") and not same:
                 v.err(cw, f"{x.get('disease')!r} level {x.get('level')} effective {x.get('effective')} carries global: "
                           f"true but the declared worldwide notice is effective {geff.get(k)} (#62)")
