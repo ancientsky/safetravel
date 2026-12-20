@@ -212,7 +212,7 @@ flowchart LR
 python -m pip install -r pipeline/requirements.txt
 python -m pipeline run --offline          # 只用 data/raw/ 的離線樣本：不連網、不呼叫 AI
 python -m pipeline export                 # 由 SQLite 重新匯出 JSON（也會重建 watch.json）
-python -m pipeline arrivals --offline data/raw/flights/latest/tdx_fids_tpe.json --shift-to-now   # 入境航班樣本
+python -m pipeline arrivals --offline data/raw/flights/probe3/tdx_fids_tpe.json --shift-to-now   # 入境航班樣本
 python -m pipeline watch                  # 重建疫區航線 web/data/watch.json
 python -m pipeline warnings               # 重建旅遊警示 web/data/warnings.json（用 data/raw/boca/ 的樣本）
 python -m pipeline pending --out /tmp/pend   # 列出待翻譯的疫情資訊與旅遊警示（翻譯流程見 TRANSLATION_GUIDE）
@@ -346,7 +346,7 @@ Requires **Python 3.14** (`.python-version`) and **Node.js 26** (`.nvmrc`, curre
 python -m pip install -r pipeline/requirements.txt
 python -m pipeline run --offline          # fixtures only: no network, no AI
 python -m pipeline export                 # re-export JSON from SQLite (also rebuilds watch.json)
-python -m pipeline arrivals --offline data/raw/flights/latest/tdx_fids_tpe.json --shift-to-now
+python -m pipeline arrivals --offline data/raw/flights/probe3/tdx_fids_tpe.json --shift-to-now
 python -m pipeline watch                  # rebuild web/data/watch.json
 python -m pipeline warnings               # rebuild web/data/warnings.json from the data/raw/boca/ fixtures
 python -m pipeline pending --out /tmp/pend   # untranslated digests and travel warnings (see TRANSLATION_GUIDE)

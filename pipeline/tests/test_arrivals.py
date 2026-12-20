@@ -12,7 +12,21 @@ from pipeline.__main__ import main
 
 REPO = Path(__file__).resolve().parents[2]
 PROBE = REPO / "data" / "raw" / "flights" / "probe3" / "tdx_fids_arr.json"
-LATEST = REPO / "data" / "raw" / "flights" / "latest" / "tdx_fids_tpe.json"
+
+
+def _newest_capture() -> Path:
+    """The newest TDX arrivals capture in the repo. `latest/` is the most recent ATTEMPT: after a failed fetch (TDX
+    timeout on the Actions runner) it holds only that attempt's notes, and the day's folder is rewritten too, so fall
+    back to the newest dated folder that still has the file, then to the permanent probe3 fixture."""
+    flights = REPO / "data" / "raw" / "flights"
+    days = sorted((p for p in flights.iterdir() if p.is_dir() and p.name[:2] == "20"), key=lambda p: p.name, reverse=True)
+    for d in [flights / "latest", *days, flights / "probe3"]:
+        if (d / "tdx_fids_tpe.json").exists():
+            return d / "tdx_fids_tpe.json"
+    raise FileNotFoundError("no tdx_fids_tpe.json under data/raw/flights")
+
+
+LATEST = _newest_capture()
 NOW = datetime(2026, 10, 14, 18, 40, 12, tzinfo=C.TAIPEI)
 
 GEO = {
