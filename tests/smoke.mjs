@@ -2372,7 +2372,7 @@ async function run(browser) {
         const tag = `${w} ${lang}`;
         assert(!home.dialog && home.search && home.staff && home.settings && home.over <= 1, `${tag} home ${JSON.stringify(home)}`);
         assert(home.chips === 8 && home.more && home.levelsHidden === true, `${tag} lists ${JSON.stringify(home)}`);
-        assert(card.href === 'trip.html#JP' && card.clinics === 'trip.html#clinics' && card.mofa < card.next && (card.news < 0 || card.next < card.news), `${tag} card ${JSON.stringify(card)}`);
+        assert(card.href === 'trip.html?from=m#JP' && card.clinics === 'trip.html?from=m#clinics' && card.mofa < card.next && (card.news < 0 || card.next < card.news), `${tag} card ${JSON.stringify(card)}`);
         // + 20 px: after midnight the data bar shows yesterday's time with its date and takes a second line at 320 px
         assert(card.y <= card.h * 1.6 + 20, `${tag} trip link at y ${card.y} (${(card.y / card.h).toFixed(2)} screens)`);
         assert(!errs.length, errs[0]);
@@ -3453,7 +3453,7 @@ async function run(browser) {
         assert(a === want('trip.html', '#JP') && tripLang === (lang === 'en' ? 'en' : 'zh-Hant'), `${width} ${lang} map → ${a} (${tripLang})`);
         assert(b === want('help.html'), `${width} ${lang} map → ${b}`);
         assert(c === want('trip.html', '#JP'), `${width} ${lang} board → ${c}`);
-        assert(d === want('trip.html', '#JP'), `${width} ${lang} m.html → ${d}`);
+        assert(d === `trip.html?from=m&lang=${lang}#JP`, `${width} ${lang} m.html → ${d}`);
         assert(!errs.length, errs[0]);
         out.push(`${width}/${lang}`);
       }
@@ -3465,7 +3465,7 @@ async function run(browser) {
     await p.waitForSelector('[data-testid="country-card"] a[href^="trip.html"]', { timeout: 15000 });
     const plain = await follow(p, () => p.locator('[data-testid="country-card"] a[href^="trip.html"]').first().tap(), /trip\.html/);
     await ctx.close();
-    assert(plain === 'trip.html#JP', `without ?lang=: ${plain}`);
+    assert(plain === 'trip.html?from=m#JP', `without ?lang=: ${plain}`);
     return `${out.join(' ')}; without ?lang= → ${plain}`;
   });
 
@@ -4662,6 +4662,102 @@ async function run(browser) {
     await pl.waitForFunction(() => document.querySelector('[data-testid="menu-toggle"]')?.getAttribute('aria-label') === 'Menu', null, { timeout: 15000 });
     await ctx.close();
     return `${out.join(', ')}: 3 sizes each; trip → quick check keeps ?lang=en`;
+  });
+
+  await check('pages follow the country on screen: quick-check card ↔ trip card, the trip header link returns to the quick check it was opened from, menus (m, trip, map) open the same country (zh 390, en 320, zh 1280)', async () => {
+    const out = [];
+    for (const [lang, width, height] of [['zh', 390, 844], ['en', 320, 640], ['zh', 1280, 800]]) {
+      const tag = `${lang}@${width}`;
+      const phone = width < 600;
+      const ctx = await page.context().browser().newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
+      const ps = await ctx.newPage();
+      const errs = [];
+      ps.on('pageerror', (e) => errs.push(e.message));
+      const q = lang === 'en' ? '?lang=en' : '';
+      const rel = () => ps.url().replace(BASE_URL, '');
+      const menu = async () => {
+        await ps.click('[data-testid="menu-toggle"]');
+        await ps.waitForSelector('#site-menu:not([hidden])', { timeout: 5000 });
+        // the focused link already carries this visit's ?lang= (util.js): compare page, other parameters and hash
+        const m = await ps.evaluate(() => Object.fromEntries([...document.querySelectorAll('#site-menu .sm-item')].map((a) => {
+          const u = new URL(a.getAttribute('href'), location.href);
+          u.searchParams.delete('lang');
+          return [a.dataset.page, `${u.pathname.split('/').pop() || './'}${u.search}${u.hash}`];
+        })));
+        await ps.keyboard.press('Escape');
+        return m;
+      };
+      // quick check: home, then a country card
+      await ps.goto(new URL(`m.html${q}`, BASE_URL).href, { waitUntil: 'load' });
+      await ps.waitForSelector('#view-home .m-chip, #view-home [data-testid="staff-entry"]', { timeout: 15000 });
+      const mHome = await menu();
+      assert(mHome.trip === 'trip.html?from=m' && mHome.map === './' && mHome.arrivals === 'arrivals.html', `${tag} quick-check home menu ${JSON.stringify(mHome)}`);
+      await ps.evaluate(() => { location.hash = '#/c/JP'; });
+      await ps.waitForSelector('[data-testid="country-card"][data-iso="JP"]', { timeout: 15000 });
+      const mCard = await menu();
+      assert(mCard.trip === 'trip.html?from=m#JP' && mCard.map === './#/country/JP' && mCard.help === 'help.html', `${tag} quick-check card menu ${JSON.stringify(mCard)}`);
+      // card → trip card: the header link names the quick check and returns to the same country
+      await Promise.all([ps.waitForURL(/trip\.html/), ps.locator('[data-testid="card-trip"]').first().click()]);
+      await ps.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      const t1 = await ps.evaluate(() => {
+        const a = document.querySelector('a.back');
+        const r = a.getBoundingClientRect();
+        return { open: document.querySelector('#card').dataset.iso, hidden: document.querySelector('#card').hidden, href: a.getAttribute('href'), text: a.textContent.trim(), title: a.title,
+          id: a.dataset.testid, w: Math.round(r.width), over: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      assert(t1.open === 'JP' && !t1.hidden, `${tag} trip card ${JSON.stringify(t1)}`);
+      assert(/^m\.html(\?lang=\w+)?#\/c\/JP$/.test(t1.href) && t1.id === 'back-quick' && t1.text === (lang === 'en' ? 'Quick check' : '旅遊疫情快查') && t1.title && t1.w >= 44 && t1.over <= 1,
+        `${tag} trip header link ${JSON.stringify(t1)}`);
+      const tMenu = await menu();
+      assert(tMenu.m === 'm.html#/c/JP' && tMenu.map === './#/country/JP', `${tag} trip menu ${JSON.stringify(tMenu)}`);
+      // another destination on the trip page: the way back follows it; the card closed: the quick-check home
+      await ps.evaluate(() => { location.hash = '#TH'; });
+      await ps.waitForFunction(() => document.querySelector('#card').dataset.iso === 'TH', null, { timeout: 15000 });
+      const t2 = await ps.getAttribute('a.back', 'href');
+      await ps.evaluate(() => document.querySelector('#card .card-actions .btn-icon').click());
+      await ps.waitForFunction(() => document.querySelector('#card').hidden, null, { timeout: 15000 });
+      const t3 = await ps.getAttribute('a.back', 'href');
+      assert(/#\/c\/TH$/.test(t2) && /^m\.html(\?lang=\w+)?$/.test(t3), `${tag} header link after TH / closed: ${t2} / ${t3}`);
+      // language switch keeps the label's meaning
+      await ps.evaluate(() => document.querySelector('[data-testid="lang-toggle"]').click());
+      const t4 = await ps.evaluate(() => document.querySelector('a.back').textContent.trim());
+      assert(t4 === (lang === 'en' ? '旅遊疫情快查' : 'Quick check'), `${tag} header link after a language switch: ${t4}`);
+      await ps.evaluate(() => document.querySelector('[data-testid="lang-toggle"]').click());
+      // trip card → the same destination's quick-check card, and back by the header link
+      await ps.evaluate(() => { location.hash = '#TH'; });
+      await ps.waitForSelector('[data-testid="card-quick"]', { timeout: 15000 });
+      await Promise.all([ps.waitForURL(/m\.html/), ps.evaluate(() => document.querySelector('[data-testid="card-quick"]').click())]);
+      await ps.waitForSelector('[data-testid="country-card"][data-iso="TH"]', { timeout: 15000 });
+      const mLang = await ps.evaluate(() => document.documentElement.lang);
+      assert(/^m\.html(\?lang=\w+)?#\/c\/TH$/.test(rel()) && mLang === (lang === 'en' ? 'en' : 'zh-Hant'), `${tag} card-quick opened ${rel()} (${mLang})`);
+      // opened without ?from=m: the header link stays the map page
+      await ps.goto(new URL(`trip.html${q}#JP`, BASE_URL).href, { waitUntil: 'load' });
+      await ps.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      const plain = await ps.evaluate(() => { const a = document.querySelector('a.back'); return { href: a.getAttribute('href'), id: a.dataset.testid || '', text: a.textContent.trim() }; });
+      assert(/^index\.html/.test(plain.href) && !plain.id && plain.text === (lang === 'en' ? 'Global travel health radar' : '全球旅遊疫情情報板'), `${tag} plain trip header link ${JSON.stringify(plain)}`);
+      assert(!errs.length, `${tag}: ${errs[0]}`);
+      await ctx.close();
+      out.push(tag);
+    }
+    // the map's own menu (phones): the country whose panel is open
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    await pm.addInitScript(() => { try { localStorage.setItem('safetravel.m.hint', '1'); } catch {} });
+    await pm.goto(new URL('#/country/JP', BASE_URL).href, { waitUntil: 'load' });
+    await pm.waitForSelector('#panel.is-open, .panel.is-open', { timeout: 30000 });
+    const links = () => pm.evaluate(() => {
+      document.querySelector('[data-testid="menu-toggle"]').click();
+      const v = [...document.querySelectorAll('#phone-menu a.pm-item')].map((a) => a.getAttribute('href')).slice(0, 3);
+      document.querySelector('#phone-menu .pm-close').click();
+      return v;
+    });
+    const withPanel = await links();
+    await pm.evaluate(() => { history.replaceState(history.state, '', location.pathname + location.search); });
+    const without = await links();
+    await ctx.close();
+    assert(withPanel.join() === 'm.html#/c/JP,trip.html#JP,arrivals.html', `map menu with the JP panel: ${withPanel}`);
+    assert(without.join() === 'm.html,trip.html,arrivals.html', `map menu without a country: ${without}`);
+    return `${out.join(' ')}; map menu ${withPanel.slice(0, 2).join(' ')}`;
   });
 
   // Quick check, staff flights view: each arriving flight lists its origin country's diseases as chips, by the rule of

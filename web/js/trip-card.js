@@ -280,6 +280,10 @@ export function renderCard(el, d, { model, onClose, onPrint, localWeather, onCli
     epiSection(d, token, model),
     medSection(d, { alive: () => token === renderToken, onClinics }),
     localWeather ? localWeather(d.iso) : null,
+    // the same destination on the quick check (m.html): its short card; for quarantine staff, with today's flights from there
+    /^[A-Z]{2}$/.test(d.iso) ? h('div', { class: 'card-more' },
+      h('a', { class: 'btn', href: `m.html#/c/${d.iso}`, 'data-testid': 'card-quick', text: t('card_quick') }),
+      h('span', { class: 'card-more-note', text: t('card_quick_note') })) : null,
     h('div', { class: 'card-disc' },
       h('p', { text: t(d.source === 'mac' ? 'card_disclaimer_mac' : 'card_disclaimer_mofa') }), // CN / HK / MO: MAC (#40)
       h('p', { text: t('card_disclaimer_cdc') }),

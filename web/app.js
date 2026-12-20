@@ -677,6 +677,10 @@ async function main() {
       st.hidden = !txt;
       st.classList.toggle('is-on', isOn);
     });
+    // the two pages with a country view open the country whose panel is open here (as js/site-menu.js does)
+    const at = /^#\/country\/([A-Z]{2})$/.exec(location.hash)?.[1];
+    pm.querySelector('a.pm-item[href^="m.html"]')?.setAttribute('href', at ? `m.html#/c/${at}` : 'm.html');
+    pm.querySelector('a.pm-item[href^="trip.html"]')?.setAttribute('href', at ? `trip.html#${at}` : 'trip.html');
     const pat = pm.querySelector('[data-pat]');
     if (pat) {
       pat.setAttribute('aria-checked', String(state.patterns));

@@ -34,6 +34,20 @@ const TEXT = {
     theme: 'Appearance', light: 'Light', dark: 'Dark', s: 'Small', m: 'Standard', l: 'Large', xl: 'Extra large' },
 };
 
+// The country this page shows, read from its address (m.html#/c/JP, trip.html#JP): the links to the other pages with a
+// country view open the same one. From the quick check the trip page also learns where the visitor came from
+// (?from=m), so its header link leads back there (js/trip.js).
+function hereIso(page) {
+  const m = page === 'm' ? /^#\/c\/([A-Z]{2})$/.exec(location.hash) : page === 'trip' ? /^#([A-Z]{2})$/.exec(location.hash) : null;
+  return m ? m[1] : '';
+}
+function pageHref(id, href, page) {
+  const iso = hereIso(page);
+  if (id === 'trip') return `trip.html${page === 'm' ? '?from=m' : ''}${iso ? `#${iso}` : ''}`;
+  if (!iso) return href;
+  return id === 'm' ? `m.html#/c/${iso}` : id === 'map' ? `./#/country/${iso}` : href;
+}
+
 const root = document.documentElement;
 const isEn = () => (root.lang || '').toLowerCase().startsWith('en');
 const tx = (k) => TEXT[isEn() ? 'en' : 'zh'][k];
@@ -117,7 +131,7 @@ function init(btn) {
     for (const [id, href, zh, zhNote, en, enNote] of PAGES) {
       if (id === page) continue;
       const a = el('a', `sm-item${id === 'm' ? ' sm-hot' : ''}`);
-      a.href = href;
+      a.setAttribute('href', pageHref(id, href, page));
       a.dataset.page = id;
       const text = el('span', 'sm-text');
       text.append(el('b', '', isEn() ? en : zh), el('small', '', isEn() ? enNote : zhNote));

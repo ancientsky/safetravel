@@ -38,6 +38,19 @@ const app = {
 };
 
 const cardEl = $('#card');
+// ?from=m (the quick check's links to this page): the header's way back returns to the quick check, on the destination
+// whose card is open here. Without it the link stays the map page, as written in trip.html.
+const backEl = $('a.back');
+const fromQuick = (() => { try { return new URLSearchParams(location.search).get('from') === 'm'; } catch { return false; } })();
+if (fromQuick && backEl) {
+  backEl.dataset.i18nAttr = 'title:back_to_quick_title';
+  const label = backEl.querySelector('[data-i18n]');
+  if (label) label.dataset.i18n = 'back_to_quick';
+  backEl.dataset.testid = 'back-quick';
+}
+function syncBack() {
+  if (fromQuick && backEl) backEl.setAttribute('href', app.open ? `m.html#/c/${app.open}` : 'm.html');
+}
 const mapBox = $('#map-box');
 const table = createTable({ root: $('#all'), onOpen: (iso) => openCard(iso), onPrint: () => printPart('table') });
 const search = createSearch({
@@ -220,6 +233,7 @@ function openCard(iso, { focus = true, scroll = true, fromUrl = false } = {}) {
   if (fromUrl) writeHash(d.iso, true); // only tidies the spelling (#jp → #JP)
   else if (!backPending) writeHash(d.iso, hadCard);
   app.open = d.iso;
+  syncBack();
   renderCard(cardEl, d, {
     model: app.model, onClose: closeCard, onPrint: () => printPart('card'), localWeather: weather.localSection,
     onClinics: () => { views.show('clinics'); clinics.start(); clinics.focus(); },
@@ -237,6 +251,7 @@ function closeCard({ fromUrl = false } = {}) {
   cardEl.hidden = true;
   cardEl.replaceChildren();
   app.open = null;
+  syncBack();
   app.map?.select(null);
   const opener = app.returnFocus;
   app.returnFocus = null;
@@ -321,6 +336,7 @@ function renderAll() {
 
 async function main() {
   initLang();
+  syncBack();
   applyStatic();
   textSize.refresh();
   applyThemeButton();

@@ -61,6 +61,7 @@
       </div>
       <p class="note">情報板右上角的「選單」（手機與電腦都有）可找到以上所有頁面，以及疫區航線、音效、字級、深淺色、語言等功能並顯示目前狀態；頁尾也有連結。</p>
       <p class="note"><b>每一頁右上角都有「選單」</b>：快查、出國前查詢、瘧疾預防用藥試算、全螢幕入境航班看板與本說明頁，標題列最右邊是同一顆「選單」按鈕。打開後上半部列出其他頁面（不含目前這一頁），下半部是「顯示設定」：語言、文字大小（小／標準／大／特大）與外觀（淺色／深色），目前的選項會標示出來，設定會記住。手機上為了讓標題列不擁擠，文字大小與深淺色按鈕只放在選單裡（全螢幕看板的「出國查詢」連結也是）；電腦上這些按鈕仍在標題列。按 Esc、右上角的 ✕ 或選單外的地方即可關閉。</p>
+      <p class="note"><b>快查與出國前查詢互相切換時，會留在同一個國家</b>：快查的國家卡有「完整出國前查詢」，出國前查詢的目的地資訊卡最下方有「<b>在旅遊疫情快查開啟</b>」，兩邊開的都是同一個目的地。正在看某個國家時，從「選單」切到快查、出國前查詢或地圖，也會直接開啟那個國家（地圖頁的選單亦同）。從快查進入出國前查詢時（網址帶 <code>?from=m</code>），左上角的返回連結會寫「旅遊疫情快查」並帶您回到快查的同一個目的地；直接開啟出國前查詢時，它仍是「全球旅遊疫情情報板」。</p>
     </section>
 
     <section id="which">
@@ -243,6 +244,7 @@
           <tr><td><code>?text=xl</code></td><td>固定字體大小（<code>s／m／l／xl</code>）</td></tr>
           <tr><td><code>?lang=en</code></td><td>以英文開啟（<code>?lang=zh</code> 中文，<code>zh-tw</code>、<code>tw</code> 也可以）；每個頁面都可用，不改該螢幕記住的設定；在站內換頁（地圖→出國查詢、看板→目的地卡、各頁→使用說明、瘧疾試算返回）時沿用同一語言</td></tr>
           <tr><td><code>m.html?role=officer</code></td><td>快查頁直接以檢疫同仁身分開啟（<code>public</code> 一般民眾）</td></tr>
+          <tr><td><code>trip.html?from=m#JP</code></td><td>從快查進入出國前查詢：左上角的返回連結回到快查的同一個目的地（快查頁的連結會自動加上）</td></tr>
           <tr><td><code>?reset=5</code></td><td>閒置自動重設：有人用過、之後 5 分鐘沒人操作，就回到開機時的頁面與設定；重設前 10 秒會提示，碰一下即取消。沒人碰過的螢幕不會重新載入。<code>?reset=0</code> 關閉</td></tr>
           <tr><td><code>?months=6</code></td><td>國家面板疫情時間軸範圍（3／6／12／24 個月）</td></tr>
           <tr><td><code>?full=1</code></td><td>焦點輪播「輪播時自動展開」：輪播時自動開啟並捲動國家面板（<code>?full=0</code> 關閉；不改該螢幕記住的設定）</td></tr>
@@ -332,6 +334,7 @@
       </div>
       <p class="note">The map page's <b>Menu</b> (top right, phones and computers) lists all of these plus outbreak routes, sound, text size, theme and language with their state; the footer links them too.</p>
       <p class="note"><b>Every page has the Menu at the top right</b>: on the quick check, the trip check, the malaria calculator, the full-screen arrivals board and this help page the same Menu button ends the header. It lists the other pages (not the one you are on) and, under “Display”, the language, the text size (Small / Standard / Large / Extra large) and the appearance (Light / Dark), with the current choice marked; the choices are remembered. On phones the text-size and light/dark buttons are only in the Menu so the header stays uncluttered (so is the board's “Trip check” link); on computers they stay in the header. Esc, the ✕ or a tap outside closes it.</p>
+      <p class="note"><b>Switching between the quick check and the trip check keeps the country</b>: a quick-check country card has “Full trip check”, and a trip-check destination card ends with “<b>Open in quick check</b>”; both open the same destination. While a country is on screen, the Menu links to the quick check, the trip check and the map open that country too (so do the links in the map page’s own menu). When the trip check is opened from the quick check (its address carries <code>?from=m</code>), the link at the top left reads “Quick check” and returns to the same destination there; opened directly, it stays “Global travel health radar”.</p>
     </section>
 
     <section id="en-which">
@@ -447,6 +450,7 @@
           <tr><td><code>?text=xl</code> · <code>?months=6</code></td><td>Fixed text size · panel timeline range</td></tr>
           <tr><td><code>?lang=en</code></td><td>English on every page (<code>?lang=zh</code> Chinese; <code>zh-tw</code> and <code>tw</code> work too); the screen’s own choice is not changed; moving to another page of the site (map → trip check, board → destination card, any page → Help, back from the malaria calculator) keeps the language</td></tr>
           <tr><td><code>m.html?role=officer</code></td><td>Quick check opened as quarantine staff (<code>public</code>: traveller)</td></tr>
+          <tr><td><code>trip.html?from=m#JP</code></td><td>Trip check opened from the quick check: the link at the top left returns to the quick check, on the destination shown (added by the quick check’s own links)</td></tr>
           <tr><td><code>?reset=5</code></td><td>Idle auto-reset: after someone used the screen, 5 idle minutes bring back its start page and settings, with a 10-second notice any touch cancels; untouched screens never reload (<code>?reset=0</code> off)</td></tr>
           <tr><td><code>?full=1</code></td><td>Spotlight “auto-open on tour”: the tour opens and scrolls the country panel (<code>?full=0</code> off)</td></tr>
           <tr><td><code>?qr=1</code></td><td>QR code beside “For travellers” in the country panel (opens that destination's trip check); off by default</td></tr>

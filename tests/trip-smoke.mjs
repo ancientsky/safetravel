@@ -2341,6 +2341,39 @@ async function run(page, context) {
     return out.join(' · ');
   });
 
+  await check('card: "Open in quick check" leads to the same destination on m.html (zh/en, 320/390), note beside it, not printed; header link is the map page unless opened with ?from=m', async () => {
+    const out = [];
+    for (const [lang, width] of [['zh', 320], ['en', 390]]) {
+      const ctx = await context.browser().newContext({ viewport: { width, height: 700 }, isMobile: true, hasTouch: true });
+      const p = await ctx.newPage();
+      await p.goto(new URL(`?lang=${lang}#KH`, PAGE_URL).href, { waitUntil: 'load' });
+      await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      const m = await p.evaluate(() => {
+        const a = document.querySelector('#card [data-testid="card-quick"]');
+        const r = a.getBoundingClientRect();
+        const disc = document.querySelector('#card .card-disc');
+        return { href: a.getAttribute('href'), text: a.textContent, note: a.parentElement.querySelector('.card-more-note')?.textContent || '', h: Math.round(r.height),
+          before: !!(a.compareDocumentPosition(disc) & Node.DOCUMENT_POSITION_FOLLOWING), over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          back: document.querySelector('a.back').getAttribute('href') };
+      });
+      assert(m.href === 'm.html#/c/KH' && m.text === (lang === 'en' ? 'Open in quick check' : '在旅遊疫情快查開啟') && m.note.length > 10, `${lang}: ${JSON.stringify(m)}`);
+      assert(m.h >= 40 && m.before && m.over <= 1 && /^index\.html/.test(m.back), `${lang}: ${JSON.stringify(m)}`);
+      await p.emulateMedia({ media: 'print' });
+      await p.evaluate(() => document.body.classList.add('print-card'));
+      const printed = await p.evaluate(() => getComputedStyle(document.querySelector('#card .card-more')).display);
+      assert(printed === 'none', `${lang}: printed card shows the link row (${printed})`);
+      await p.emulateMedia({ media: 'screen' });
+      await p.evaluate(() => document.body.classList.remove('print-card'));
+      await p.goto(new URL(`?from=m&lang=${lang}#KH`, PAGE_URL).href, { waitUntil: 'load' });
+      await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      const from = await p.evaluate(() => { const a = document.querySelector('a.back'); return { href: a.getAttribute('href'), text: a.textContent.trim() }; });
+      await ctx.close();
+      assert(/^m\.html(\?lang=\w+)?#\/c\/KH$/.test(from.href) && from.text === (lang === 'en' ? 'Quick check' : '旅遊疫情快查'), `${lang} ?from=m: ${JSON.stringify(from)}`);
+      out.push(`${lang}@${width} ${m.href}, ?from=m → ${from.href}`);
+    }
+    return out.join(' · ');
+  });
+
   await check('no console errors during the run', async () => {
     assert(consoleErrors.length === 0, `${consoleErrors.length}: ${consoleErrors[0]}`);
     return '';

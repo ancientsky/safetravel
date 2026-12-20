@@ -643,11 +643,12 @@ function renderCard() {
   const news = `<div class="c-block"><h3>${esc(t('m_news_country'))}</h3>${!recent ? `<p class="c-text">${esc(t('m_loading'))}</p>`
     : recent.failed ? newsFailed('c-text') : items.length ? `<ul class="n-list">${items.map(({ it, role, of }) => newsItem(it, iso, role, of)).join('')}</ul>` : `<p class="c-text" data-testid="news-none">${esc(newsNone('m_news_none'))}</p>`}</div>`;
   const mapLink = `<a class="m-btn" href="./#/country/${esc(iso)}">${esc(t('m_on_map'))}</a>`;
-  const tripLink = (cls = 'm-btn') => `<a class="${cls}" href="trip.html#${esc(iso)}" data-testid="card-trip">${esc(t('m_trip_full'))}</a>`;
+  // ?from=m: the trip page's header link leads back here, to the destination on its screen (js/trip.js)
+  const tripLink = (cls = 'm-btn') => `<a class="${cls}" href="trip.html?from=m#${esc(iso)}" data-testid="card-trip">${esc(t('m_trip_full'))}</a>`;
   // travellers: what to do before the trip comes right after the two official ratings, before news and the map (#68)
   const next = `<div class="c-block c-next" data-testid="card-next"><h3>${esc(t('m_next_title'))}</h3><div class="c-actions">
       ${tripLink('m-btn m-btn-primary')}
-      <a class="m-btn" href="trip.html#clinics" data-testid="card-clinics">${esc(t('m_clinics'))}</a>
+      <a class="m-btn" href="trip.html?from=m#clinics" data-testid="card-clinics">${esc(t('m_clinics'))}</a>
     </div></div>`;
   const blocks = app.role === 'officer'
     ? [cdc, flights, news, mofaBlock, `<div class="c-actions">${mapLink}${tripLink()}</div>`]

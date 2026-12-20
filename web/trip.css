@@ -559,6 +559,11 @@ h2 { font-size: clamp(22px, 3vw, 28px); font-weight: 800; }
 .epi-multi { display: inline-block; margin-left: 4px; padding: 0 6px; border: 1px dashed var(--border-strong); border-radius: 4px;
   color: var(--fg-dim); font-size: calc(13px * var(--ts)); font-weight: 600; vertical-align: 1px; cursor: help; }
 .epi-item .ext { font-size: calc(14px * var(--ts)); }
+.card-more {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 18px;
+  background: var(--surface); border: 1px solid var(--border-strong); border-top: 1px solid var(--border);
+}
+.card-more-note { flex: 1 1 14em; font-size: calc(13.5px * var(--ts)); color: var(--fg-mute); }
 .card-disc {
   padding: 12px 18px 14px; display: grid; gap: 4px; font-size: calc(13.5px * var(--ts)); color: var(--fg-mute);
   background: var(--surface-2); border: 1px solid var(--border-strong); border-top: 1px solid var(--border);
@@ -979,7 +984,7 @@ button.chg:hover { background: var(--surface-2); border-color: var(--border); }
   .zoom { position: static; flex-direction: row; justify-content: flex-end; gap: 6px; padding: 0 6px 6px; }
   .zoom .btn { width: 36px; min-height: 36px; box-shadow: none; }
   .zoom .btn svg { width: 16px; height: 16px; }
-  .card-head, .rate, .epi, .card-disc, .wx-local { padding-left: 14px; padding-right: 14px; }
+  .card-head, .rate, .epi, .card-disc, .card-more, .wx-local { padding-left: 14px; padding-right: 14px; }
   .wx-tools { padding: 10px; }
   .wx-tab { flex: 1 1 auto; padding: 5px 8px; }
   .wx-filter { flex: 1 1 100%; }
@@ -1082,7 +1087,7 @@ button.chg:hover { background: var(--surface-2); border-color: var(--border); }
   }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { font-size: 11pt; background: #fff; }
-  .skip-link, .toggles, .search, .jump, .zoom, .card-actions, .t-tools, .filters, .notices, .back, .map-hint,
+  .skip-link, .toggles, .search, .jump, .zoom, .card-actions, .card-more, .t-tools, .filters, .notices, .back, .map-hint,
   .wx-unit, .wx-tools, .wx-scale { display: none !important; }
   .sec { padding-top: 14pt; break-inside: auto; }
   .chg-list, .fulltext { max-height: none; overflow: visible; }

@@ -157,6 +157,12 @@ development preview panes. The pages' own CSP allows `frame-src 'self'` only, fo
   its storage keys); a MutationObserver on `<html lang | data-theme | data-ts>` re-words and re-marks the open menu. On
   phones the page's stylesheet hides the header's text-size / theme buttons (m.css ≤ 420 px, trip.css ≤ 560 px,
   styles.css `.board-head` ≤ 760 px) because they live in the menu. `slide.html` (a poster screen without a header) has none.
+- Country kept across pages: the address names the country on screen (`m.html#/c/XX`, `trip.html#XX`,
+  `./#/country/XX`). Links between the pages with a country view carry it: the quick-check card's `card-trip`, the trip
+  card's `card-quick` (`trip-card.js`), and the menu links, rebuilt each time a menu opens (`site-menu.js` `pageHref`,
+  `app.js` `pmRefresh`). The quick check's links to the trip page add `?from=m`; with it `trip.js` turns the header link
+  (`a.back`, then `data-testid="back-quick"`) into "Quick check" → `m.html[#/c/<open card>]`, updated when a card opens
+  or closes. Without it the link stays the map page (also without JavaScript).
 - Search: countries plus airports and cities (`js/places.js`: `data/places.json` + `data/airports.json`, loaded on the
   first use of a search box); a place opens its country.
 
