@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "generated_at": "2026-12-20T03:17:39Z",
-  "manifest_sha256": "f66436d37bb1c4bfc9b657ff02aa7f575af5e1c9d20708f36815432557d9696e",
+  "generated_at": "2026-12-20T03:34:30Z",
+  "manifest_sha256": "76e1a3cf0c25fee5db536cf21244a4963906214f0df28a0d0ae5e829bf5a8413",
   "slides": [
     {
       "id": "ebola-drc-zh",
-      "sha256": "09b16560f2a0c6afc8c0e4eab784c5c9058973f38eab0be8d64a175d6d03c33c",
+      "sha256": "4ffc9c3d4fd2b0823784783b58a45553c41d3c72d43d8fbc04edf50b8ff0f14a",
       "until": "2027-02-26",
       "portrait": "ebola-drc-zh-portrait.png",
       "landscape": "ebola-drc-zh-landscape.png"
@@ -30,7 +30,7 @@
     },
     {
       "id": "ebola-drc-en",
-      "sha256": "83c873748fa34074413bba7e87eeb453a1dfc36f55bc8e0faffa4c959eb61d73",
+      "sha256": "045314b7c54059b9e183f5ad59f26b088857874b01bd6b950a493452041c5276",
       "until": "2027-02-26",
       "portrait": "ebola-drc-en-portrait.png",
       "landscape": "ebola-drc-en-landscape.png"
