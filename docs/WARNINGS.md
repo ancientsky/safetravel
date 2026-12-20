@@ -88,6 +88,12 @@ Rules:
   paragraph of the description, tags stripped, NFKC, ≤ 220 chars (ellipsis when cut).
 - `areas` sorted by level desc, then `area_zh`. `area_en` from the title when present, else `""`.
 - MAC entries (`CN`, `HK`, `MO`) come only from the manual file; any BOCA item for those codes is ignored.
+- `sources.mofa` is the download record of this file: `fetched_at` = the last successful BOCA download (`""` when
+  there never was one), `ok` = whether the latest attempt succeeded (false: the kept data is reused). The quick check
+  (`m.html`, `web/js/util.js mofaAbsence`) reads a place WITHOUT an entry as "no warning issued" only when the record
+  is trusted (`ok` true, a readable `fetched_at` not later than the device clock + 5 min and under 26 h old); a
+  record that shows an older successful download dates the sentence, anything else is "cannot be determined". The
+  pages without JavaScript apply `pipeline/published.py mofa_zero_state` at publish time.
 - `changes.mofa`: level changes detected by our history within the last 60 days (newest first).
   `changes.cdc`: CDC advisory changes within the last 60 days from `alerts_raw` (new advisory, level change, or
   lifted → `to: 0`), excluding global advisories, newest first.

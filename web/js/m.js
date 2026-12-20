@@ -13,7 +13,7 @@ import {
   levelInstruction, badge, wbadge, wLevelShort, wLevelFull, fmtDay, pick,
 } from './i18n.js';
 import {
-  $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, syncUrlLang, alertsShapeOk, cdcDatasetAbsence,
+  $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, syncUrlLang, alertsShapeOk, cdcDatasetAbsence, mofaAbsence,
 } from './util.js';
 import {
   findPlaces, placeName, COUNTRY_ALIASES, popRank, placeRank, placesState, followPlaces,
@@ -592,7 +592,15 @@ function renderCard() {
       return `<li>${wbadge(a.level, wLevelShort(a.level), 'badge-sm')}<span class="d-name"${isEn() && !a.area_en ? ' lang="zh-Hant"' : ''}>${
         href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${name} ↗</a>` : name}</span></li>`;
     };
-    const head = !national && above.length
+    // a place WITHOUT an entry: "no warning issued" only when warnings.json's own download record is trusted;
+    // an older successful download dates it, anything else cannot be determined (util.js mofaAbsence, #41)
+    const gone = w ? null : mofaAbsence(state.data.warnings, now);
+    const official = `<a href="${esc(BOCA_OFFICIAL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_mofa_link'))} ↗</a>`;
+    const head = gone && gone.absence === 'unknown'
+      ? `<div class="c-text m-fail" role="status" data-testid="wl-unknown"><p>${esc(t(gone.why === 'future' ? 'm_wl_none_future' : 'm_wl_none_unknown'))}</p><p class="m-fail-act">${official}</p></div>`
+      : gone && gone.absence === 'dated'
+      ? `<div class="c-text m-fail m-stale" role="status" data-testid="wl-dated"><p>${esc(t('m_wl_none_dated', { time: dayHm(gone.at, now) }))}</p><p class="m-fail-act">${official}</p></div>`
+      : !national && above.length
       ? `<p class="c-text">${esc(t('m_wl_areas_only'))}</p>`
       : `<div class="c-level">${wbadge(wl)}<span>${esc(wLevelFull(wl, mac))}</span>${
         above.length ? `<span class="c-scope" data-testid="wl-higher">${esc(t('m_wl_higher'))} ${wbadge(above[0].level, wLevelShort(above[0].level), 'badge-sm')}</span>` : ''}</div>`;

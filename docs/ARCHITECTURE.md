@@ -229,7 +229,10 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   count (board, m.html officer home / flights / news); otherwise the filter is paused. trip-data `buildModel` gives a
   place without a row `cdc: null` then (chips "–", never filtered out), and trip-csv writes `cdc_status` `unknown` with
   empty level cells. "No outbreak news" follows `util.cdcDatasetAbsence(meta, 'epidemics')` the same way (m.html card
-  and home, trip card). `arrivalsStale` treats a flight data time more than 5 min later than the device clock as
+  and home, trip card). MOFA travel warnings on the m.html card follow `util.mofaAbsence(warnings)` — the same record
+  check on warnings.json's own `sources.mofa` (`ok`, `fetched_at`; 26 h): a place without an entry is "no warning
+  issued" (`none`), "none in the data of …" (`dated`, `wl-dated`) or "cannot be determined" (`unknown`, `wl-unknown`,
+  also an empty file nobody vouches for); a listed place keeps its level. `arrivalsStale` treats a flight data time more than 5 min later than the device clock as
   `{stale, unknown, future}` (never "no flights"; the L2+ count reads "—"). trip.js uses `alertsUsable` too; `pipeline/published.py` `zero_state()` applies the same
   rule to static.html and static-brief.html (`data-none` / `data-dated` / `data-unknown`, checked by validate; `dated`
   only with `record_shows_download`, #41 r6). `places.placesState()` /

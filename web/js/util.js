@@ -340,3 +340,19 @@ export function cdcDatasetAbsence(meta, key, now = Date.now()) {
   const c = cdcRecordCheck(s, now, Array.isArray(meta.degraded) && meta.degraded.includes(key));
   return { absence: c.trusted ? 'none' : c.recorded ? 'dated' : 'unknown', at: c.at, why: c.why };
 }
+
+/**
+ * The same rule for MOFA travel warnings (#41): warnings.json carries its own download record, `sources.mofa`
+ * ({ fetched_at, ok }), judged by cdcRecordCheck like a Taiwan CDC record. What a place WITHOUT an entry in
+ * warnings.json means: 'none' (the record is trusted: MOFA really lists no warning for it), 'dated' (the record shows
+ * a past successful download at `at`: "none in the data of <time>") or 'unknown' (no record, a record that does not
+ * show a successful download, a time later than this device's clock, or an EMPTY file nobody vouches for: "cannot be
+ * determined", never "no warning"). `why` as in cdcRecordCheck ('' when trusted).
+ */
+export function mofaAbsence(warnings, now = Date.now()) {
+  const s = isObj(warnings?.sources?.mofa) ? warnings.sources.mofa : null;
+  if (!s || !isObj(warnings.countries)) return { absence: 'unknown', at: NaN, why: 'unverified' };
+  const c = cdcRecordCheck(s, now);
+  const empty = Object.keys(warnings.countries).length === 0;
+  return { absence: c.trusted ? 'none' : c.recorded && !empty ? 'dated' : 'unknown', at: c.at, why: c.why };
+}

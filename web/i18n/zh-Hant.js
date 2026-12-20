@@ -727,4 +727,8 @@ export default {
   arr_time_future_bar: ({ time }) => `航班資料時間（${time}）晚於本裝置時鐘，無法確認是否為最新；請檢查裝置時間，班機時間請以機場公告為準。`,
   // #62: a local CDC notice listed only by its area code (no area name)
   area_unnamed: '未具名地區',
+  // #41: a place without an entry in the MOFA data follows that data's own download record (util.js mofaAbsence)
+  m_wl_none_dated: ({ time }) => `${time} 的資料中，外交部未對此地發布旅遊警示；資料不是最新，可能已變動，請以外交部網站為準。`,
+  m_wl_none_unknown: '無法判定此地的旅遊警示燈號（無法確認旅遊警示資料是否下載成功，不代表沒有警示），請以外交部網站為準。',
+  m_wl_none_future: '無法確認此地的旅遊警示燈號（資料時間晚於本裝置時鐘，請檢查裝置時間），請以外交部網站為準。',
 };

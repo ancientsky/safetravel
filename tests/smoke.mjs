@@ -4491,6 +4491,78 @@ async function run(browser) {
     return '5 unconfirmed records (zh/en): card + search "level unknown", officer home + board filter paused, no count; news filter paused; reused → dated + filtered; fresh → plain; epidemics plain / dated / unknown ×2; future flight snapshot: no "no flights", L2 "—"';
   });
 
+  // #41 (MOFA on the quick check): warnings.json carries its own download record (sources.mofa). A place WITHOUT an
+  // entry reads "no warning issued" only when that record is trusted; a record that shows an older successful download
+  // dates the sentence; a record that shows none (ok missing / not a boolean, no time, a time later than this device's
+  // clock, no record, an empty file nobody vouches for) says "cannot be determined" with MOFA's page, never a level-0
+  // badge. A place that HAS an entry keeps its level.
+  await check('#41 MOFA quick check: a place without an entry is "no warning issued" only with a trusted record; ok:false / 30 h old → dated; ok missing / "true" / no time / future / no record / empty file → cannot be determined (zh + en, 320 + 390 px); a listed place keeps its level', async () => {
+    const real = await (await fetch(new URL('data/warnings.json', BASE_URL))).json();
+    const NOENTRY = 'GL';
+    assert(!real.countries[NOENTRY], `${NOENTRY} has a MOFA entry now: pick another place`);
+    const listed = Object.keys(real.countries).find((k) => real.countries[k].source !== 'mac' && real.countries[k].level >= 2);
+    const now0 = Date.now();
+    const base = () => ({ ...real.sources.mofa, fetched_at: t8(now0 - 3600000), ok: true });
+    const RECS = {
+      fresh: base(),
+      'ok-missing': (() => { const r = base(); delete r.ok; return r; })(),
+      'ok-string': { ...base(), ok: 'true' },
+      'no-time': { ...base(), fetched_at: '' },
+      'future-2h': { ...base(), fetched_at: t8(now0 + 2 * 3600000) },
+      reused: { ...base(), ok: false, fetched_at: t8(now0 - 5 * 3600000) },
+      'old-30h': { ...base(), fetched_at: t8(now0 - 30 * 3600000) },
+      'no-record': null,
+      'empty-reused': { ...base(), ok: false },
+    };
+    const WANT = { fresh: 'none', 'ok-missing': 'unknown', 'ok-string': 'unknown', 'no-time': 'unknown', 'future-2h': 'unknown', reused: 'dated', 'old-30h': 'dated', 'no-record': 'unknown', 'empty-reused': 'unknown' };
+    const out = [];
+    const bad = [];
+    let v = 0;
+    for (const [lang, width] of [['zh-Hant', 390], ['en', 320]]) {
+      const ctx = await page.context().browser().newContext({ viewport: { width, height: width === 320 ? 640 : 844 }, hasTouch: true, isMobile: true });
+      let key = 'fresh';
+      await ctx.route('**/data/warnings.json*', (r) => {
+        const d = { ...real, sources: { ...real.sources } };
+        if (RECS[key]) d.sources.mofa = RECS[key]; else delete d.sources.mofa;
+        if (key === 'empty-reused') d.countries = {};
+        return jsonRoute(d)(r);
+      });
+      const pm = await ctx.newPage();
+      const errs = [];
+      pm.on('pageerror', (e) => errs.push(e.message));
+      const card = async (iso) => {
+        await pm.goto(new URL(`m.html?lang=${lang}&v=mofa${v++}#/c/${iso}`, BASE_URL).href, { waitUntil: 'load' });
+        await pm.waitForSelector('[data-testid="card-wl"] .c-level, [data-testid="card-wl"] [data-testid="wl-unknown"], [data-testid="card-wl"] [data-testid="wl-dated"], [data-testid="card-wl"] [data-testid="wl-failed"]', { timeout: 15000 });
+        return pm.evaluate(() => {
+          const b = document.querySelector('[data-testid="card-wl"]');
+          const q = (id) => b.querySelector(`[data-testid="${id}"]`);
+          return { state: q('wl-unknown') ? 'unknown' : q('wl-dated') ? 'dated' : q('wl-failed') ? 'failed' : b.querySelector('.c-level .badge') ? 'none' : '?',
+            badge: b.querySelector('.c-level .badge')?.textContent || '', text: b.textContent.replace(/\s+/g, ' '),
+            link: (q('wl-unknown') || q('wl-dated'))?.querySelector('a')?.href || '', wide: document.documentElement.scrollWidth > innerWidth + 1 };
+        });
+      };
+      for (key of Object.keys(RECS)) {
+        const c = await card(NOENTRY);
+        const want = WANT[key];
+        const words = {
+          none: c.badge && /未發布|None/.test(c.badge) && !/無法判定|cannot be|的資料中|In the data of/.test(c.text),
+          dated: !c.badge && /的資料中，外交部未對此地發布旅遊警示；資料不是最新|In the data of .+, MOFA lists no travel warning .+ not the latest/.test(c.text) && /boca\.gov\.tw/.test(c.link),
+          unknown: !c.badge && (key === 'future-2h' ? /晚於本裝置時鐘|later than this device/ : /無法判定此地的旅遊警示燈號.+不代表沒有警示|cannot be determined .+ does not mean there is none/).test(c.text) && /boca\.gov\.tw/.test(c.link),
+        }[want];
+        if (c.state !== want || !words || c.wide) bad.push({ lang, width, key, want, ...c, text: c.text.slice(0, 160) });
+        out.push(`${key}=${c.state}`);
+      }
+      // a place MOFA does list keeps its level whatever the record says
+      key = 'ok-missing';
+      const l = await card(listed);
+      if (l.state !== 'none' || !l.badge || /未發布|None/.test(l.badge)) bad.push({ lang, width, key: `listed ${listed}`, ...l, text: l.text.slice(0, 160) });
+      assert(!errs.length, errs[0]);
+      await ctx.close();
+    }
+    assert(!bad.length, JSON.stringify(bad));
+    return `${NOENTRY}: ${[...new Set(out)].join(', ')}; listed ${listed} keeps its level`;
+  });
+
   // #53: an English reader is told which text is a machine translation and which is the Chinese original shown because
   // the translation is missing or was held back by the fact check; the Chinese page carries neither tag.
   await check('#53 r3 news in English: AI translation tagged "Chinese original prevails"; a held-back item shows the Chinese text (lang=zh-Hant) tagged "Translation pending"; both link the Chinese original; no such tags in Chinese', async () => {

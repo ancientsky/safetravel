@@ -3,7 +3,7 @@
 // browser code: util.js alertsFreshness / alertsUsable / cdcSourceState and trip-csv.js cdcFreshness / csvFileName.
 // No browser, fixed clock: node tests/cdc-trust.test.mjs
 import assert from 'node:assert/strict';
-import { alertsFreshness, alertsUsable, cdcSourceState, cdcRecordCheck, CDC_CLOCK_SKEW_MIN, cdcDatasetAbsence } from '../web/js/util.js';
+import { alertsFreshness, alertsUsable, cdcSourceState, cdcRecordCheck, CDC_CLOCK_SKEW_MIN, cdcDatasetAbsence, mofaAbsence } from '../web/js/util.js';
 import { cdcFreshness, csvFileName, csvRows, CSV_COLUMNS } from '../web/js/trip-csv.js';
 import { buildModel } from '../web/js/trip-data.js';
 
@@ -164,6 +164,37 @@ for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 
   check('r6 epidemics reused', ep(rec((r) => { r.ok = false; })) === 'dated', '');
   check('r6 epidemics listed in meta degraded', ep(good(), ['epidemics']) === 'dated', '');
   check('r6 epidemics no record / no meta.json', cdcDatasetAbsence({ sources: {} }, 'epidemics', NOW).absence === 'unknown' && cdcDatasetAbsence(null, 'epidemics', NOW).absence === 'unknown', '');
+}
+// MOFA travel warnings follow the same rule through warnings.json's own record, sources.mofa (no attempted_at there)
+{
+  const mrec = (patch = () => {}) => { const r = { url: 'https://www.boca.gov.tw/sp-trwa-list-1.html', rss: 'x', fetched_at: t8(NOW - H), items: 260, ok: true }; patch(r); return r; };
+  const W = (r, countries = { JP: { level: 1 } }) => ({ sources: { mofa: r }, countries });
+  const abs = (w) => mofaAbsence(w, NOW).absence;
+  const MOFA = [
+    ['trusted', W(mrec()), 'none'],
+    ['ok missing', W(mrec((r) => { delete r.ok; })), 'unknown'],
+    ['ok "true"', W(mrec((r) => { r.ok = 'true'; })), 'unknown'],
+    ['ok null', W(mrec((r) => { r.ok = null; })), 'unknown'],
+    ['ok false, past download (reused)', W(mrec((r) => { r.ok = false; r.fetched_at = t8(NOW - 5 * H); })), 'dated'],
+    ['ok true, 30 h old', W(mrec((r) => { r.fetched_at = t8(NOW - 30 * H); })), 'dated'],
+    ['ok true, 25 h old', W(mrec((r) => { r.fetched_at = t8(NOW - 25 * H); })), 'none'],
+    ['ok missing, 30 h old', W(mrec((r) => { delete r.ok; r.fetched_at = t8(NOW - 30 * H); })), 'unknown'],
+    ['fetched_at empty (never downloaded)', W(mrec((r) => { r.fetched_at = ''; })), 'unknown'],
+    ['fetched_at empty, ok false', W(mrec((r) => { r.fetched_at = ''; r.ok = false; })), 'unknown'],
+    ['fetched_at a date only', W(mrec((r) => { r.fetched_at = '2026-12-20'; })), 'unknown'],
+    ['fetched_at 2 h ahead of this device', W(mrec((r) => { r.fetched_at = t8(NOW + 2 * H); })), 'unknown'],
+    [`fetched_at ${CDC_CLOCK_SKEW_MIN - 1} min ahead (clock tolerance)`, W(mrec((r) => { r.fetched_at = t8(NOW + (CDC_CLOCK_SKEW_MIN - 1) * 60e3); })), 'none'],
+    ['no sources.mofa', { sources: { mac: { manual: true } }, countries: { JP: { level: 1 } } }, 'unknown'],
+    ['no sources', { countries: { JP: { level: 1 } } }, 'unknown'],
+    ['record is a string', W('ok'), 'unknown'],
+    ['countries not an object', { sources: { mofa: mrec() }, countries: [] }, 'unknown'],
+    ['empty file, trusted', W(mrec(), {}), 'none'],
+    ['empty file, reused', W(mrec((r) => { r.ok = false; }), {}), 'unknown'],
+    ['no warnings.json', null, 'unknown'],
+  ];
+  for (const [name, w, want] of MOFA) check(`mofa ${name}`, abs(w) === want, `${abs(w)} (want ${want})`);
+  check('mofa future says why', mofaAbsence(W(mrec((r) => { r.fetched_at = t8(NOW + 2 * H); })), NOW).why === 'future', '');
+  check('mofa dated keeps the download time', mofaAbsence(W(mrec((r) => { r.ok = false; r.fetched_at = t8(NOW - 5 * H); })), NOW).at === NOW - 5 * H, '');
 }
 // the record check on its own: a non-object record never vouches
 check('null record', !cdcRecordCheck(null, NOW).trusted && !cdcRecordCheck(undefined, NOW).trusted, 'trusted');

@@ -730,4 +730,8 @@ export default {
   arr_time_future_bar: ({ time }) => `The flight data time (${time}) is later than this device’s clock, so it cannot be confirmed as current. Check the device time and the airport's own displays.`,
   // #62: a local CDC notice listed only by its area code (no area name)
   area_unnamed: 'Unnamed area',
+  // #41: a place without an entry in the MOFA data follows that data's own download record (util.js mofaAbsence)
+  m_wl_none_dated: ({ time }) => `In the data of ${time}, MOFA lists no travel warning for this destination; the data is not the latest and may have changed. Check the MOFA website.`,
+  m_wl_none_unknown: 'The travel warning level for this destination cannot be determined (it cannot be confirmed that the travel warning data was downloaded; this does not mean there is none). Check the MOFA website.',
+  m_wl_none_future: 'The travel warning level for this destination cannot be confirmed (the data time is later than this device’s clock; check the device time). Check the MOFA website.',
 };
