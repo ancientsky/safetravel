@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 
@@ -344,7 +345,8 @@ _CDC_PAGE = re.compile(r"^https://(?:www\.)?cdc\.gov\.tw/\S+$")
 def global_declarations() -> tuple[dict[tuple, dict], list[str]]:
     """data/manual/global_scope.json -> ({(disease, level): declaration}, problems). A declaration counts only when
     complete: scope "global", the CDC page (https on cdc.gov.tw), CDC's wording, who verified it and when (a date
-    not after today). An incomplete one is ignored (listed in problems; that disease + level stays unconfirmed)."""
+    not after today), and `apply_to_unlisted`, when present, true or false. An incomplete or malformed one is ignored
+    (listed in problems, which `pipeline validate` reports; that disease + level stays unconfirmed)."""
     d = C.load_json(C.manual_dir() / GLOBAL_SCOPE_FILE, {}) or {}
     out, problems = {}, []
     for i, x in enumerate(d.get("declarations") or []):
@@ -362,10 +364,12 @@ def global_declarations() -> tuple[dict[tuple, dict], list[str]]:
             why.append("level must be 1, 2 or 3")
         if x.get("source_url") and not _CDC_PAGE.match(str(x["source_url"])):
             why.append("source_url must be an https page on cdc.gov.tw")
+        if "apply_to_unlisted" in x and not isinstance(x["apply_to_unlisted"], bool):
+            why.append("apply_to_unlisted must be true or false")
         va = str(x.get("verified_at") or "")
         if va:
             try:
-                if date.fromisoformat(va) > C.today():
+                if date.fromisoformat(va) > C.record_day():
                     why.append("verified_at is in the future")
             except ValueError:
                 why.append("verified_at must be YYYY-MM-DD")
@@ -375,8 +379,37 @@ def global_declarations() -> tuple[dict[tuple, dict], list[str]]:
         if why:
             problems.append(f"declarations[{i}] ({x.get('disease')!r} level {x.get('level')!r}): " + "; ".join(why))
             continue
-        out[(C.nfkc(x["disease"]), x["level"])] = dict(x, disease=C.nfkc(x["disease"]), exclude=sorted(set(exc)))
+        out[(C.nfkc(x["disease"]), x["level"])] = dict(x, disease=C.nfkc(x["disease"]), exclude=sorted(set(exc)),
+                                                       apply_to_unlisted=x.get("apply_to_unlisted") is True)
     return out, problems
+
+
+def listed_places(conn, disease: str) -> set[str]:
+    """ISO codes CDC's file names for `disease` in any way: any level, lifted (解除), sub-national or not yet in effect.
+    Rows CDC withdrew (no longer in the latest file, #56) do not count. Used by apply_to_unlisted (#62): only a place
+    with none of these is "not in CDC's country-by-country list"."""
+    latest = latest_load(conn)
+    territories = _manual("territories.json")
+    territories["_name_fix"] = _name_fix()
+    out = set()
+    for r in conn.execute("SELECT * FROM alerts_raw"):
+        if C.nfkc(r["alert_disease"] or "") != disease or withdrawn(r, latest):
+            continue
+        iso = resolve_iso(r, territories)
+        if iso:
+            out.add(iso)
+    return out
+
+
+def unlisted_places(conn, x: dict, geo: dict) -> list[str]:
+    """Places a confirmed declaration with apply_to_unlisted adds the advisory to (#62): every ISO code of the site's
+    country list (countries.json) that CDC's file never names for that disease, except TW (home) and the declaration's
+    `exclude`. Sorted; [] when the flag is off."""
+    if not x.get("apply_to_unlisted"):
+        return []
+    listed = listed_places(conn, x["disease"])
+    return sorted(i for i in geo if re.fullmatch(r"[A-Z]{2}", i) and i != "TW" and i not in x["exclude"]
+                  and i not in listed)
 
 
 def build_alerts(conn, generated_at: str, names: Names) -> dict:
@@ -389,8 +422,10 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
     # global_scope.json holds a verified declaration of CDC's own worldwide wording. Then its rows carry
     # "global": true (except in countries the declaration excludes). A disease + level CDC lists for >= 150 places
     # without such a declaration is only a candidate: its rows stay ordinary national rows and alerts.json "global"
-    # lists it with status "unconfirmed" and the count as the evidence. Either way each country keeps exactly the
-    # rows CDC lists: an advisory is never extended to a place CDC did not list (e.g. Palestine, Åland, Jersey).
+    # lists it with status "unconfirmed" and the count as the evidence. Each country CDC lists keeps exactly the rows
+    # CDC lists. By default an advisory is never extended to a place CDC did not list (e.g. Palestine, Åland,
+    # Jersey); only a confirmed declaration with apply_to_unlisted (the maintainer read 國家/區域 「全球」 on the CDC
+    # level page) gives each place CDC's file never names for that disease one national item, "unlisted": true.
     groups: dict[tuple, list] = {}
     for a in act:
         groups.setdefault((a["disease"], a["level"]), []).append(a)
@@ -400,21 +435,25 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
     count = {k: len({a["k"] for a in g}) for k, g in groups.items()}
     confirmed = {k: decl[k] for k in decl if k in groups}
     candidates = {k for k, n in count.items() if n >= C.GLOBAL_MIN_COUNTRIES and k not in confirmed}
+    cnames_geo = C.load_json(C.web_data() / "countries.json", {}) or {}
+    # apply_to_unlisted (#62): {(disease, level): sorted ISO codes CDC's file never names for that disease}
+    unlisted = {k: unlisted_places(conn, x, cnames_geo) for k, x in confirmed.items() if x.get("apply_to_unlisted")}
     glob = []
     for d, lv in sorted(set(confirmed) | candidates):
         g = {"disease": d, "level": lv, "effective": max(a["ts"] for a in groups[(d, lv)]).date().isoformat(),
-             "countries": count[(d, lv)], "applied_to_all": False}
+             "countries": count[(d, lv)], "applied_to_all": (d, lv) in unlisted}
         if (d, lv) in confirmed:
             x = confirmed[(d, lv)]
             g.update({"status": "confirmed", "source_url": x["source_url"], "source_text": C.nfkc(x["source_text"]),
                       "verified_by": C.nfkc(x["verified_by"]), "verified_at": x["verified_at"], "excluded": x["exclude"]})
+            if (d, lv) in unlisted:
+                g["unlisted"] = unlisted[(d, lv)]
         else:
             g.update({"status": "unconfirmed",
                       "basis": f"listed for {count[(d, lv)]} places; no verified Taiwan CDC statement of worldwide "
                                f"scope in data/manual/{GLOBAL_SCOPE_FILE}"})
         glob.append(g)
 
-    cnames_geo = C.load_json(C.web_data() / "countries.json", {}) or {}
     cnames_manual = _manual("country_names.json")
 
     # country names as printed by CDC on rows that carry the alpha-2 themselves (latest wins)
@@ -444,17 +483,21 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
 
     countries: dict[str, dict] = {}
     unmapped: dict[str, dict] = {}
+
+    def country(iso):
+        c = countries.get(iso)
+        if c is None:
+            d = direct.get(iso)
+            zh = (d[1] if d else "") or cnames_manual.get(iso, {}).get("zh") or cnames_geo.get(iso, {}).get("zh") or iso
+            en = (cnames_manual.get(iso, {}).get("en") or cnames_geo.get(iso, {}).get("en")
+                  or (C.clean_en_name(d[2]) if d else "") or zh)
+            c = countries[iso] = {"name_zh": zh, "name_en": en, "max_level": 0, "alerts": []}
+        return c
+
     for a in act:
         it = item(a)
         if a["iso"]:
-            iso = a["iso"]
-            c = countries.get(iso)
-            if c is None:
-                d = direct.get(iso)
-                zh = (d[1] if d else "") or cnames_manual.get(iso, {}).get("zh") or cnames_geo.get(iso, {}).get("zh") or iso
-                en = (cnames_manual.get(iso, {}).get("en") or cnames_geo.get(iso, {}).get("en")
-                      or (C.clean_en_name(d[2]) if d else "") or zh)
-                c = countries[iso] = {"name_zh": zh, "name_en": en, "max_level": 0, "alerts": []}
+            c = country(a["iso"])
         else:
             r = a["row"]
             nm = r["areaDesc"] or r["areaDesc_EN"]
@@ -465,6 +508,16 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
                                     "max_level": 0, "alerts": []}
         c["alerts"].append(it)
         c["max_level"] = max(c["max_level"], it["level"])
+    # apply_to_unlisted (#62): one national item per place CDC's file never names for the disease, dated like the rows
+    # CDC lists (the most common effective day of that disease + level; on a tie the later day)
+    for (d, lv), isos in unlisted.items():
+        days = Counter(a["ts"].date().isoformat() for a in groups[(d, lv)])
+        eff = max(days, key=lambda k: (days[k], k))
+        for iso in isos:
+            c = country(iso)
+            c["alerts"].append({"disease": d, "level": lv, "effective": eff, "area_zh": "", "area_en": "", "iso_sub": "",
+                                "global": True, "unlisted": True})
+            c["max_level"] = max(c["max_level"], lv)
     for c in list(countries.values()) + list(unmapped.values()):
         c["alerts"].sort(key=sort_key)
     countries = dict(sorted(countries.items()))
@@ -472,6 +525,26 @@ def build_alerts(conn, generated_at: str, names: Names) -> dict:
 
     return {"generated_at": generated_at, "levels": LEVELS, "diseases": {},  # diseases filled by export_all
             "global": glob, "country_count": len(countries), "countries": countries, "unmapped": unmapped_list}
+
+
+def global_unlisted_report(alerts: dict, names: Names | None = None) -> list[dict]:
+    """`alerts-report` global_unlisted (#62): per confirmed declaration with apply_to_unlisted, the disease, level, its
+    source and the places CDC's country-by-country list leaves out (ISO, Chinese and English name) — the list the
+    maintainer forwards to Taiwan CDC."""
+    dis = alerts.get("diseases") or {}
+    out = []
+    for g in alerts.get("global") or []:
+        if g.get("status") != "confirmed" or not g.get("applied_to_all"):
+            continue
+        cs = alerts.get("countries") or {}
+        en = names.disease(g["disease"]) if names else (dis.get(g["disease"]) or {}).get("en")
+        out.append({"disease": g["disease"], "disease_en": en or g["disease"],
+                    "level": g["level"], "source_url": g["source_url"], "source_text": g["source_text"],
+                    "verified_by": g["verified_by"], "verified_at": g["verified_at"],
+                    "places_listed_by_cdc": g["countries"], "excluded": g.get("excluded") or [],
+                    "places": [{"iso": i, "zh": (cs.get(i) or {}).get("name_zh") or i,
+                                "en": (cs.get(i) or {}).get("name_en") or i} for i in g.get("unlisted") or []]})
+    return out
 
 
 def _neg(datestr: str) -> str:

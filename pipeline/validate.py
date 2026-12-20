@@ -139,11 +139,11 @@ def check_meta(v: V, m):
             v.typ(w, c[k], int, k)
 
 
-def _alert_items(v, where, alerts, diseases):
+def _alert_items(v, where, alerts, diseases, mapped=True):
     last = None
     for i, a in enumerate(alerts):
         w = f"{where}.alerts[{i}]"
-        if not v.keys(w, a, ["disease", "level", "effective", "area_zh", "area_en", "iso_sub"], ["global"]):
+        if not v.keys(w, a, ["disease", "level", "effective", "area_zh", "area_en", "iso_sub"], ["global", "unlisted"]):
             continue
         v.typ(w, a["level"], int, "level")
         if a["level"] not in (1, 2, 3):
@@ -155,6 +155,15 @@ def _alert_items(v, where, alerts, diseases):
             v.err(w, f"disease {a['disease']!r} missing from diseases")
         if "global" in a and a["global"] is not True:
             v.err(w, "global, when present, must be true")
+        if "unlisted" in a:  # #62 apply_to_unlisted: a national item of a declared worldwide notice
+            if a["unlisted"] is not True:
+                v.err(w, "unlisted, when present, must be true")
+            if not mapped:
+                v.err(w, "unlisted is only for a place of the country list")
+            if a.get("global") is not True:
+                v.err(w, "an unlisted item must carry global: true")
+            if a.get("area_zh") or a.get("iso_sub"):
+                v.err(w, "an unlisted item must be national (no area)")
         key = (-a["level"], "".join(chr(0x10FFFF - ord(c)) for c in a["effective"])) if isinstance(a["level"], int) and isinstance(a["effective"], str) else None
         if key and last and key < last:
             v.err(w, "alerts not sorted by level desc, effective desc")
@@ -192,12 +201,13 @@ def check_alerts(v: V, a):
         v.err(w, "diseases must be an object")
         dis = {}
     gl = a["global"]
-    gkeys, gexcl, gall = set(), {}, set()
+    gkeys, gexcl, gall, gunl = set(), {}, set(), {}
     if isinstance(gl, list):
         for i, g in enumerate(gl):
             gw = f"{w}.global[{i}]"
             if v.keys(gw, g, ["disease", "level", "effective", "countries", "status"],
-                      ["applied_to_all", "basis", "source_url", "source_text", "verified_by", "verified_at", "excluded"]):
+                      ["applied_to_all", "basis", "source_url", "source_text", "verified_by", "verified_at", "excluded",
+                       "unlisted"]):
                 v.typ(w, g["level"], int, "global.level")
                 v.pat(w, g["effective"], DATE, "global.effective")
                 v.typ(w, g["countries"], int, "global.countries")
@@ -223,6 +233,21 @@ def check_alerts(v: V, a):
                         v.err(gw, "unconfirmed global candidate needs a basis (the evidence it was listed on)")
                 else:
                     v.err(gw, f"status must be 'confirmed' or 'unconfirmed', got {g.get('status')!r}")
+                # #62 apply_to_unlisted: applied_to_all true <=> a confirmed entry with its list of unlisted places
+                if "applied_to_all" in g and not isinstance(g["applied_to_all"], bool):
+                    v.err(gw, "applied_to_all must be true or false")
+                if g.get("applied_to_all") is True or "unlisted" in g:
+                    ul = g.get("unlisted")
+                    if g.get("status") != "confirmed" or g.get("applied_to_all") is not True:
+                        v.err(gw, "unlisted / applied_to_all true only on a confirmed entry with applied_to_all true")
+                    elif not isinstance(ul, list) or not all(isinstance(c, str) and ISO2.match(c) for c in ul):
+                        v.err(gw, "applied_to_all needs unlisted: a list of ISO alpha-2")
+                    elif ul != sorted(set(ul)):
+                        v.err(gw, "unlisted must be sorted and without duplicates")
+                    elif "TW" in ul or set(ul) & gexcl.get((g["disease"], g["level"]), set()):
+                        v.err(gw, "unlisted must not contain TW or an excluded place")
+                    else:
+                        gunl[(g["disease"], g["level"])] = set(ul)
     else:
         v.err(w, "global must be a list")
     cs = a["countries"]
@@ -257,12 +282,25 @@ def check_alerts(v: V, a):
             if x.get("global") and (k not in gkeys or iso in gexcl.get(k, ())):
                 v.err(cw, f"{x.get('disease')!r} level {x.get('level')} carries global: true without a confirmed "
                           "declaration in alerts.json global (#62)")
+            if x.get("unlisted") is True:
+                if iso not in gunl.get(k, ()):
+                    v.err(cw, f"{x.get('disease')!r} level {x.get('level')} unlisted item without a confirmed global "
+                              "entry (applied_to_all true) that lists this place in unlisted (#62)")
+                if sum(1 for y in c["alerts"] if isinstance(y, dict) and y.get("disease") == x.get("disease")) > 1:
+                    v.err(cw, f"{x.get('disease')!r}: an unlisted item must be the place's only row of that disease")
+    for k, ul in gunl.items():
+        for iso in sorted(ul):
+            c = cs.get(iso) if isinstance(cs.get(iso), dict) else {}
+            if not any(isinstance(x, dict) and x.get("unlisted") is True and (x.get("disease"), x.get("level")) == k
+                       for x in c.get("alerts") or []):
+                v.err(f"{w}.countries.{iso}", f"listed in global unlisted for {k[0]!r} level {k[1]} but has no "
+                                              "unlisted item of it (#62)")
     um = a["unmapped"]
     if isinstance(um, list):
         for i, c in enumerate(um):
             cw = f"{w}.unmapped[{i}]"
             if v.keys(cw, c, ["name_zh", "name_en", "max_level", "alerts"]):
-                _alert_items(v, cw, c["alerts"], dis)
+                _alert_items(v, cw, c["alerts"], dis, mapped=False)
     else:
         v.err(w, "unmapped must be a list")
 
@@ -1252,6 +1290,8 @@ def validate_dir(d: Path) -> list[str]:
     from . import export as _X  # data/manual/alert_resolutions.json (#62): a malformed record is a violation
     for prob in _X.alert_resolutions()[1]:
         v.err(_X.RESOLUTIONS_FILE, prob)
+    for prob in _X.global_declarations()[1]:  # data/manual/global_scope.json (#62): a malformed declaration
+        v.err(_X.GLOBAL_SCOPE_FILE, prob)
     wn = d / "warnings.json"
     if wn.exists():
         try:

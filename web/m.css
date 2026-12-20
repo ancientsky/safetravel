@@ -187,6 +187,7 @@ button { font: inherit; color: inherit; }
 .c-list .d-name { font-weight: 700; }
 .c-list .d-date { margin-left: auto; font-size: .8em; color: var(--fg-mute); }
 .c-list .d-area { flex-basis: 100%; font-size: .85em; color: var(--fg-dim); } /* 全境 / the areas a row applies to (#40) */
+.c-list .d-src { flex-basis: 100%; font-size: .8em; color: var(--fg-mute); overflow-wrap: anywhere; } /* #62 worldwide notice source */
 .c-scope { display: inline-flex; align-items: center; gap: 6px; font-size: .85em; font-weight: 700; color: var(--fg-dim); }
 .c-wareas li { border-top-style: solid; }
 .c-text { margin: 6px 0 0; color: var(--fg-dim); font-size: .92em; }

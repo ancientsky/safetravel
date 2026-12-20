@@ -465,4 +465,10 @@ export default {
   csv_rs_fetch_too_old: 'last successful Taiwan CDC download is more than 26 hours old; may not be current',
   // #57 r4: next to every download, the one sources and licences list
   sources_link: 'Sources and licences',
+  // #62: worldwide notice attributed to Taiwan CDC's website; a place CDC's country list leaves out; CSV basis column
+  card_global_src: 'listed as worldwide on Taiwan CDC’s website',
+  card_global_only: ({ list }) => `Global notice: ${list} (all countries).`,
+  card_global_unlisted: 'Taiwan CDC’s website lists this notice as worldwide; this place is not in CDC’s country-by-country list.',
+  csv_gb_worldwide: 'listed as worldwide on Taiwan CDC’s website',
+  csv_gb_worldwide_unlisted: 'listed as worldwide on Taiwan CDC’s website; not in CDC’s country-by-country list',
 };

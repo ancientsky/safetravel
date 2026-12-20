@@ -39,17 +39,18 @@ def test_business_rules(loaded):
     cn = al["CN"]
     assert cn["max_level"] == 2 and any(a["iso_sub"].startswith("CN-") for a in cn["alerts"])
     assert [k for k, v in al.items() if v["max_level"] == 3] == ["CD"]
-    # COVID: the old name never appears; the new one is listed for >= 150 places, but without a verified CDC
-    # declaration of worldwide scope it is only an "unconfirmed" candidate and its rows stay national rows (#62)
+    # COVID: the old name never appears; the new one is registered as worldwide from the CDC level page
+    # (data/manual/global_scope.json, apply_to_unlisted): its rows carry global, and the places CDC's CSV leaves out
+    # (PS, AQ, ...) get one "unlisted" item; TW never (#62; details in test_global_unlisted.py)
     everything = json.dumps(out["alerts"], ensure_ascii=False)
     assert "嚴重特殊傳染性肺炎" not in everything
     assert [g["disease"] for g in out["alerts"]["global"]] == ["新冠併發重症"]
-    assert out["alerts"]["global"][0]["applied_to_all"] is False
-    assert out["alerts"]["global"][0]["status"] == "unconfirmed"
-    assert any(a["disease"] == "新冠併發重症" and not a.get("global") for a in al["JP"]["alerts"])
+    assert out["alerts"]["global"][0]["applied_to_all"] is True
+    assert out["alerts"]["global"][0]["status"] == "confirmed"
+    assert any(a["disease"] == "新冠併發重症" and a.get("global") and not a.get("unlisted") for a in al["JP"]["alerts"])
     assert out["alerts"]["country_count"] == len(al)
-    assert "PS" not in al or not any(a.get("global") for a in al["PS"]["alerts"])  # CDC lists no COVID row for PS
-    assert "TW" not in al and "AQ" not in al
+    assert [a.get("unlisted") for a in al["PS"]["alerts"]] == [True]  # CDC's CSV lists no COVID row for PS
+    assert "TW" not in al and al["AQ"]["alerts"][0]["unlisted"] is True
     assert al["JP"]["max_level"] >= 1
     # sub-national English names come from the built-in dictionary
     assert next(a for a in cn["alerts"] if a["iso_sub"] == "CN-11")["area_en"] == "Beijing"

@@ -684,4 +684,8 @@ export default {
   // #56 r4: the update button found nothing newer, but the CDC data on screen is old, reused or unverified
   m_data_current_old: '網站上沒有更新的資料；目前的疾管署資料不是最新',
   m_data_applied_old: ({ time }) => `已載入新版，但疾管署資料不是最新（仍是 ${time} 的資料）`,
+  // #62: a notice Taiwan CDC's website lists as worldwide (data/manual/global_scope.json); a place its country list leaves out
+  adv_src_global: '疾管署官網列為全球',
+  adv_src_unlisted: '疾管署官網把這項建議列為「全球」；疾管署的逐國清單沒有列出此地。',
+  adv_src_link: '疾管署疫情建議等級頁',
 };

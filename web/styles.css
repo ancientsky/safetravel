@@ -858,6 +858,7 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 .adv-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; margin-top: 3px; }
 .adv-instr { font-size: calc(13px * var(--ts)); color: var(--fg-dim); }
 .adv-meta { font-size: calc(11.5px * var(--ts)); color: var(--fg-mute); white-space: nowrap; }
+.adv-src { margin: 3px 0 0; font-size: calc(12px * var(--ts)); color: var(--fg-mute); overflow-wrap: anywhere; } /* #62 worldwide notice source */
 
 .psec-ai .ai-text {
   margin: 0; padding: 12px 14px; font-size: calc(14px * var(--ts)); line-height: 1.7;

@@ -10,7 +10,7 @@ import zh from '../i18n/trip-zh-Hant.js';
 import en from '../i18n/trip-en.js';
 import { clean, ALERTS_STALE_HOURS } from './util.js';
 
-export const CSV_SCHEMA = 'safetravel-trip-csv/2';
+export const CSV_SCHEMA = 'safetravel-trip-csv/3';
 
 /** Machine columns, then label columns. Order and names are part of the schema (bump CSV_SCHEMA when they change). */
 export const CSV_COLUMNS = [
@@ -25,6 +25,9 @@ export const CSV_COLUMNS = [
   // labels (both languages, whatever the page language)
   'region_zh', 'region_en', 'mofa_level_zh', 'mofa_level_en', 'cdc_level_max_zh', 'cdc_level_max_en',
   'cdc_diseases_en', 'mofa_status_zh', 'mofa_status_en', 'cdc_status_zh', 'cdc_status_en',
+  // #62 (schema 3, added at the end): where the global notices come from — Taiwan CDC's website lists them as
+  // worldwide ("cdc_website_worldwide"); "cdc_website_worldwide_unlisted" = the place is not in CDC's country list
+  'cdc_global_basis', 'cdc_global_basis_zh', 'cdc_global_basis_en',
 ];
 
 const SEP = ';';
@@ -132,6 +135,8 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
     const names = (list) => [...new Set(list.map((x) => clean(x.disease)).filter(Boolean))];
     const allDiseases = names(rows);
     const A_ = (v) => (A ? v : ''); // CDC cells stay empty (unknown) without a usable alerts.json, never 0
+    const basis = !by.global.length ? '' : by.global.some((x) => x.unlisted === true) ? 'cdc_website_worldwide_unlisted' : 'cdc_website_worldwide';
+    const basisKey = basis === 'cdc_website_worldwide_unlisted' ? 'csv_gb_worldwide_unlisted' : 'csv_gb_worldwide';
 
     const machine = [
       CSV_SCHEMA, d.iso, d.nameZh, d.nameEn, d.region,
@@ -148,6 +153,7 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
       allDiseases.map((n) => disease(n, 'en')).join(SEP),
       statusText('zh', mStatus, mReason), statusText('en', mStatus, mReason),
       statusText('zh', cStatus, cReason), statusText('en', cStatus, cReason),
+      basis, basis ? labels(zh, basisKey) : '', basis ? labels(en, basisKey) : '',
     ];
     return [...machine, ...label];
   });

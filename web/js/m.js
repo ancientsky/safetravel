@@ -523,7 +523,15 @@ function renderCard() {
   const scope = (g) => {
     const names = g.areas.map(areaName).filter(Boolean);
     const areas = names.length > 3 ? `${names.slice(0, 3).join(listSep)} … ${t('panel_areas', { n: names.length })}` : names.join(listSep);
-    return [g.national ? t('panel_area_whole') : '', areas].filter(Boolean).join(isEn() ? '; ' : '；');
+    // #62: a worldwide notice is attributed to Taiwan CDC's website, on the same line (the card's next steps stay early)
+    const src = g.rows.some((r) => r.global === true) && !g.rows.some((r) => r.unlisted === true) ? t('adv_src_global') : '';
+    return [g.national ? t('panel_area_whole') : '', areas, src].filter(Boolean).join(isEn() ? '; ' : '；');
+  };
+  /** #62: a place Taiwan CDC's country list leaves out says where its worldwide notice comes from, with CDC's page. */
+  const src = (g) => {
+    if (!g.rows.some((r) => r.unlisted === true)) return '';
+    return `<span class="d-src" data-testid="m-src-unlisted">${esc(t('adv_src_unlisted'))} <a href="${
+      esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('adv_src_link'))} ↗</a></span>`;
   };
   // the country's level is its highest row: say so when no nationwide row reaches it (CN: provinces L2, nationwide L1)
   const partial = lvl > 0 && !groups.some((g) => g.level === lvl && g.national);
@@ -537,7 +545,7 @@ function renderCard() {
       ${lvl ? `<p class="c-instr">${esc(levelInstruction(lvl))}</p>` : `<p class="c-text">${esc(noneText('m_no_advisory'))}</p>`}
       ${groups.length ? `<ul class="c-list">${groups.map((g) => `<li>${badge(g.level, `L${levelNum(g.level)}`, 'badge-sm')}<span class="d-name">${esc(diseaseName(g.disease))}</span>${
         g.effective ? `<span class="d-date">${esc(t('m_effective', { date: fmtDay(g.effective) }))}</span>` : ''}${
-        scope(g) ? `<span class="d-area">${esc(scope(g))}</span>` : ''}</li>`).join('')}</ul>` : ''}`;
+        scope(g) ? `<span class="d-area">${esc(scope(g))}</span>` : ''}${src(g)}</li>`).join('')}</ul>` : ''}`;
   }
   const cdc = `<div class="c-block">
       <h3>${esc(t('m_cdc_title'))}</h3>

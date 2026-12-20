@@ -1,0 +1,55 @@
+// #62: alerts.json as the export writes it once data/manual/global_scope.json registers 新冠併發重症 Level 1 as worldwide
+// with apply_to_unlisted (CDC's website lists 國家/區域 「全球」): the rows CDC lists carry `global: true`, and each place
+// CDC's CSV leaves out gets one national item with `global: true, unlisted: true`. Browser checks mock alerts.json with
+// this so they pass on the committed web/data (exported before the declaration) and on re-exported data alike.
+export const COVID = '新冠併發重症';
+export const CDC_LEVELS_URL = 'https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09';
+// the places countries.json knows that CDC's CSV does not list for it (data of 2026-12-20)
+export const UNLISTED = {
+  AQ: ['南極洲', 'Antarctica'], AX: ['奧蘭群島', 'Åland Islands'], BV: ['布維島', 'Bouvet Island'], GG: ['根西島', 'Guernsey'],
+  HM: ['赫德島和麥當勞群島', 'Heard Island and McDonald Islands'], IM: ['馬恩島', 'Isle of Man'], JE: ['澤西島', 'Jersey'],
+  PS: ['巴勒斯坦地區', 'Palestinian Territories'], SH: ['聖赫勒拿、阿森松和特里斯坦-達庫尼亞', 'Saint Helena, Ascension and Tristan da Cunha'],
+  SJ: ['斯瓦爾巴特', 'Svalbard and Jan Mayen'], TF: ['法國南部和南極土地', 'French Southern and Antarctic Lands'],
+};
+
+/** `real` (alerts.json as on disk) with the declaration applied; returned unchanged in content when it already is. */
+export function declaredAlerts(real) {
+  const a = structuredClone(real);
+  const g = (a.global || []).find((x) => x.disease === COVID && Number(x.level) === 1);
+  if (g && g.status === 'confirmed' && g.applied_to_all === true) return a;
+  const isos = Object.keys(UNLISTED).filter((iso) => !a.countries[iso]);
+  const entry = {
+    disease: COVID, level: 1, effective: g?.effective || '2023-11-01', countries: g?.countries ?? 244, applied_to_all: true,
+    status: 'confirmed', source_url: CDC_LEVELS_URL, source_text: '第一級:注意(Watch)|新冠併發重症|全球',
+    verified_by: 'OASIS', verified_at: '2026-12-20', excluded: [], unlisted: isos.sort(),
+  };
+  a.global = [...(a.global || []).filter((x) => x !== g), entry];
+  for (const c of Object.values(a.countries)) {
+    for (const r of c.alerts) if (r.disease === COVID && Number(r.level) === 1) r.global = true;
+  }
+  for (const iso of isos) {
+    a.countries[iso] = { name_zh: UNLISTED[iso][0], name_en: UNLISTED[iso][1], max_level: 1, alerts: [
+      { disease: COVID, level: 1, effective: '2023-11-01', area_zh: '', area_en: '', iso_sub: '', global: true, unlisted: true }] };
+  }
+  a.countries = Object.fromEntries(Object.entries(a.countries).sort(([x], [y]) => (x < y ? -1 : 1)));
+  a.country_count = Object.keys(a.countries).length;
+  return a;
+}
+
+/** The reverse, for checks about the count-based candidate: `real` as exported without any declaration (confirmed
+ *  entries become "unconfirmed" candidates, rows lose `global`, the places only an `unlisted` item put in are dropped). */
+export function undeclaredAlerts(real) {
+  const a = structuredClone(real);
+  a.global = (a.global || []).map((g) => (g.status !== 'confirmed' ? g : {
+    disease: g.disease, level: g.level, effective: g.effective, countries: g.countries, applied_to_all: false,
+    status: 'unconfirmed', basis: `listed for ${g.countries} places; no verified Taiwan CDC statement of worldwide scope in data/manual/global_scope.json`,
+  }));
+  for (const [iso, c] of Object.entries(a.countries)) {
+    c.alerts = c.alerts.filter((r) => r.unlisted !== true);
+    for (const r of c.alerts) delete r.global;
+    if (!c.alerts.length) delete a.countries[iso];
+    else c.max_level = Math.max(...c.alerts.map((r) => Number(r.level) || 0));
+  }
+  a.country_count = Object.keys(a.countries).length;
+  return a;
+}

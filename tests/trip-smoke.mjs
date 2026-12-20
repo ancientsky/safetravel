@@ -12,6 +12,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { declaredAlerts, CDC_LEVELS_URL } from './global-declared.mjs';
 
 const PAGE_URL = new URL(process.argv[2] || 'http://localhost:8080/trip.html').href;
 const SHOTS_DIR = path.resolve(process.env.SHOTS_DIR || path.join('tests', 'shots'));
@@ -1727,6 +1728,64 @@ async function run(page, context) {
       out.push(`${lang}: ${r.text}`);
     }
     return out.join(' · ');
+  });
+
+  // #62: 新冠併發重症 L1 registered as worldwide from the CDC level page (apply_to_unlisted). alerts.json is mocked with
+  // the declaration applied, so the check holds on the committed data and on re-exported data. PS is not in CDC's
+  // country list: its card shows Level 1 with the worldwide note attributed to CDC's website and the "not in CDC's
+  // country-by-country list" note, never "CDC lists no notice for this place"; DE (listed) has no such note.
+  await check('#62: PS card shows the worldwide Level 1 notice "listed as worldwide on Taiwan CDC\'s website" + the unlisted note (zh/en, 320/390, dark/light, no overflow); DE has no unlisted note', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const body = JSON.stringify(declaredAlerts(real));
+    const shots = process.env.GLOBAL_SHOTS_DIR;
+    const out = [];
+    for (const width of [320, 390]) {
+      for (const lang of ['zh', 'en']) {
+        for (const theme of ['dark', 'light']) {
+          const ctx = await context.browser().newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+          await ctx.addInitScript((th) => { try { localStorage.setItem('safetravel.trip.theme', th); } catch {} }, theme);
+          await ctx.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body }));
+          const p = await ctx.newPage();
+          p.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+          const r = {};
+          for (const iso of ['PS', 'DE']) {
+            await p.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}&v=${iso}#${iso}`, { waitUntil: 'load' });
+            await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+            await p.waitForSelector('#card .rate-cdc [data-testid="card-global"]', { timeout: 10000 });
+            r[iso] = await p.evaluate(() => {
+              const c = document.querySelector('#card .rate-cdc');
+              const q = (s) => c.querySelector(s);
+              return {
+                big: q('.big-n')?.textContent, cdc: c.textContent, global: q('[data-testid="card-global"]')?.textContent || '',
+                link: q('[data-testid="card-global"] a')?.href || '', unlisted: q('[data-testid="card-unlisted"]')?.textContent || '',
+                theme: document.documentElement.dataset.theme, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth,
+                // the CDC block itself (the medicine section has an older 320 px overflow of its own in English)
+                blockOver: c.scrollWidth > c.clientWidth || c.getBoundingClientRect().right > document.documentElement.clientWidth
+                  || [...c.querySelectorAll('*')].some((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5),
+              };
+            });
+            if (shots && iso === 'PS' && width === 390 && theme === 'dark') {
+              await p.locator('#card .rate-cdc').screenshot({ path: path.join(shots, `ps-trip-card-${lang}-390.png`) });
+            }
+          }
+          await ctx.close();
+          const tag = `${width}/${lang}/${theme}`;
+          const ps = r.PS;
+          assert(ps.big === '1', `${tag}: PS level ${ps.big}`);
+          assert(lang === 'en' ? /listed as worldwide on Taiwan CDC’s website/.test(ps.global) : /疾管署官網列為全球/.test(ps.global), `${tag}: attribution ${ps.global}`);
+          assert(lang === 'en' ? /Global notice: .*L1.*\(all countries\)/.test(ps.global) : /全球性建議：新冠併發重症 .*適用所有國家/.test(ps.global), `${tag}: notice ${ps.global}`);
+          assert(ps.link === CDC_LEVELS_URL, `${tag}: link ${ps.link}`);
+          assert(lang === 'en' ? /not in CDC’s country-by-country list/.test(ps.unlisted) : /疾管署的逐國清單沒有列出此地/.test(ps.unlisted), `${tag}: unlisted note ${ps.unlisted}`);
+          assert(!/疾管署未列出此地|does not list a travel health notice/i.test(ps.cdc), `${tag}: PS still reads "no notice": ${ps.cdc.slice(0, 160)}`);
+          assert(r.DE.global && !r.DE.unlisted && /M痘|Mpox/i.test(r.DE.cdc), `${tag}: DE ${r.DE.cdc.slice(0, 160)}`);
+          assert(ps.theme === theme, `${tag}: theme ${ps.theme}`);
+          assert(ps.sw <= ps.cw, `${tag}: PS page overflow ${ps.sw} > ${ps.cw}`);
+          assert(!ps.blockOver && !r.DE.blockOver, `${tag}: CDC block overflows (PS ${ps.blockOver}, DE ${r.DE.blockOver})`);
+          out.push(tag);
+        }
+      }
+    }
+    return out.join(' ');
   });
 
   await check('no console errors during the run', async () => {

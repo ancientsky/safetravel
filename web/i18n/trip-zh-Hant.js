@@ -465,4 +465,10 @@ export default {
   csv_rs_fetch_too_old: '疾管署資料最後一次成功下載已超過 26 小時，可能不是最新',
   // #57 r4: next to every download, the one sources and licences list
   sources_link: '資料來源與授權清單',
+  // #62: worldwide notice attributed to Taiwan CDC's website; a place CDC's country list leaves out; CSV basis column
+  card_global_src: '疾管署官網列為全球',
+  card_global_only: ({ list }) => `全球性建議：${list}（適用所有國家）。`,
+  card_global_unlisted: '疾管署官網把這項建議列為「全球」；疾管署的逐國清單沒有列出此地。',
+  csv_gb_worldwide: '疾管署官網列為全球',
+  csv_gb_worldwide_unlisted: '疾管署官網列為全球；疾管署逐國清單未列出此地',
 };

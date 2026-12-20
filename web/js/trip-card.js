@@ -166,15 +166,20 @@ function cdcBlock(d, model) {
             : `${g.whole ? `${t('card_cdc_whole')}${isEn() ? '; ' : '；'}` : ''}${t('card_cdc_areas')}${isEn() ? ': ' : '：'}${g.areas.join(isEn() ? ', ' : '、')}`,
         }),
         g.latest ? h('span', { class: 'adv-date', text: `${g.areas.length > 1 ? t('card_cdc_latest') : t('card_cdc_effective')} ${g.latest}` }) : null)))));
-  } else {
-    block.append(h('p', { class: 'rate-note', text: t('card_cdc_none') }));
   }
   const globals = d.alerts.filter((r) => r.global);
+  if (!list.length && !globals.length) block.append(h('p', { class: 'rate-note', text: t('card_cdc_none') }));
   if (globals.length) {
     const items = globals.map((r) => t('card_global_item', {
       disease: diseaseName(r.disease), level: cdcShort(cdcLv(r.level)), date: fmtDay(r.effective),
     }));
-    block.append(h('p', { class: 'global-note', text: t('card_global', { list: items.join(isEn() ? '; ' : '；') }) }));
+    // #62: a worldwide notice is attributed to Taiwan CDC's website; a place its country list leaves out says so
+    const text = t(list.length ? 'card_global' : 'card_global_only', { list: items.join(isEn() ? '; ' : '；') });
+    block.append(h('p', { class: 'global-note', 'data-testid': 'card-global' }, text, isEn() ? ' (' : '（',
+      extLink(CDC_COUNTRY_URL, t('card_global_src'), 'ext'), isEn() ? ')' : '）'));
+    if (globals.some((r) => r.unlisted === true)) {
+      block.append(h('p', { class: 'global-note', 'data-testid': 'card-unlisted', text: t('card_global_unlisted') }));
+    }
   }
   block.append(h('p', { class: 'rate-links' }, extLink(CDC_COUNTRY_URL, t('card_link_cdc'), 'ext rate-link')));
   return block;

@@ -278,13 +278,16 @@ def cmd_alerts_report(args) -> int:
                or r["ambiguous"]]
     decl, problems = export.global_declarations()
     conn = db.connect()
+    # #62: the places a worldwide declaration (apply_to_unlisted) reaches that CDC's country list leaves out
+    names = export.Names(conn)
+    unl = export.global_unlisted_report(export.build_alerts(conn, C.iso_ts(), names), names)
     accepted = {n: db.get_source_state(conn, n).get("accepted_rollback_at") for n in ("alerts", "epidemics")}
     for n, at in accepted.items():
         if at and at == db.get_source_state(conn, n).get("fetched_at"):
             print(f"WARNING: {n}: the published file is an older copy accepted at {at} as CDC's withdrawal", file=sys.stderr)
     body = json.dumps({"generated_at": C.iso_ts(), "global_declarations": len(decl), "global_problems": problems,
                        "accepted_rollback_at": accepted, "resolutions": len(res), "resolution_problems": res_problems,
-                       "stale_resolutions": stale,
+                       "stale_resolutions": stale, "global_unlisted": unl,
                        "keys": rep}, ensure_ascii=False, indent=1)
     if args.out:
         Path(args.out).write_text(body + "\n", encoding="utf-8")

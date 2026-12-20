@@ -149,7 +149,7 @@ export function alertsOf(iso) {
 }
 /**
  * Is this a nationwide notice Taiwan CDC lists for nearly every place? Either a confirmed worldwide advisory (row flag
- * `global`) or a candidate in alerts.json `global` (the same disease + level listed for 150 places or more, scope not
+ * `global`, also on the `unlisted` items a declaration adds to places CDC's country list leaves out) or a candidate in alerts.json `global` (the same disease + level listed for 150 places or more, scope not
  * confirmed, #62). Such a notice says nothing about one origin in particular, so the board's three disease chips and
  * the spotlight leave it out. That is a choice of what to show first, never a claim about scope: the row still counts
  * towards the country's level and is listed on its card as the country's own notice.

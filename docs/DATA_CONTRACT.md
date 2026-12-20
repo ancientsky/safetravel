@@ -68,10 +68,12 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
   "levels": { "1": {"zh": "...", "en": "...", "instruction_zh": "...", "instruction_en": "..."}, "2": {}, "3": {} },
   "diseases": { "伊波拉病毒感染": {"zh": "伊波拉病毒感染", "en": "Ebola virus disease"} },
   "global": [
-    { "disease": "新冠併發重症", "level": 1, "effective": "2023-11-01", "countries": 244, "applied_to_all": false,
-      "status": "unconfirmed", "basis": "listed for 244 places; no verified Taiwan CDC statement of worldwide scope in data/manual/global_scope.json" }
+    { "disease": "新冠併發重症", "level": 1, "effective": "2023-11-01", "countries": 244, "applied_to_all": true,
+      "status": "confirmed", "source_url": "https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09",
+      "source_text": "第一級:注意(Watch)|新冠併發重症|全球", "verified_by": "OASIS", "verified_at": "2026-12-20",
+      "excluded": [], "unlisted": ["AQ", "AX", "BV", "GG", "HM", "IM", "JE", "PS", "SH", "SJ", "TF"] }
   ],
-  "country_count": 238,
+  "country_count": 249,
   "countries": {
     "CD": {
       "name_zh": "剛果民主共和國",
@@ -80,6 +82,13 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
       "alerts": [
         { "disease": "伊波拉病毒感染", "level": 3, "effective": "2026-05-27", "area_zh": "", "area_en": "", "iso_sub": "" },
         { "disease": "新型A型流感", "level": 2, "effective": "2026-09-01", "area_zh": "北京市", "area_en": "Beijing", "iso_sub": "CN-11" }
+      ]
+    },
+    "PS": {
+      "name_zh": "巴勒斯坦地區", "name_en": "Palestinian Territories", "max_level": 1,
+      "alerts": [
+        { "disease": "新冠併發重症", "level": 1, "effective": "2023-11-01", "area_zh": "", "area_en": "", "iso_sub": "",
+          "global": true, "unlisted": true }
       ]
     }
   },
@@ -94,16 +103,31 @@ Rules:
 - **Worldwide scope is declared, never inferred (#62).** `global[]` lists every (disease, level) that CDC lists for 150
   or more places, with `countries` (how many) and `status`:
   - `"unconfirmed"`: a candidate only, with a required `basis` (the evidence it was listed on). Nothing is applied:
-    the rows stay ordinary national rows of the countries CDC lists, without `global`. Currently 新冠併發重症 L1.
+    the rows stay ordinary national rows of the countries CDC lists, without `global`.
     Pages may use the entry for display priority only (the board's disease chips and the spotlight skip a
     nationwide row whose disease + level is listed here), never to label a row global or to add it to a country.
   - `"confirmed"`: only from a declaration in `data/manual/global_scope.json` (`declarations[]`: `disease`, `level`,
     `scope: "global"`, `source_url` (https on cdc.gov.tw), `source_text` (CDC's words), `verified_by`, `verified_at`
-    (YYYY-MM-DD, not in the future), optional `exclude` [ISO2]). The entry then carries `source_url`, `source_text`,
-    `verified_by`, `verified_at` and `excluded`, and every matching row of a listed, not excluded country carries
-    `"global": true` (and still counts toward `max_level`). The file has no declarations now, so no row has
-    `global: true`.
-  - `applied_to_all` is always `false` (kept for compatibility). A country CDC does not list has no entry.
+    (YYYY-MM-DD, not in the future), optional `apply_to_unlisted` (true / false, default false), optional `exclude`
+    [ISO2]; a malformed declaration is ignored and `pipeline validate` fails on it). The entry then carries
+    `source_url`, `source_text`, `verified_by`, `verified_at` and `excluded`, and every matching row of a listed, not
+    excluded country carries `"global": true` (and still counts toward `max_level`). Currently one: 新冠併發重症 L1,
+    registered by the maintainer on 2026-12-20 from the CDC level page, which lists 國家/區域 「全球」 for it.
+  - `applied_to_all`: `false` unless the declaration has `apply_to_unlisted: true`. Then it is `true` and the entry
+    adds `unlisted`: the sorted ISO codes of the places in `web/data/countries.json` that CDC's file never names for
+    that disease (no row at any level, lifted, sub-national or not yet in effect; rows CDC withdrew do not count),
+    except `TW` and `excluded`. Each of them gets exactly one national item of that disease + level with
+    `"global": true, "unlisted": true` (= not in CDC's country-by-country list; shown because CDC's website lists the
+    notice as worldwide; example `PS` above), `effective` = the most common effective day of the rows CDC lists for
+    that disease + level (on a tie the later day). A place CDC lists for the same disease at another level, as lifted,
+    or for some areas only keeps exactly CDC's rows. `countries` stays the number of places CDC lists. Validate checks
+    both ways: an `unlisted` item needs a confirmed entry with `applied_to_all: true` that names the place in
+    `unlisted` and must be the place's only row of that disease; every place in `unlisted` needs such an item. Without
+    the flag a country CDC does not list has no entry. `python -m pipeline alerts-report` lists the places under
+    `global_unlisted` (ISO, Chinese and English name, with the declaration's source) for the maintainer to report to
+    Taiwan CDC. Pages attribute a `global` row to the website (「疾管署官網列為全球」 / "listed as worldwide on Taiwan
+    CDC's website") and add, for an `unlisted` one, 「疾管署官網把這項建議列為「全球」；疾管署的逐國清單沒有列出此地。」 /
+    "Taiwan CDC's website lists this notice as worldwide; this place is not in CDC's country-by-country list."
 - `country_count` is the number of keys in `countries`; validate fails when it differs, and pages use it to catch a
   cut-off file.
 - `source` (#41 r4, added by every export): `{fetched_at, attempted_at, ok, degraded}`, the same values as
@@ -464,7 +488,7 @@ exported from the Chinese and the English page gives the same bytes. File name `
   rows sorted by ISO code; only the rows the table currently shows. A cell starting with `=`, `+`, `-`, `@`, tab or CR
   gets a leading `'` (formula guard).
 - One header row of fixed ASCII names (`CSV_COLUMNS`); `schema_version` (first column of every row) is
-  `safetravel-trip-csv/2` and changes whenever names or order change.
+  `safetravel-trip-csv/3` and changes whenever names or order change.
 - Machine columns: `schema_version`, `iso2`, `name_zh`, `name_en`, `region`; MOFA / MAC: `mofa_status`, `mofa_reason`,
   `mofa_source` (`mofa` | `mac`), `mofa_level` (0–4, empty when only some areas are rated), `mofa_level_max`,
   `mofa_scope` (`national` | `areas_only`), `mofa_updated` (YYYY-MM-DD), `mofa_url`, `mofa_source_checked_at`; Taiwan
@@ -475,6 +499,10 @@ exported from the Chinese and the English page gives the same bytes. File name `
 - Label columns (both languages whatever the page language): `region_zh`, `region_en`, `mofa_level_zh`,
   `mofa_level_en`, `cdc_level_max_zh`, `cdc_level_max_en`, `cdc_diseases_en`, `mofa_status_zh`, `mofa_status_en`,
   `cdc_status_zh`, `cdc_status_en`.
+- Added at the end in schema 3 (#62): `cdc_global_basis` — empty when the place has no `global` row,
+  `cdc_website_worldwide` (Taiwan CDC's website lists the notice as worldwide) or `cdc_website_worldwide_unlisted`
+  (the same, and the place is not in CDC's country-by-country list: its row carries `unlisted: true`), with the labels
+  `cdc_global_basis_zh` / `cdc_global_basis_en`.
 - `*_status`: `ok`, `not_listed` (file read, no entry: a CDC level 0 is a true zero) or `unavailable` (the file could not
   be used: level cells empty, never 0). `*_reason`: `warnings_load_failed`, `warnings_malformed`, `alerts_load_failed`,
   `alerts_malformed`, `refresh_failed`, `fetch_too_old`, `fetch_time_unknown`, `meta_unavailable`.
@@ -483,8 +511,9 @@ exported from the Chinese and the English page gives the same bytes. File name `
   rolled-back download; reason `refresh_failed`) or the last successful download is 26 h old or more
   (`util.ALERTS_STALE_HOURS`, the same rule as the page's CDC stamp; reason `fetch_too_old`); `unknown` when there is
   no `fetched_at` (time cells empty, never `generated_at`).
-- With no row carrying `global: true` (see `alerts.json`), `cdc_level_global_background` is 0 and
-  `cdc_diseases_global` empty for every listed country.
+- With no row carrying `global: true` (see `alerts.json`), `cdc_level_global_background` is 0,
+  `cdc_diseases_global` and `cdc_global_basis` empty for every listed country. A place that has only an `unlisted`
+  item has `cdc_status` `ok`, `cdc_max_scope` `global` and `cdc_global_basis` `cdc_website_worldwide_unlisted`.
 
 ## `slides.json` temporary measures
 

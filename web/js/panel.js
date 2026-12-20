@@ -425,6 +425,15 @@ export function createPanel({ root, map }) {
     return `<li class="area-chip${extra ? ' is-extra' : ''}">${esc(areaLabel(r))}${r.iso_sub ? `<span class="mono">${esc(r.iso_sub)}</span>` : ''}</li>`;
   }
 
+  /** #62: where a worldwide notice comes from (Taiwan CDC's website lists it as 全球); for a place CDC's
+   *  country-by-country list leaves out, say so — the source of the row, not a doubt about it. */
+  function advSource(g) {
+    if (!g.rows.some((r) => r.global === true)) return '';
+    const unlisted = g.rows.some((r) => r.unlisted === true);
+    return `<p class="adv-src" data-testid="adv-src${unlisted ? '-unlisted' : ''}">${esc(t(unlisted ? 'adv_src_unlisted' : 'adv_src_global'))} <a href="${
+      esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('adv_src_link'))} ↗</a></p>`;
+  }
+
   function renderGroup(g, gi) {
     const single = g.rows.length === 1;
     const lone = single && g.areas.length === 1 ? g.areas[0] : null; // one sub-national row: inline, as before
@@ -446,6 +455,7 @@ export function createPanel({ root, map }) {
           <div class="adv-top">${badge(g.level)}<span class="adv-age mono">${esc(fmtAge(g.effective))}</span></div>
           <div class="adv-disease">${esc(diseaseName(g.disease))}${lone ? `<span class="adv-area">${esc(areaLabel(lone))}${lone.iso_sub ? ` <span class="mono">${esc(lone.iso_sub)}</span>` : ''}</span>` : ''}${showChips ? `<span class="adv-count mono">${esc(t('panel_areas', { n: g.areas.length }))}</span>` : ''}</div>
           <div class="adv-foot"><span class="adv-instr">${esc(levelInstruction(g.level))}</span><span class="adv-meta">${esc(t('panel_effective'))} <time class="mono" datetime="${esc(g.effective)}">${esc(fmtDay(g.effective, 'short'))}</time></span></div>
+          ${advSource(g)}
           ${chips}
         </li>`;
   }

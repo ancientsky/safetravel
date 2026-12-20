@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, copyFileSync, writeFileSync, rmSync } from '
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { declaredAlerts, CDC_LEVELS_URL } from './global-declared.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const b = await chromium.launch();
@@ -132,6 +133,36 @@ for (const variant of ['empty', 'nol3', 'missing']) {
       const sw = await (p === 'm.html' ? pg.evaluate(() => document.documentElement.scrollWidth) : pg.evaluate(() => document.documentElement.scrollWidth));
       ok(sw <= vp.width + 1, `${name}: no horizontal scroll (${sw})`);
     }
+    await ctx.close();
+  }
+}
+// #62: static.html built (published.py, on a copy of web/data) from alerts.json with 新冠併發重症 L1 registered as worldwide
+// (apply_to_unlisted), so this holds on the committed data and on re-exported data: a "Worldwide" item attributed to
+// Taiwan CDC's website with a link to its source page, and the places CDC's country list leaves out (e.g. Palestine)
+// named in both languages. The page is light-only (color-scheme light).
+{
+  const d = mkdtempSync(join(tmpdir(), 'st-nojs-g-'));
+  for (const f of ['meta.json', 'warnings.json']) copyFileSync(join(ROOT, 'web/data', f), join(d, f));
+  writeFileSync(join(d, 'alerts.json'), JSON.stringify(declaredAlerts(JSON.parse(readFileSync(join(ROOT, 'web/data/alerts.json'), 'utf8')))));
+  execFileSync('python3', ['-c', 'import sys; from pathlib import Path; from pipeline import published as P; d = Path(sys.argv[1]);'
+    + '(d / "s.html").write_text(P.build_static(d), encoding="utf-8")', d], { cwd: ROOT });
+  const html = readFileSync(join(d, 's.html'), 'utf8');
+  rmSync(d, { recursive: true, force: true });
+  for (const vp of [{ width: 320, height: 640 }, { width: 390, height: 844 }]) {
+    const ctx = await b.newContext({ javaScriptEnabled: false, viewport: vp, isMobile: true, hasTouch: true });
+    const pg = await ctx.newPage();
+    await pg.route('**/data/static.html', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+    await pg.goto(base + 'data/static.html');
+    const name = `${vp.width}px #62 static.html worldwide notice`;
+    const items = pg.locator('[data-testid="static-global"]');
+    const zh = (await pg.locator('[data-testid="static-zh"] [data-testid="static-global"]').textContent().catch(() => '')) || '';
+    const en = (await pg.locator('[data-testid="static-en"] [data-testid="static-global"]').textContent().catch(() => '')) || '';
+    ok(await items.count() === 2, `${name}: one item per language (${await items.count()})`);
+    ok(/新冠併發重症：第1級（疾管署官網列為全球）/.test(zh) && /疾管署的逐國清單沒有列出以下地方/.test(zh) && /巴勒斯坦地區/.test(zh), `${name}: zh wording + unlisted places`);
+    ok(/level 1 \(listed as worldwide on Taiwan CDC’s website\)/.test(en) && /not include these places/.test(en) && /Palestinian Territories/.test(en), `${name}: en wording + unlisted places`);
+    ok(await pg.locator(`[data-testid="static-global"] a[href="${CDC_LEVELS_URL}"]`).count() === 2, `${name}: links the CDC level page`);
+    const sw = await pg.evaluate(() => document.documentElement.scrollWidth);
+    ok(sw <= vp.width + 1, `${name}: no horizontal scroll (${sw})`);
     await ctx.close();
   }
 }

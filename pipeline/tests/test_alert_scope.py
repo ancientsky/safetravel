@@ -59,7 +59,8 @@ def _violations(alerts):
 
 
 # ------------------------------------------------------------------ declared, not inferred
-def test_count_alone_is_only_an_unconfirmed_candidate(conn, tmp_path):
+def test_count_alone_is_only_an_unconfirmed_candidate(conn, root, tmp_path):
+    _declare(root)  # no declaration (the real file registers 新冠併發重症 L1, #62)
     isos = _many(conn, 160)
     a = _exported(conn, tmp_path)
     g = a["global"]
@@ -114,6 +115,7 @@ def test_declaration_needs_no_count_and_an_incomplete_one_is_ignored(conn, root,
 @pytest.mark.parametrize("bad", [
     {"scope": "many"}, {"level": 4}, {"source_url": "http://www.cdc.gov.tw/x"}, {"source_url": "https://example.com/x"},
     {"verified_at": "2027-01-01"}, {"verified_at": "soon"}, {"exclude": ["jp"]}, {"source_text": ""},
+    {"apply_to_unlisted": "yes"}, {"apply_to_unlisted": 1}, {"apply_to_unlisted": None},
 ])
 def test_invalid_declarations_are_ignored(root, bad):
     _declare(root, dict(DECL, **bad))
@@ -121,7 +123,8 @@ def test_invalid_declarations_are_ignored(root, bad):
     assert decl == {} and len(problems) == 1
 
 
-def test_validate_rejects_inferred_or_unverified_global(conn, tmp_path):
+def test_validate_rejects_inferred_or_unverified_global(conn, root, tmp_path):
+    _declare(root)
     _many(conn, 160)
     a = _exported(conn, tmp_path)
     jp = next(iter(a["countries"]))
@@ -227,5 +230,7 @@ def test_alerts_report_cli(conn, root, monkeypatch, capsys, tmp_path):
     assert M.main(["alerts-report", "--iso", "TH", "--out", str(out)]) == 0
     d = json.loads(out.read_text(encoding="utf-8"))
     k = d["keys"][0]
-    assert d["global_declarations"] == 0 and k["level"] == 1 and k["basis"] == "only_row"
+    # the real declaration (新冠併發重症 L1) counts, but CDC's file here lists no row of it: nothing is applied (#62)
+    assert d["global_declarations"] == 1 and d["global_unlisted"] == []
+    assert k["level"] == 1 and k["basis"] == "only_row"
     assert [r["level"] for r in k["rows"]] == [3, 1] and len(k["not_yet_effective"]) == 1

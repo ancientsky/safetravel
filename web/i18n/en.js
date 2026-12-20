@@ -687,4 +687,8 @@ export default {
   // #56 r4: the update button found nothing newer, but the CDC data on screen is old, reused or unverified
   m_data_current_old: 'Nothing newer on the site; the Taiwan CDC data shown is not the latest',
   m_data_applied_old: ({ time }) => `New version loaded, but the Taiwan CDC data is not the latest (still the data of ${time})`,
+  // #62: a notice Taiwan CDC's website lists as worldwide (data/manual/global_scope.json); a place its country list leaves out
+  adv_src_global: 'Listed as worldwide on Taiwan CDC’s website',
+  adv_src_unlisted: 'Taiwan CDC’s website lists this notice as worldwide; this place is not in CDC’s country-by-country list.',
+  adv_src_link: 'Taiwan CDC level page',
 };

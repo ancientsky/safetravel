@@ -135,6 +135,25 @@ assert.equal(csvFileName('safetravel-destinations', meta, at(2)), 'safetravel-de
 assert.equal(csvFileName('safetravel-destinations', meta, at(72)), 'safetravel-destinations-2026-12-22-cdc-stale.csv');
 assert.equal(csvFileName('safetravel-destinations', null, at(2)), 'safetravel-destinations-2026-12-19-cdc-unknown.csv');
 
+// #62: where a global notice comes from (columns added at the end, schema 3): CDC's website lists it as worldwide;
+// a place CDC's country-by-country list leaves out ("unlisted") says so; no global row = empty
+assert.equal(CSV_SCHEMA, 'safetravel-trip-csv/3');
+assert.deepEqual(CSV_COLUMNS.slice(-3), ['cdc_global_basis', 'cdc_global_basis_zh', 'cdc_global_basis_en']);
+assert.deepEqual([jp.cdc_global_basis, jp.cdc_global_basis_zh, jp.cdc_global_basis_en],
+  ['cdc_website_worldwide', '疾管署官網列為全球', 'listed as worldwide on Taiwan CDC’s website']);
+assert.equal(us.cdc_global_basis, 'cdc_website_worldwide');
+assert.deepEqual([nz.cdc_global_basis, nz.cdc_global_basis_zh, nz.cdc_global_basis_en], ['', '', '']);
+{
+  const ps = run({ warnings, alerts: { ...alerts, countries: { ...alerts.countries,
+    PS: { name_zh: '巴勒斯坦地區', name_en: 'Palestinian Territories', max_level: 1, alerts: [{ ...g, unlisted: true }] } } }, meta, state: {} }).by.PS;
+  assert.deepEqual([ps.cdc_status, ps.cdc_level_max, ps.cdc_max_scope, ps.cdc_diseases_global, ps.cdc_global_basis],
+    ['ok', '1', 'global', '新冠併發重症', 'cdc_website_worldwide_unlisted']);
+  assert.equal(ps.cdc_global_basis_zh, '疾管署官網列為全球；疾管署逐國清單未列出此地');
+  assert.equal(ps.cdc_global_basis_en, 'listed as worldwide on Taiwan CDC’s website; not in CDC’s country-by-country list');
+}
+// unavailable alerts.json: no basis either
+assert.equal(run({ warnings, alerts: null, meta, state: {} }).by.US.cdc_global_basis, '');
+
 // no cell depends on the page language: the module has no language input, and running twice gives the same bytes
 assert.equal(run({ warnings, alerts, meta, state: {} }).text, ok.text);
 // formula guard still applies

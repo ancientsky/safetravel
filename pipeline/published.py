@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from html import escape
 from pathlib import Path
 
@@ -35,6 +36,7 @@ NOT_LISTED = {SOURCES_FILE, SOURCES_PAGE, "arrivals.json"}
 
 CDC_LEVELS_URL = "https://www.cdc.gov.tw/InternationalEpidemicLevel/Index/NlUwZUNvckRWQ09CbDJkRVFjaExjUT09"  # web/js/state.js
 CDC_HOME = "https://www.cdc.gov.tw/"
+CDC_PAGE = re.compile(r"^https://(?:www\.)?cdc\.gov\.tw/[^\s\"<>]+$")  # a declaration's source page (#62)
 BOCA_URL = "https://www.boca.gov.tw/sp-trwa-list-1.html"
 MAC_URL = "https://www.mac.gov.tw/News.aspx?n=E0243AD02975213D&sms=EF1DC35EB9749B36"
 
@@ -621,8 +623,9 @@ def build_static(d: Path) -> str:
     l3, l2 = _cdc_rows(alerts, 3), _cdc_rows(alerts, 2)
     red, orange = _mofa_rows(warn, 4), _mofa_rows(warn, 3)
     zc, zm = cdc_zero_state(meta, _load(d / "alerts.json")), mofa_zero_state(meta, _load(d / "warnings.json"))  # #60 r4
-    # only a worldwide scope CDC declared and a person verified (#62); a count-based candidate is not "worldwide"
-    glob_rows = [g for g in alerts.get("global") or [] if (g.get("level") or 0) >= 2 and g.get("status") == "confirmed"]
+    # only a worldwide scope a person read on the CDC level page and recorded (#62, any level); a count-based candidate
+    # is not "worldwide"
+    glob_rows = [g for g in alerts.get("global") or [] if isinstance(g, dict) and g.get("status") == "confirmed"]
     names = alerts.get("diseases") or {}
     cl, wl = alerts.get("levels") or {}, warn.get("levels") or {}
 
@@ -632,10 +635,25 @@ def build_static(d: Path) -> str:
     def glob(lang):
         if not glob_rows:
             return ""
-        items = "".join(
-            f"<li><b>{escape(g['disease'] if lang == 'zh' else (names.get(g['disease']) or {}).get('en') or g['disease'])}</b>"
-            f"{'：第' + str(g['level']) + '級' if lang == 'zh' else ': level ' + str(g['level'])}</li>" for g in glob_rows)
-        return f"<h3>{'適用全球' if lang == 'zh' else 'Worldwide'}</h3><ul>{items}</ul>"
+        zh, cs = lang == "zh", alerts.get("countries") or {}
+
+        def one(g):
+            src = str(g.get("source_url") or "")
+            src = src if CDC_PAGE.match(src) else CDC_LEVELS_URL
+            name = g["disease"] if zh else (names.get(g["disease"]) or {}).get("en") or g["disease"]
+            lv = f"：第{g['level']}級" if zh else f": level {g['level']}"
+            at = (f'（<a href="{escape(src)}" rel="noopener">疾管署官網列為全球</a>）' if zh else
+                  f' (<a href="{escape(src)}" rel="noopener">listed as worldwide on Taiwan CDC’s website</a>)')
+            ul = [i for i in g.get("unlisted") or [] if isinstance(i, str)]
+            more = ""
+            if g.get("applied_to_all") is True and ul:
+                pl = ("、" if zh else ", ").join(escape(str((cs.get(i) or {}).get("name_zh" if zh else "name_en") or i))
+                                                 for i in ul)
+                more = (f"<br>疾管署的逐國清單沒有列出以下地方，本站依官網的「全球」列示一併標示（{len(ul)} 地）：{pl}" if zh else
+                        f"<br>Taiwan CDC’s country-by-country list does not include these places; they show this notice "
+                        f"because the website lists it as worldwide ({len(ul)}): {pl}")
+            return f'<li data-testid="static-global"><b>{escape(name)}</b>{lv}{at}{more}</li>'
+        return f"<h3>{'適用全球' if zh else 'Worldwide'}</h3><ul>{''.join(one(g) for g in glob_rows)}</ul>"
 
     def block(lang):
         zh = lang == "zh"

@@ -257,6 +257,10 @@ def test_same_timestamp_resolves_by_csv_row_order_not_level(conn):
 
 
 def test_global_advisory_not_reapplied_where_cdc_lifted_it(conn):
+    # no declaration here (the real file registers 新冠併發重症 L1 with apply_to_unlisted; that case:
+    # test_global_unlisted.py)
+    gs = C.manual_dir() / "global_scope.json"
+    gs.write_text(json.dumps(dict(json.loads(gs.read_text(encoding="utf-8")), declarations=[])), encoding="utf-8")
     geo = json.loads((C.web_data() / "countries.json").read_text(encoding="utf-8"))
     isos = [k for k in sorted(geo) if k not in C.GLOBAL_EXEMPT][:C.GLOBAL_MIN_COUNTRIES + 5]
     for iso in isos:

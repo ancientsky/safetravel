@@ -12,6 +12,7 @@
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { declaredAlerts, undeclaredAlerts, CDC_LEVELS_URL } from './global-declared.mjs';
 
 const BASE_URL = new URL(process.argv[2] || 'http://localhost:8080/').href;
 const SHOTS_DIR = path.resolve(process.env.SHOTS_DIR || path.join('tests', 'shots'));
@@ -4175,8 +4176,11 @@ async function run(browser) {
 
   // #62: a notice listed for nearly every place is a candidate in alerts.json global[] (scope not confirmed). Its rows
   // are the countries' own rows, yet it takes none of the board's three disease chips: it is the same for every flight.
+  // The data is mocked without the declaration of 新冠併發重症 L1 (tests/global-declared.mjs), so this holds before and
+  // after the export that applies it; the declared form (rows with global: true) takes no chip either.
   await check('#62 r3 board chips: a notice listed for 150+ places (unconfirmed candidate in alerts.json global[]) takes no disease chip; the same rows without that entry do', async () => {
-    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const onDisk = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const real = undeclaredAlerts(onDisk);
     const cand = (real.global || []).filter((g) => g.status === 'unconfirmed');
     assert(cand.length > 0 && Object.values(real.countries).every((c) => c.alerts.every((r) => !r.global)), 'fixture: expected an unconfirmed candidate and no global rows in the real data');
     const names = new Set(cand.map((g) => g.disease));
@@ -4190,10 +4194,12 @@ async function run(browser) {
       await pb.close();
       return chips;
     };
-    const withCand = await read(null);
+    const withCand = await read(real);
     assert(withCand.length > 0 && !withCand.some((c) => names.has(c)), `candidate shown as a chip: ${withCand.filter((c) => names.has(c)).length} of ${withCand.length}`);
     const without = await read({ ...real, global: [] });
     assert(without.some((c) => names.has(c)), 'without the global[] entry the same rows should get a chip');
+    const declared = await read(declaredAlerts(onDisk));
+    assert(declared.length > 0 && !declared.some((c) => names.has(c)), `declared worldwide notice shown as a chip: ${declared.filter((c) => names.has(c)).length}`);
     await ctx.close();
     return `${withCand.length} chips, none for ${[...names].join('、')}; ${without.filter((c) => names.has(c)).length} once the entry is removed`;
   });
@@ -4222,6 +4228,91 @@ async function run(browser) {
       out.push(`${w}px ok`);
     }
     return `${out.join(', ')}; ${Object.keys(src.sources).length} sources, 3 downloads`;
+  });
+
+  // #62: 新冠併發重症 L1 registered as worldwide from the CDC level page (apply_to_unlisted). alerts.json is mocked with
+  // the declaration applied (tests/global-declared.mjs), so this holds on the committed data and on re-exported data.
+  // PS (not in CDC's country list) shows Level 1 with "Taiwan CDC's website lists this notice as worldwide; this place
+  // is not in CDC's country-by-country list" on the map panel and on m.html (traveller and officer), never "no notice";
+  // DE (listed) shows the attribution only (on m.html on the row's scope line). The board chips / spotlight still treat the row as background.
+  await check('#62 worldwide notice: PS map panel + m.html (public, officer) show Level 1 with the unlisted note, DE the attribution only; zh/en, 320/390, dark/light, no overflow; still a background row', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const body = JSON.stringify(declaredAlerts(real));
+    const shots = process.env.GLOBAL_SHOTS_DIR;
+    const out = [];
+    const UNL = { zh: /疾管署官網把這項建議列為「全球」；疾管署的逐國清單沒有列出此地。/, en: /Taiwan CDC’s website lists this notice as worldwide; this place is not in CDC’s country-by-country list\./ };
+    const SRC = { zh: /疾管署官網列為全球/, en: /Listed as worldwide on Taiwan CDC’s website/ };
+    const NONE = /疾管署未列出|目前沒有針對此地|lists no (travel health )?notice|no notice for this/i;
+    for (const width of [320, 390]) {
+      for (const lang of ['zh', 'en']) {
+        for (const theme of ['dark', 'light']) {
+          const tag = `${width}/${lang}/${theme}`;
+          const ctx = await page.context().browser().newContext({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+          await ctx.addInitScript((th) => { try { localStorage.setItem('safetravel.theme', th); localStorage.setItem('safetravel.m.theme', th); } catch {} }, theme);
+          await ctx.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body }));
+          const ph = await ctx.newPage();
+          ph.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
+          // map panel
+          const panel = {};
+          for (const iso of ['PS', 'DE']) {
+            await ph.goto(new URL(`?lang=${lang}&v=${iso}#/country/${iso}`, BASE_URL).href, { waitUntil: 'load' });
+            await ph.waitForFunction(() => window.__safetravel, null, { timeout: 30000 });
+            await ph.waitForSelector(`${PANEL} .adv-list`, { timeout: 15000 });
+            panel[iso] = await ph.evaluate((P) => {
+              const el = document.querySelector(P);
+              const src = el.querySelector('[data-testid^="adv-src"]');
+              return { text: el.innerText, src: src?.textContent || '', id: src?.dataset.testid || '', link: src?.querySelector('a')?.href || '',
+                badge: el.querySelector('.adv-list .adv .badge')?.textContent || '', theme: document.documentElement.dataset.theme,
+                over: document.documentElement.scrollWidth > document.documentElement.clientWidth || [...el.querySelectorAll('.adv-src, .adv-src *')].some((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5) };
+            }, PANEL);
+            if (iso === 'PS') {
+              // the board chips and the spotlight leave a worldwide row out, as before (state.js isBackgroundRow)
+              panel.bg = await ph.evaluate(async () => {
+                const S = await import('./js/state.js');
+                return S.alertsOf('PS').every(S.isBackgroundRow) && S.alertsOf('DE').filter((r) => r.global).every(S.isBackgroundRow)
+                  && !S.alertsOf('DE').filter((r) => !r.global).some(S.isBackgroundRow);
+              });
+            }
+          }
+          // m.html, traveller and officer
+          const m = {};
+          for (const role of ['public', 'officer']) {
+            for (const iso of ['PS', 'DE']) {
+              await ph.goto(new URL(`m.html?role=${role}&lang=${lang}&v=${role}${iso}#/c/${iso}`, BASE_URL).href, { waitUntil: 'load' });
+              await ph.waitForSelector('[data-testid="country-card"] .c-list', { timeout: 15000 });
+              m[role + iso] = await ph.evaluate(() => {
+                const el = document.querySelector('[data-testid="country-card"]');
+                const src = el.querySelector('[data-testid^="m-src"]');
+                return { text: el.innerText, src: src?.textContent || '', id: src?.dataset.testid || '', link: src?.querySelector('a')?.href || '',
+                  areas: [...el.querySelectorAll('.c-list .d-area')].map((x) => x.textContent),
+                  theme: document.documentElement.dataset.theme, over: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+              });
+              if (shots && iso === 'PS' && role === 'public' && width === 390 && theme === 'dark') {
+                await ph.locator('[data-testid="country-card"] .c-block').first().screenshot({ path: path.join(shots, `ps-m-card-${lang}-390.png`) });
+              }
+            }
+          }
+          await ctx.close();
+          const ps = panel.PS;
+          assert(ps.id === 'adv-src-unlisted' && UNL[lang].test(ps.src) && ps.link === CDC_LEVELS_URL, `${tag} panel PS: ${ps.id} ${ps.src} ${ps.link}`);
+          assert(/1|第一級/.test(ps.badge) && !NONE.test(ps.text), `${tag} panel PS: badge ${ps.badge}; ${ps.text.slice(0, 200)}`);
+          assert(panel.DE.id === 'adv-src' && SRC[lang].test(panel.DE.src) && !UNL[lang].test(panel.DE.text), `${tag} panel DE: ${panel.DE.id} ${panel.DE.src}`);
+          assert(panel.bg === true, `${tag}: isBackgroundRow`);
+          assert(ps.theme === theme && !ps.over && !panel.DE.over, `${tag} panel: theme ${ps.theme}, overflow ${ps.over}/${panel.DE.over}`);
+          for (const role of ['public', 'officer']) {
+            const a = m[role + 'PS'];
+            const d = m[role + 'DE'];
+            assert(a.id === 'm-src-unlisted' && UNL[lang].test(a.src) && a.link === CDC_LEVELS_URL, `${tag} m ${role} PS: ${a.id} ${a.src}`);
+            assert(!NONE.test(a.text), `${tag} m ${role} PS reads "none": ${a.text.slice(0, 200)}`);
+            // a listed place: the attribution on its scope line ("全境；疾管署官網列為全球"), no separate note
+            assert(!d.id && d.areas.some((x) => SRC[lang].test(x)) && !UNL[lang].test(d.text), `${tag} m ${role} DE: ${d.id} ${JSON.stringify(d.areas)}`);
+            assert(a.theme === theme && !a.over && !d.over, `${tag} m ${role}: theme ${a.theme}, overflow ${a.over}/${d.over}`);
+          }
+          out.push(tag);
+        }
+      }
+    }
+    return out.join(' ');
   });
 
   record('no console errors (incl. weather overlay)', consoleErrors.length === 0,
