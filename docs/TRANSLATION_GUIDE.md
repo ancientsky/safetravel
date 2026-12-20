@@ -77,6 +77,10 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
      countries altogether (another notice's translation); a CDC level number or word (第二級警示 = Level 2 Alert)
      changed; 每10萬人 ↔ per 100,000; an empty English, an English that is mostly Chinese, HTML entities (decoded
      before checking);
+   - Chinese left in the English: any Chinese character in `headline_en`, `description_en`, `summary_en`, an
+     overview's `en`, a travel warning's or prescription line's `en` — a place or disease name kept as
+     `Corsico (科爾西科市)` or "recorded in the source as 喬南區" (`Chinese left in the English (…)`); translate it
+     again following the place-name rule below;
    - summaries (`summary_zh`, `summary_en`) only for reversals, since a summary may leave things out.
 
    Every flagged item is printed as `blocked: <key> <id or kind> <field>: <English> | <reason>`. Compare it with the
@@ -156,6 +160,12 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
 
 - Faithful, complete English translation in a public-health register. Keep every number, date, place name,
   percentage and agency name. Never add or omit facts. Empty description → translate the headline instead.
+- No Chinese characters in any English field, not even in brackets after the English name. A place or disease name
+  is written with its standard English name, or the romanised official name where there is no English one
+  (`圓石郡` → `Boulder County`, `科爾西科市` → `Corsico`, `西尼羅河熱` → `West Nile fever`). A place you cannot
+  identify is described without the name (`another district of the city`, `a neighbouring town`): never leave it in
+  Chinese, never spell out the Chinese sound as if it were the name, never guess a name. The fact check holds any
+  English that still carries Chinese, and the item is offered for translation again.
 - Source text contains Kangxi-radical look-alikes (⾏ ⼈ ⿇ ⽉ ⾮ ⺠): read them as the normal characters; write only
   normal CJK in `summary_zh`.
 - `headline_en` pattern: `美國-流行性腮腺炎` → `United States – Mumps`; `宏都拉斯/哈薩克-百日咳` → `Honduras / Kazakhstan – Pertussis`.

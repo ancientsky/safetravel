@@ -392,3 +392,171 @@ def test_review_out_cli(conn, root, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["x", "review", "--db", dbf, "--out", str(out)])
     I.main()
     assert f"review worksheet: {out}" in capsys.readouterr().out and out.is_file()
+
+
+# ------------------------------------------------------------------ Chinese left in the English
+# Real notices whose English kept a place or disease name in Chinese: (CDC's Chinese, held English, corrected English)
+LEFT = [
+    ("日本福岡市城南區1/26報告10例疑病例,其中有8例檢驗確診,病患為托兒所學生;另該市喬南區亦有通報病例,當局已公告示警,"
+     "呼籲民眾加強衛生與清消措施。",
+     "Fukuoka City's Jonan Ward reported 10 suspected cases on 26 January, 8 of which were laboratory-confirmed; the "
+     "patients are nursery school children. A second ward, recorded in the source as 喬南區, has also reported cases. "
+     "Authorities have issued a public alert and urge the public to strengthen hygiene and disinfection measures.",
+     "Fukuoka City's Jonan Ward reported 10 suspected cases on 26 January, 8 of which were laboratory-confirmed; the "
+     "patients are nursery school children. Other cases have also been reported in the city's Jonan Ward. "
+     "Authorities have issued a public alert and urge the public to strengthen hygiene and disinfection measures."),
+    ("加拿大安大略省9/7報告近50年來首例病例,病患疑曾於該省東北部高甘達區域接觸蝙蝠,目前接受治療中,當局呼籲如有接觸"
+     "可能帶原之動物,應儘速就醫。",
+     "Ontario, Canada, reported its first case in nearly 50 years on 7 September. The patient is suspected to have had "
+     "contact with bats in the 高甘達 area of the northeastern part of the province, and is currently receiving "
+     "treatment. Authorities urge anyone who has been in contact with animals that may carry the virus to seek "
+     "medical care promptly.",
+     "Ontario, Canada, reported its first case in nearly 50 years on 7 September. The patient is suspected to have had "
+     "contact with bats in the Gowganda area in the northeastern part of the province, and is currently receiving "
+     "treatment. Authorities urge anyone who has been in contact with animals that may carry the virus to seek "
+     "medical care promptly."),
+    ("義大利米蘭省今年4/11截至8/8累計報告49例病例,其中3例死亡,病患平均年齡72歲,92%具慢性病史,多集中於科爾西科市且發病"
+     "時間集中於6至7月,感染源仍在調查中。",
+     "Milan Province, Italy: from 11 April this year to 8 August, 49 cases have been reported cumulatively, including "
+     "3 deaths. The average patient age is 72 years, and 92% had a history of chronic illness. Cases are concentrated "
+     "in Corsico (科爾西科市), and onset was concentrated in June and July. The source of infection is still under "
+     "investigation.",
+     "Milan Province, Italy: from 11 April this year to 8 August, 49 cases have been reported cumulatively, including "
+     "3 deaths. The average patient age is 72 years, and 92% had a history of chronic illness. Cases are concentrated "
+     "in Corsico, and onset was concentrated in June and July. The source of infection is still under investigation."),
+    ("美國科羅拉多州圓石郡11/1新增報告1例病例,病患於10/2發病,出現發燒、精神狀態改變及肺積水等症狀,曾有犬貓接觸史,"
+     "惟犬貓未有生病跡象,研判可能係經昆蟲叮咬感染;該國今年累計報告193例。",
+     "In Yuanshi County (圓石郡), Colorado, United States, 1 new case was reported on 1 November. The patient developed "
+     "symptoms on 2 October, including fever, altered mental status and pulmonary oedema. The patient had contact "
+     "with dogs and cats, but the animals showed no signs of illness, so infection is presumed to have been acquired "
+     "through an insect bite. The country has reported 193 cases this year.",
+     "In Boulder County, Colorado, United States, 1 new case was reported on 1 November. The patient developed "
+     "symptoms on 2 October, including fever, altered mental status and pulmonary oedema. The patient had contact "
+     "with dogs and cats, but the animals showed no signs of illness, so infection is presumed to have been acquired "
+     "through an insect bite. The country has reported 193 cases this year."),
+]
+LEFT_IDS = ["Fukuoka ward", "Gowganda", "Corsico in brackets", "Boulder County"]
+LEFT_NOTE = "Chinese left in the English"
+
+
+@pytest.mark.parametrize("zh,held,fixed", LEFT, ids=LEFT_IDS)
+def test_chinese_left_in_the_english_is_held(zh, held, fixed):
+    notes = F.risk_notes(zh, held)
+    assert [n for n in notes if n.startswith(LEFT_NOTE)], notes
+    assert F.risk_notes(zh, fixed) == []
+
+
+@pytest.mark.parametrize("en,hold", [
+    ("Cases are concentrated in Corsico.", False),
+    ("Cases are concentrated in 科爾西科市.", True),
+    ("Cases are concentrated in Corsico (市).", True),                  # one character is enough
+    ("Cases are concentrated in Corsico (&#31185;&#29246;).", True),    # written as entities
+    ("Travellers should watch what they eat (⾷).", True),               # a Kangxi-radical look-alike of 食
+    ("Cases are concentrated in Corsico，Italy（Lombardy）。", False),    # full-width punctuation is not Chinese text
+    ("Côte d’Ivoire – São Tomé: 12 cases ≥ 5 °C", False),
+    ("", False),
+])
+def test_leftover_chinese_notes(en, hold):
+    assert bool(F.leftover_chinese_notes(en)) is hold, F.leftover_chinese_notes(en)
+
+
+def test_leftover_chinese_names_what_was_left():
+    assert F.leftover_chinese_notes("in 新城A區 and again in 新城A區, near 珠海") == [
+        "Chinese left in the English (新城, 區, 珠海)"]
+    zh, en, frags = F.explain_note("Chinese left in the English (喬南區)")
+    assert "喬南區" in zh and "喬南區" in en and "喬南區" in frags and zh != en
+
+
+def test_summaries_and_overviews_carry_no_chinese_in_english():
+    src = LEFT[1][0]
+    assert F.summary_notes(src, "Ontario reported a case linked to bats in the 高甘達 area.", "en")
+    assert F.summary_notes(src, "Ontario reported a case linked to bats in the Gowganda area.", "en") == []
+    assert F.summary_notes(src, "加拿大安大略省報告近50年來首例病例,疑於高甘達區域接觸蝙蝠", "zh") == []   # Chinese is Chinese
+    notes = F.overview_notes(src, "安大略省報告近50年來首例病例。", "Ontario reported a case in the 高甘達 area.")
+    assert notes == ["English overview: Chinese left in the English (高甘達)"]
+
+
+LEFT_HEAD, LEFT_DESC = "加拿大-狂犬病", LEFT[1][0]
+LEFT_SUM = {"headline_en": "Canada – Rabies", "summary_zh": "加拿大安大略省報告近50年來首例狂犬病病例",
+            "summary_en": "Ontario, Canada, reported its first rabies case in nearly 50 years."}
+LEFT_BAD = dict(LEFT_SUM, description_en=LEFT[1][1])
+LEFT_GOOD = dict(LEFT_SUM, description_en=LEFT[1][2])
+LEFT_BADS = [LEFT_BAD, dict(LEFT_GOOD, summary_en="Ontario reported a rabies case linked to bats in 高甘達."),
+             dict(LEFT_GOOD, headline_en="Canada (加拿大) – Rabies")]
+LEFT_BAD_IDS = ["description", "summary", "headline"]
+
+
+@pytest.mark.parametrize("bad", LEFT_BADS, ids=LEFT_BAD_IDS)
+def test_cli_import_blocks_chinese_left_in_the_english(conn, root, tmp_path, monkeypatch, capsys, bad):
+    h = _epid(conn, head=LEFT_HEAD, desc=LEFT_DESC, isos="CA")
+    f = tmp_path / "out.json"
+    f.write_text(json.dumps([dict(bad, hash=h)], ensure_ascii=False), encoding="utf-8")
+    dbf = str(root / "data" / "safetravel.db")
+    monkeypatch.setattr(sys, "argv", ["x", "translations", str(f), "--db", dbf, "--check"])
+    with pytest.raises(SystemExit) as ex:
+        I.main()
+    out = capsys.readouterr().out
+    assert ex.value.code == 1 and "blocked 1" in out and LEFT_NOTE in out
+    monkeypatch.setattr(sys, "argv", ["x", "translations", str(f), "--db", dbf])
+    I.main()
+    assert "imported 0" in capsys.readouterr().out
+    assert h not in db.get_translations(db.connect(dbf))
+    f.write_text(json.dumps([dict(LEFT_GOOD, hash=h)], ensure_ascii=False), encoding="utf-8")
+    I.main()
+    assert "imported 1" in capsys.readouterr().out
+
+
+def test_gemini_path_blocks_chinese_left_in_the_english(conn):
+    h = _epid(conn, head=LEFT_HEAD, desc=LEFT_DESC, isos="CA")
+
+    class Model:
+        model = "m"
+        reply = LEFT_BAD
+
+        def generate_json(self, system, user, schema):
+            return [dict(self.reply, id="e1")]
+
+    rows = [r for r in export.epidemic_rows(conn, C.window_start()) if r["id"] == "e1"]
+    stats = {"translated": 0, "errors": 0, "consecutive_errors": 0}
+    gemini._translate_batch(conn, Model(), rows, stats)
+    assert stats["blocked"] == 1 and h not in db.get_translations(conn)
+    Model.reply = LEFT_GOOD
+    gemini._translate_batch(conn, Model(), rows, stats)
+    assert h in db.get_translations(conn)
+
+
+def test_stored_translation_with_chinese_is_shown_in_chinese_and_offered_again(conn, tmp_path):
+    from pipeline import pending
+    h = _epid(conn, head=LEFT_HEAD, desc=LEFT_DESC, isos="CA")
+    db.put_translation(conn, h, model="legacy",
+                       **{k: LEFT_BAD[k] for k in ("headline_en", "summary_zh", "summary_en", "description_en")})
+    out = tmp_path / "out"
+    out.mkdir()
+    export.export_all(conn, out)
+    it = {x["id"]: x for x in json.loads((out / "epidemics.json").read_text(encoding="utf-8"))["items"]}["e1"]
+    assert it["ai"] is False and it["headline_en"] == LEFT_HEAD
+    again = {x["hash"]: x for x in pending.pending_translations(conn)}
+    assert h in again and LEFT_NOTE in " ".join(again[h]["held"])
+    # translated again without the Chinese: published, nothing left to offer
+    assert I.import_translations(conn, [dict(LEFT_GOOD, hash=h)], "m")[0] == 1
+    export._check_cache.clear()
+    export.export_all(conn, out)
+    it = {x["id"]: x for x in json.loads((out / "epidemics.json").read_text(encoding="utf-8"))["items"]}["e1"]
+    assert it["ai"] is True and it["headline_en"] == LEFT_GOOD["headline_en"]
+    assert h not in {x["hash"] for x in pending.pending_translations(conn)}
+
+
+def test_warning_and_prescription_lines_with_chinese_are_held():
+    zh = "與利比亞及蘇丹邊境"
+    assert I.warning_checks([{"hash": "h", "kind": "area", "zh": zh, "en": "Borders with Libya and 蘇丹"}])
+    assert I.warning_checks([{"hash": "h", "kind": "area", "zh": zh, "en": "Borders with Libya and Sudan"}]) == []
+    assert I.travelmed_checks([{"kind": "line", "zh": "瘧疾預防用藥", "en": "Malaria prophylaxis (瘧疾)"}])
+    assert I.travelmed_checks([{"kind": "line", "zh": "瘧疾預防用藥", "en": "Malaria prophylaxis"}]) == []
+
+
+def test_overview_with_chinese_in_the_english_is_held(conn):
+    v = _jp_overview(conn)
+    bad = dict(OV_GOOD, en=OV_GOOD["en"].replace("Japan", "Japan (日本)"))
+    assert I.import_overviews(conn, {"JP": dict(bad, v=v["_hash"])}, "m", {"JP": {"hash": v["_hash"]}})[0] == 1
+    ov = export.build_epidemics(conn, "x", export.Names(conn))["overviews"]["JP"]
+    assert ov["ai"] is False and ov["pending"] is True and ov["held"] is True

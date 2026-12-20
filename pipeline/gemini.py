@@ -181,12 +181,12 @@ The input is a JSON array of notices written in Traditional Chinese. Return a JS
 - description_en: faithful, complete English translation of the description. Keep every number, date, unit and place name; do not add, drop or interpret anything. Use the plain register of WHO / CDC / ECDC situation reports. If the description is empty, return an empty string.
 - summary_zh: ONE sentence in Traditional Chinese (Taiwan usage), at most 40 characters, giving the key fact a traveller needs (where, what, how many).
 - summary_en: ONE sentence in English, at most 30 words, same content as summary_zh.
-Rules: keep place names consistent with their conventional English names (e.g. 美國 = United States, 中國大陸 = mainland China, 剛果民主共和國 = Democratic Republic of the Congo). Never invent facts that are not in the input. Output JSON only."""
+Rules: keep place names consistent with their conventional English names (e.g. 美國 = United States, 中國大陸 = mainland China, 剛果民主共和國 = Democratic Republic of the Congo). No Chinese characters in headline_en, description_en or summary_en, not even in brackets: write a place or disease name with its standard English (or romanised official) name, and describe a place you cannot identify without the name ("another district of the city") instead of leaving it in Chinese or guessing a name. Never invent facts that are not in the input. Output JSON only."""
 
 SYS_OVERVIEW = """You write short country briefings for travellers on a Taiwan travel-health dashboard.
 For each country you receive its epidemic notices from the past two years (date, disease, one-line summary). Return a JSON array with one object per country: iso (verbatim), zh, en.
 - zh: Traditional Chinese (Taiwan usage), at most 3 sentences.
-- en: English, at most 3 sentences, same content.
+- en: English, at most 3 sentences, same content, with no Chinese characters.
 Describe the main diseases, whether activity looks recent, rising, declining or persistent, and the most notable recent events, using ONLY the listed notices. Do not give medical advice beyond what the notices say and never invent numbers, dates or diseases. Output JSON only."""
 
 SYS_NAMES = """You translate Traditional Chinese names used by Taiwan CDC into standard English. Return a JSON array of {zh, en}, one object per input item, with zh copied verbatim.

@@ -899,11 +899,21 @@ def rate_notes(zh, en) -> list[str]:
 
 
 _CJK_RUN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]{2,}")
+# Chinese characters, with the radical look-alikes CDC's text sometimes uses (⾷ ⼈ ⺠); punctuation is not counted
+_HAN_RUN = re.compile(r"[\u2e80-\u2fdf\u3400-\u9fff\uf900-\ufaff]+")
+
+
+def leftover_chinese_notes(en) -> list[str]:
+    """Chinese characters left in an English text (TRANSLATION_GUIDE: none are allowed): a place or disease name the
+    translator could not put into English and kept ("recorded in the source as 喬南區", "Corsico (科爾西科市)"). The
+    item is held, so the English view shows CDC's Chinese original and `pending` offers it for translation again."""
+    runs = list(dict.fromkeys(_HAN_RUN.findall(html.unescape(str(en or "")))))
+    return [f"Chinese left in the English ({', '.join(runs[:3])})"] if runs else []
 
 
 def form_notes(zh, en) -> list[str]:
-    """An English text that is empty, or mostly Chinese (the Chinese copied, or left untranslated). A place name the
-    translator kept in Chinese ("recorded in the source as 喬南區") is not listed here."""
+    """An English text that is empty, mostly Chinese (the Chinese copied, or left untranslated), or that still carries
+    any Chinese characters (leftover_chinese_notes)."""
     zh, en = str(zh or ""), str(en or "")
     if zh.strip() and not en.strip():
         return ["the English is empty"]
@@ -911,7 +921,7 @@ def form_notes(zh, en) -> list[str]:
     letters = len(re.findall(r"[A-Za-z\u3400-\u9fff\uf900-\ufaff]", en))
     if cjk and (cjk * 5 > letters or unicodedata.normalize("NFKC", en).strip() == unicodedata.normalize("NFKC", zh).strip()):
         return [f"the English is mostly Chinese ({_CJK_RUN.search(en).group(0)[:12]})"]
-    return []
+    return leftover_chinese_notes(en)
 
 
 # ---- numbers beyond "is each Chinese number somewhere in the English" (#53): a number the other text adds, a decimal
@@ -1310,7 +1320,8 @@ def risk_notes(zh, en) -> list[str]:
     """Everything that blocks a translation: numbers and months (number_notes), polarity (polarity_notes), units /
     durations / ratios (unit_notes), contact details (contact_notes), obligation and prohibition (obligation_notes),
     area / number attribution (attribution_notes), countries dropped or added (place_notes), level words and warning
-    colours (level_notes), rate denominators (rate_notes) and an empty or untranslated English (form_notes)."""
+    colours (level_notes), rate denominators (rate_notes) and an empty or untranslated English, or one that still
+    carries Chinese characters (form_notes)."""
     zh, en = html.unescape(str(zh or "")), html.unescape(str(en or ""))  # &nbsp; / &#49; are the characters they name
     form = form_notes(zh, en)
     if form and form[0] == "the English is empty":
@@ -1325,7 +1336,8 @@ def summary_notes(zh, summary, lang: str) -> list[str]:
     positive, increase ↔ decrease), and every number it gives must be one of CDC's, with the same decimal, qualifier
     and noun (number_change_notes); a death count against CDC's "no deaths" too."""
     zh, summary = html.unescape(str(zh or "")), html.unescape(str(summary or ""))
-    return list(dict.fromkeys(_flips(zh, summary, lang == "zh") + added_place_notes(zh, summary, lang == "zh") + [
+    left = leftover_chinese_notes(summary) if lang == "en" else []  # an English summary carries no Chinese either
+    return list(dict.fromkeys(left + _flips(zh, summary, lang == "zh") + added_place_notes(zh, summary, lang == "zh") + [
         n for n in number_change_notes(zh, summary, lang == "zh", rounding=True) if not n.startswith("decimal ")]))
 
 
@@ -1396,6 +1408,8 @@ _EXPLAIN = [
      "The rate \"per {d}\" is missing or different in the English"),
     (r"the English is empty", "英文是空的", "The English is empty"),
     (r"the English is mostly Chinese.*", "英文大部分仍是中文（未翻譯）", "The English is mostly Chinese (not translated)"),
+    (r"Chinese left in the English \((?P<p>.+)\)", "英文裡留有中文「{p}」（地名或病名應寫成英文）",
+     "The English still contains Chinese ({p}): the place or disease name should be in English"),
     (r"double negation .*", "中文是雙重否定（並非無／不無＝仍有可能），英文寫成單純的「沒有」",
      "The Chinese is a double negative (still possible); the English says a plain no"),
     (r"(?P<a>.+?) in the Chinese, (?P<b>.+?) in the translation", "中文為「{a}」，譯文卻是「{b}」（意思相反）",
