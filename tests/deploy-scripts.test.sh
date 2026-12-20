@@ -190,6 +190,16 @@ with open(path, "w", encoding="utf-8") as f:
     f.write(raw if raw is not None else json.dumps(d, ensure_ascii=False))
 PY
 ARR=$M/releases/r1/data/arrivals.json
+# the release's sources-and-licences list (#57), as pipeline/published.py writes it (only the keys --check reads)
+srcjson() { python3 - "$M/releases/r1/data/sources.json" "${1:-}" <<'PY'
+import json, sys
+d = {"sources": {k: {"fetched_at": None} for k in ("cdc", "mofa", "mac", "cwa", "tdx")}, "degraded": [], "files": []}
+if sys.argv[2]:
+    exec(sys.argv[2])
+json.dump(d, open(sys.argv[1], "w"))
+PY
+}
+srcjson
 arr() { python3 "$W/arrgen.py" "$ARR" "$(date +%s)" "$1" "${2:-}"; }
 # what the pipeline's own contract check says about the same file: "ok" or "errors"
 vcheck() { ( cd "$ROOT" && python3 -c 'import json, sys
@@ -326,7 +336,7 @@ rm -f "$PUB" "$M/state/arrivals.json" "$M/state/arrivals.newest" "$M/state/arriv
 echo "== safetravel-sync.sh --check: one status per source (#49)"
 touch "$M/state/last_success"; arr 2; gen meta.json 60
 mcheck >/dev/null
-for k in sync data cdc flights arrivals version; do
+for k in sync clock data cdc flights provenance arrivals version; do
   if grep -qE "^  $k +OK " "$W/log"; then ok "all fresh: source line '$k' OK"; else no "source line $k" "$(cat "$W/log")"; fi
 done
 gen meta.json 60 'd["sources"]["alerts"].update(ok=False, error="download_failed", reason="HTTP 503", degraded=True, fetched_at="2026-12-18T21:17:00+08:00"); d["degraded"] = ["alerts"]'
@@ -411,18 +421,156 @@ expect "public site moved on 10 min ago (sync catching up): OK" "$(mcheck)" "0 O
 if grep -q 'public site at bbbbbbb for 10 min (catching up)' "$W/log"; then ok "…saying it is catching up"; else no "catch-up text" "$(cat "$W/log")"; fi
 vstatus b 45
 expect "public site at another commit for 45 min: WARNING" "$(mcheck)" "1 WARNING"
-if grep -q 'version WARNING: serving aaaaaaa, public site at bbbbbbb for 45 min (mirror behind' "$W/log"; then ok "…naming both commits"; else no "version text" "$(cat "$W/log")"; fi
+if grep -q 'version WARNING: serving aaaaaaa, public site at bbbbbbb for 45 min (mirror differs from the public site' "$W/log"; then ok "…naming both commits"; else no "version text" "$(cat "$W/log")"; fi
 expect "VERSION_WARN_MIN=60 tolerates it longer" "$(VERSION_WARN_MIN=60 mcheck)" "0 OK"
 vstatus a 1
 expect "caught up: OK again" "$(mcheck)" "0 OK"
 rm -f "$M/state/status.json" "$M/releases/r1/version.json"
+
+echo "== safetravel-sync.sh: round 5 audit — every way monitoring could read OK while the board is not usable (#49 r5)"
+touch "$M/state/last_success"; gen meta.json 60; arr 2; srcjson
+rm -f "$M/state/status.json" "$M/state/clock" "$M/state/arrivals.history"
+expect "r5 start: all fresh, OK" "$(mcheck)" "0 OK"
+# data line: meta.json from the future, or a time without its UTC offset (its meaning would depend on the host's TZ)
+gen meta.json 60 'import datetime; d["generated_at"] = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=3)).isoformat(timespec="seconds")'
+r=$(mcheck); if [ "$r" = "1 WARNING" ] && grep -qE "^  data +WARNING .*later than this host's clock" "$W/log"; then ok "meta.json generated_at 3 h ahead: data WARNING (was 'data -3 h old' OK)"; else no "meta future" "$r $(grep '^  data' "$W/log")"; fi
+gen meta.json 60 'd["generated_at"] = d["generated_at"][:19]'
+for tz in UTC Asia/Taipei; do
+  r=$(TZ=$tz mcheck); if [ "$r" = "1 WARNING" ] && grep -qE '^  data +WARNING .*not a time with a UTC offset' "$W/log"; then ok "meta.json generated_at without an offset, host TZ=$tz: data WARNING, the same on every host"; else no "meta naive $tz" "$r $(grep '^  data' "$W/log")"; fi
+done
+# flights line: the same record rule as cdc (ok true, readable times, not ahead of this host, not over DATA_WARN_HOURS)
+FUT='import datetime; f = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=3)).isoformat(timespec="seconds"); '
+for case in 'del d["sources"]["flights"]["ok"]|does not confirm a successful download' \
+            'd["sources"]["flights"]["ok"] = "true"|does not confirm a successful download' \
+            'd["sources"]["flights"]["fetched_at"] = "2026-12-01T00:00:00+08:00"|over 26 h ago' \
+            "${FUT}"'d["sources"]["flights"].update(fetched_at=f, attempted_at=f)|later than this host.s clock' \
+            'd["degraded"] = ["flights"]|latest update failed'; do
+  gen meta.json 60 "${case%%|*}"
+  r=$(mcheck)
+  if [ "$r" = "1 WARNING" ] && grep -qE "^  flights +WARNING .*${case##*|}" "$W/log"; then ok "flights record [${case%%|*}]: WARNING (${case##*|})"; else no "flights record [${case%%|*}]" "$r $(grep '^  flights' "$W/log")"; fi
+done
+gen meta.json 60
+expect "flights record confirmed again: OK by itself" "$(mcheck)" "0 OK"
+# provenance line: data/sources.json (the sources-and-licences list) and the sources it marks as reusing older data
+srcjson 'd["degraded"] = ["mofa", "cwa"]'
+r=$(mcheck); if [ "$r" = "1 WARNING" ] && grep -qE '^  provenance +WARNING .*older data reused for mofa, cwa' "$W/log"; then ok "sources.json marks travel warnings and weather as reused: provenance WARNING naming them"; else no "provenance degraded" "$r $(grep '^  provenance' "$W/log")"; fi
+rm "$M/releases/r1/data/sources.json"
+r=$(mcheck); if [ "$r" = "1 WARNING" ] && grep -qE '^  provenance +WARNING .*missing or unreadable' "$W/log"; then ok "sources.json missing from the release: provenance WARNING"; else no "provenance missing" "$r $(grep '^  provenance' "$W/log")"; fi
+srcjson
+expect "sources.json back: OK by itself" "$(mcheck)" "0 OK"
+# arrivals: a valid file for another airport is not the Taoyuan board
+arr 3 'd["airports"] = {"KHH": ap("高雄", "Kaohsiung", 3)}; [r.update(airport="KHH") for r in rows]'
+r=$(mcheck); if [ "$r" = "1 WARNING" ] && [ "$(astate)" = INVALID ] && grep -q 'does not list TPE' "$W/log"; then ok "a well-formed, fresh arrivals.json for another airport (KHH only): INVALID, does not list TPE"; else no "other airport" "$r $(grep '^  arrivals' "$W/log")"; fi
+expect "…ARR_AIRPORT= (empty) accepts any airport" "$(ARR_AIRPORT= mcheck)" "0 OK"
+arr 3 'd["flights"] = []; d["airports"]["TPE"]["flights"] = 0; d["airports"]["TSA"]["flights"] = 0'
+expect "…TPE listed with 0 flights is still 'listed' (ARR_MIN_FLIGHTS=0 accepts it)" "$(ARR_MIN_FLIGHTS=0 mcheck)" "0 OK"
+arr 2
+# every non-OK arrivals state tells operations plainly to use the airport's official flight information, with the link
+for st in STALE MISSING INVALID; do
+  case $st in STALE) arr 180 ;; MISSING) rm -f "$ARR" ;; INVALID) arr 3 'raw = "<html>502</html>"' ;; esac
+  mcheck >/dev/null
+  if [ "$(astate)" = "$st" ] && grep -qE "^  arrivals .*check the airport's own flight information \(Taoyuan: https://www.taoyuan-airport.com/\) until this clears" "$W/log"; then ok "arrivals $st: the line names the airport's official flight information and its address"; else no "official text $st" "$(grep '^  arrivals' "$W/log")"; fi
+done
+arr 2
+# python3 missing on the host: UNKNOWN on the first line, exit 3 (not a shell error)
+mkdir -p "$W/nopy"; for t in bash cat head date sed cut readlink basename dirname env; do ln -sf "$(command -v $t)" "$W/nopy/$t"; done
+rc=0; PATH=$W/nopy SAFETRAVEL_CONF=/dev/null BASE=$M "$W/nopy/bash" "$ROOT/scripts/mirror/safetravel-sync.sh" --check >"$W/log" 2>/dev/null || rc=$?
+if [ "$rc" = 3 ] && head -n 1 "$W/log" | grep -q '^UNKNOWN - SafeTravel mirror: python3 is missing'; then ok "python3 missing: 'UNKNOWN - … python3 is missing' on stdout, exit 3"; else no "no python3" "rc=$rc $(head -n 1 "$W/log")"; fi
+
+echo "== status.json: readable times, an expiry, and the same verdict as --check (#49 r5)"
+wst() { ( SAFETRAVEL_CONF=/dev/null BASE=$M; . "$W/sync-lib.sh"; trap - ERR; set +e; COMMIT=$(printf 'a%.0s' $(seq 40)); PUBLISHED=${1:-}; write_status "${2:-ok}" "${3:-published r1}" ) >/dev/null 2>&1; }
+sj() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$M/state/status.json" "$1" 2>&1; }
+rm -f "$M/state/status.json"; wst "$(printf 'a%.0s' $(seq 40))"
+TSRE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$'
+bad=""; for k in last_attempt last_success published_seen_at published_checked_at; do v=$(sj "d.get('$k')"); [[ "$v" =~ $TSRE ]] || bad="$bad $k=$v"; done
+if [ -z "$bad" ]; then ok "status.json times are ISO 8601 with a colon in the offset (+08:00): Python before 3.11 and jq can read them"; else no "status.json time format" "$bad"; fi
+# the version check reads published_seen_at back: with +0800 it was unreadable on Python < 3.11 and turned WARNING at once
+expect "…and the version check can read published_seen_at back with Python's strict parser" "$(sj "__import__('datetime').datetime.strptime(d['published_seen_at'][:19], '%Y-%m-%dT%H:%M:%S') is not None and d['published_seen_at'][-3] == ':'")" "True"
+va=$(sj "(__import__('datetime').datetime.fromisoformat(d['health']['valid_until']) - __import__('datetime').datetime.fromisoformat(d['health']['checked_at'])).total_seconds() // 60")
+if python3 -c 'import sys; v = float(sys.argv[1]); sys.exit(0 if 0 < v <= 30 else 1)' "$va" 2>/dev/null; then ok "status.json health.valid_until: within WARN_AFTER_MIN of checked_at (here +${va%.*} min): a monitor reading the file knows when it stops counting"; else no "valid_until" "$va"; fi
+cmeta "$DAY"; arr_at "$DAY" 20; touch -d "@$((DAY - 60))" "$M/state/last_success"
+( export SAFETRAVEL_CHECK_NOW=$DAY; wst ) ; vu=$(sj "d['health']['valid_until']")
+expect "…an arrivals copy 20 min old at 14:00 (limit 25): valid until it turns STALE at 14:06" "$vu" "2026-12-19T14:06:00+08:00"
+expect "…and at that moment --check says STALE" "$(SAFETRAVEL_CHECK_NOW=$((DAY + 6 * 60)) mcheck | cut -d' ' -f1)" "1"
+touch "$M/state/last_success"; gen meta.json 60; arr 2; srcjson
+# exit code of --check == status.json health.status, in every state
+agree() { # agree <label>: write status.json now and compare with --check run at the same moment
+  local n r; n=$(date +%s); ( export SAFETRAVEL_CHECK_NOW=$n; wst "$(printf 'a%.0s' $(seq 40))" ); r=$(SAFETRAVEL_CHECK_NOW=$n mcheck)
+  local s; s=$(sj "d['health']['status'] + ' ' + str(d['health']['sources']['arrivals'].get('state'))")
+  local a; a=$(astate)
+  if [ "${r#* }" = "${s%% *}" ] && [ "${s##* }" = "$a" ]; then ok "--check and status.json agree [$1]: $r / $s"; else no "agree [$1]" "--check '$r' arrivals '$a', status.json '$s'"; fi
+}
+agree "all fresh"; arr 180; agree "arrivals STALE"; rm -f "$ARR"; agree "arrivals MISSING"; arr 3 'raw = "{"'; agree "arrivals INVALID"; arr 2
+gen meta.json 60 'd["degraded"] = ["alerts"]'; agree "cdc reused"; gen meta.json 60
+touch -d '3 hours ago' "$M/state/last_success"; agree "sync 3 h old (CRITICAL)"; touch "$M/state/last_success"
+# the sync line names a failed last attempt; the version line does not claim "same as the public site" when that
+# could not be read for VERSION_WARN_MIN
+wst "" error "cannot read the published version (http://x/version.json); still serving the current release"
+r=$(mcheck); if grep -qE '^  sync +OK +synced 0 min ago; last attempt failed: cannot read the published version' "$W/log"; then ok "sync line names the failed last attempt (status.json result error)"; else no "sync failed attempt" "$(grep '^  sync' "$W/log")"; fi
+printf '{"code": "c", "commit": "%s"}\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$M/releases/r1/version.json"
+python3 - "$M/state/status.json" <<'PY'
+import datetime, json, sys
+d = json.load(open(sys.argv[1])); t = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=45)).isoformat(timespec="seconds")
+d.update(commit="a" * 40, published_commit="a" * 40, published_seen_at=t, published_checked_at=t); json.dump(d, open(sys.argv[1], "w"))
+PY
+r=$(mcheck); if [ "$r" = "1 WARNING" ] && grep -qE '^  version +WARNING +serving aaaaaaa; the public version could not be read for 45 min' "$W/log"; then ok "public version unreadable for 45 min: version WARNING, no 'same as the public site'"; else no "version unread" "$r $(grep '^  version' "$W/log")"; fi
+expect "…FOLLOW=branch never reads it: no warning for that" "$(FOLLOW=branch mcheck)" "0 OK"
+wst "$(printf 'a%.0s' $(seq 40))"
+expect "…read again: OK by itself" "$(mcheck)" "0 OK"
+rm -f "$M/state/status.json" "$M/releases/r1/version.json"
+
+echo "== safetravel-sync.sh: the sync — clock, a bad first copy, the flight-count record (#49 r5)"
+rm -f "$M/state/arrivals."* "$M/state/clock"
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 0 'd["generated_at"] = d["tdx_updated"] = iso(G + datetime.timedelta(hours=3))'
+fetch
+expect "no copy yet, first download 3 h ahead: published anyway (nothing better)" "$(mcheck | cut -d' ' -f2)" "WARNING"
+expect "…but it does not become the step-back reference" "$(cat "$M/state/arrivals.newest" 2>/dev/null || echo none)" "none"
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 1; good=$(gdt "$PUB"); fetch
+expect "…the next good download replaces it (was refused as 'a step back' for 3 h)" "$(gdt "$M/state/arrivals.json")" "$good"
+expect "…and --check is OK by itself" "$(mcheck)" "0 OK"
+echo $(( $(date +%s) + 7200 )) > "$M/state/arrivals.newest"    # a newest time 2 h ahead (left by a wrong clock)
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 0; good=$(gdt "$PUB"); fetch
+expect "a recorded newest time 2 h ahead is not believed: a good download is still taken" "$(gdt "$M/state/arrivals.json")" "$good"
+expect "…and --check does not call it a step back" "$(mcheck)" "0 OK"
+rm -f "$M/state/arrivals.newest"
+# clock: GitHub's Date header against this host's clock
+if grep -qE '^  clock +OK +within [0-9]+ s of GitHub' "$W/log"; then ok "clock measured at the download: within a few seconds, OK"; else no "clock ok" "$(grep '^  clock' "$W/log")"; fi
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 0
+( export SAFETRAVEL_CHECK_NOW=$(( $(date +%s) - 3600 )); fetch )
+r=$(mcheck); if [ "$r" = "1 WARNING" ] && grep -qE "^  clock +WARNING +this host's clock is 60 min behind GitHub's .*fix the time sync \(NTP\)" "$W/log"; then ok "host clock 1 h behind: clock WARNING (good downloads look 'in the future')"; else no "clock behind" "$r $(grep '^  clock' "$W/log")"; fi
+if grep -q 'a wrong clock upstream or on this host: see the clock line' "$W/flog"; then ok "…the refused download points at the clock line"; else no "clock hint" "$(cat "$W/flog")"; fi
+( export SAFETRAVEL_CHECK_NOW=$(( $(date +%s) + 3600 )); fetch )
+mcheck >/dev/null; if grep -qE "^  clock +WARNING +this host's clock is 60 min ahead of GitHub's" "$W/log"; then ok "host clock 1 h ahead: clock WARNING"; else no "clock ahead" "$(grep '^  clock' "$W/log")"; fi
+( export SAFETRAVEL_CHECK_NOW=$(( $(date +%s) + 200 )); fetch )
+mcheck >/dev/null; if grep -qE '^  clock +OK' "$W/log"; then ok "3 min apart (inside the 5 min tolerance): clock OK"; else no "clock tolerance" "$(grep '^  clock' "$W/log")"; fi
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 0; fetch
+expect "clock fixed: OK again by itself" "$(mcheck)" "0 OK"
+# the flight-count record behind --arrivals-history (choosing ARR_MIN_FLIGHTS from this mirror's own data)
+rm -f "$M/state/arrivals.history" "$M/state/arrivals.json" "$M/state/arrivals.newest"
+for m in 40 30 20; do python3 "$W/arrgen.py" "$PUB" "$(date +%s)" "$m"; fetch; done
+fetch   # the same snapshot again: no new line
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 10 'rows[2]["status"] = "cancelled"'; fetch
+expect "each new good snapshot adds one line (data time, flights not cancelled, of them at TPE)" "$(cut -f2,3 "$M/state/arrivals.history" | tr '\t\n' ',;')" "3,2;3,2;3,2;2,2;"
+python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 5 'for r in rows: r["status"] = "cancelled"'; fetch
+expect "…a refused download adds nothing" "$(wc -l < "$M/state/arrivals.history" | tr -d ' ')" "4"
+( SAFETRAVEL_CONF=/dev/null BASE=$M ARR_HISTORY_MAX=2 SITE_URL=$SITE HTTP_TIMEOUT=5; python3 "$W/arrgen.py" "$PUB" "$(date +%s)" 2; . "$W/sync-lib.sh"; trap - ERR; set +e; fetch_arrivals ) >/dev/null 2>&1
+expect "…kept to ARR_HISTORY_MAX lines" "$(wc -l < "$M/state/arrivals.history" | tr -d ' ')" "2"
+SAFETRAVEL_CONF=/dev/null BASE=$M bash "$ROOT/scripts/mirror/safetravel-sync.sh" --arrivals-history 3 >"$W/log" 2>&1
+if grep -q '^hour  snapshots  lowest  median  highest' "$W/log" && grep -q 'lowest count recorded: 2. ARR_MIN_FLIGHTS now: 1' "$W/log" \
+   && grep -q 'ARR_MIN_FLIGHTS=3 would have refused 1 of these 2 good snapshots' "$W/log" && grep -q 'less than 7 days recorded' "$W/log"; then
+  ok "--arrivals-history 3: counts per hour, the lowest, what ARR_MIN_FLIGHTS=3 would have refused, and 'not enough days yet'"
+else no "--arrivals-history" "$(cat "$W/log")"; fi
+rm -f "$M/state/arrivals.history"
+r=$(SAFETRAVEL_CONF=/dev/null BASE=$M bash "$ROOT/scripts/mirror/safetravel-sync.sh" --arrivals-history 2>&1)
+if [[ "$r" == "no record yet"* ]]; then ok "--arrivals-history with no record yet says so"; else no "history empty" "$r"; fi
+rm -f "$PUB" "$M/state/arrivals."* "$M/state/clock"; arr 2; touch "$M/state/last_success"
 
 echo "== safetravel-sync.sh status.json (what monitoring reads over HTTPS)"
 sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only
 gen meta.json 60 'd["sources"]["alerts"].update(ok=False, error="download_failed", reason="x", degraded=True); d["degraded"] = ["alerts"]'
 ( SAFETRAVEL_CONF=/dev/null BASE=$M; . "$W/sync-lib.sh"; trap - ERR; set +e; COMMIT=$(printf 'a%.0s' $(seq 40)); PUBLISHED=$(printf 'b%.0s' $(seq 40)); write_status ok "published r1" ) >"$W/log" 2>&1
 st=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); h = d["health"]["sources"]; print(d["provenance"], d["published_commit"][:3], d["health"]["status"], " ".join(k + "=" + h[k]["status"] for k in sorted(h)))' "$M/state/status.json" 2>&1)
-expect "status.json: per-source health, the public commit and the provenance list" "$st" "data/sources.json bbb WARNING arrivals=OK cdc=WARNING data=OK flights=OK sync=OK version=OK"
+expect "status.json: per-source health, the public commit and the provenance list" "$st" "data/sources.json bbb WARNING arrivals=OK cdc=WARNING clock=OK data=OK flights=OK provenance=OK sync=OK version=OK"
 expect "status.json: the arrivals entry carries its state (OK / STALE / INVALID / MISSING)" "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["health"]["sources"]["arrivals"]["state"])' "$M/state/status.json" 2>&1)" "OK"
 gen meta.json 60; rm -f "$M/state/status.json"
 

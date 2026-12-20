@@ -16,6 +16,8 @@
 #   safetravel-sync.sh --rollback  serve the previous release again (until GitHub publishes something new)
 #   safetravel-sync.sh --selftest  check this host: tools, the atomic switch, pruning, and that GitHub is reachable
 #                                  (works in a temporary directory; the live site is not touched)
+#   safetravel-sync.sh --arrivals-history [N]   flight counts per hour seen by this mirror, to choose ARR_MIN_FLIGHTS
+#                                  (with N: how many recorded good snapshots ARR_MIN_FLIGHTS=N would have refused)
 #
 # Settings: /etc/safetravel/mirror.env (see mirror.env.example), or the file named by $SAFETRAVEL_CONF.
 # Needs: bash, git >= 2.27, curl, rsync, python3 (3.7+), flock, find (GNU findutils) and basic coreutils.
@@ -52,7 +54,12 @@ ARR_WARN_MIN=${ARR_WARN_MIN:-auto}        # --check: data/arrivals.json out of d
 ARR_MIN_FLIGHTS=${ARR_MIN_FLIGHTS:-1}     # arrivals.json with fewer flights that are not cancelled (window 6 h) -> INVALID
 ARR_MAX_KB=${ARR_MAX_KB:-2048}            # arrivals.json bigger than this -> INVALID, never downloaded (it is about 50 KB)
 ARR_REFRESH_MAX=${ARR_REFRESH_MAX:-180}   # refresh_minutes above this many minutes is not believed -> INVALID
+ARR_AIRPORT=${ARR_AIRPORT-TPE}            # arrivals.json must list this airport (the board's default; set empty = any)
+ARR_HISTORY_MAX=${ARR_HISTORY_MAX:-6048}  # lines kept in state/arrivals.history (one per new good snapshot: ~6 weeks)
 VERSION_WARN_MIN=${VERSION_WARN_MIN:-30}  # --check: serving another commit than the public site for this long -> WARNING
+                                          #   (also: the public version could not be read for this long)
+CLOCK_WARN_SEC=${CLOCK_WARN_SEC:-300}     # --check: this host's clock off GitHub's by more than this -> WARNING (5 min,
+                                          #   the tolerance the cdc and arrivals checks allow a clock)
 
 REPO=$BASE/repo            # sparse, shallow git checkout (web/ only)
 RELEASES=$BASE/releases    # one directory per published version, unchanged files hard-linked
@@ -70,7 +77,7 @@ RELEASE_NAME=""
 PUBLISHED=""   # the commit SITE_URL/version.json named at this run (set by sync_repo), for the version check
 
 # status.json (also served read-only by nginx at /safetravel/_mirror/status.json) — written atomically. Besides the
-# result of this run it carries `health`: one entry per source (sync, data, cdc, flights, arrivals, version), the
+# result of this run it carries `health`: one entry per source (sync, clock, data, cdc, flights, provenance, arrivals, version), the
 # same evaluation --check prints (#49), and `provenance`: the per-file source and licence list (#57).
 write_status() { # write_status <ok|error> <message>
   local h
@@ -83,7 +90,10 @@ write_status_file() { # write_status_file <ok|error> <message> <health json or e
   python3 - "$STATE/status.json" "$1" "$2" "$COMMIT" "$LIVE" "$REPO_URL" "$SITE_URL" "$PUBLISHED" "$3" <<'PY'
 import json, os, sys, time
 path, result, msg, commit, live, repo, site, published, health = sys.argv[1:10]
-now = time.strftime('%Y-%m-%dT%H:%M:%S%z')
+import datetime
+# ISO 8601 with a colon in the offset (+08:00): time.strftime('%z') gives +0800, which Python before 3.11 cannot read
+# back (datetime.fromisoformat) and the version check then took as "never seen" (#49 r5)
+now = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
 try:
     with open(path, encoding='utf-8') as f:
         st = json.load(f)
@@ -104,6 +114,7 @@ if published:
     if st.get('published_commit') != published:   # first time this public version is seen
         st['published_seen_at'] = now
     st['published_commit'] = published
+    st['published_checked_at'] = now   # the last time the public version could be read (version check, #49 r5)
 st['release'] = os.path.basename(os.path.realpath(live)) if os.path.exists(live) else None
 st['data_generated_at'] = generated_at('data/meta.json')
 st['arrivals_generated_at'] = generated_at('data/arrivals.json')
@@ -202,16 +213,18 @@ sync_repo() {
 #   - refresh_minutes day / night whole minutes 1..ARR_REFRESH_MAX, night_until an hour 0..23 (the board's stale rule
 #     is built from them: 99999 would mean "never stale")
 #   - window from < to, at most 24 h, and containing generated_at
-#   - airports a non-empty object of IATA codes with a whole flight count; flights a list whose rows each have a
+#   - airports a non-empty object of IATA codes with a whole flight count, listing ARR_AIRPORT (TPE: the board's default
+#     airport, which pipeline/arrivals.py always writes, even with 0 flights); flights a list whose rows each have a
 #     unique id, a listed airport, a flight number, an IATA origin, a known status and valid times, with the best
 #     time inside the window (catches a fresh file full of past or far-future flights); counts that match the rows
 #   - at least <min flights> flights that are not cancelled (the window is 6 h: Taoyuan alone always has arrivals)
-#   - not older than a snapshot already published (a step back: GitHub Pages serving an older copy)
+#   - not older than a snapshot already published (a step back: GitHub Pages serving an older copy); a recorded newest
+#     time later than now + 5 min is not believed (it can only come from a bad file or a clock that was wrong)
 # Freshness (STALE) is judged separately, by the board's own rule (health_json). SAFETRAVEL_CHECK_NOW sets the clock.
 arrivals_problem() {
-  python3 - "$1" "${2:-1}" "${3:-}" "${SAFETRAVEL_CHECK_NOW:-$(date +%s)}" "$ARR_MAX_KB" "$ARR_REFRESH_MAX" <<'PY' 2>/dev/null || echo "cannot be checked"
+  python3 - "$1" "${2:-1}" "${3:-}" "${SAFETRAVEL_CHECK_NOW:-$(date +%s)}" "$ARR_MAX_KB" "$ARR_REFRESH_MAX" "$ARR_AIRPORT" <<'PY' 2>/dev/null || echo "cannot be checked"
 import datetime, json, os, re, sys
-path, want, newest, now, max_kb, rmax = sys.argv[1:7]
+path, want, newest, now, max_kb, rmax, home = sys.argv[1:8]
 def num(v, d):
     try:
         return int(v)
@@ -260,7 +273,7 @@ def problem():
     t = ts(d.get('tdx_updated')) or gen
     for k, v in (('generated_at', gen), ('tdx_updated', ts(d.get('tdx_updated')))):
         if v is not None and v > now + SKEW:
-            return '%s %s is in the future (wrong clock upstream?)' % (k, hm(v))
+            return '%s %s is in the future (a wrong clock upstream or on this host: see the clock line)' % (k, hm(v))
     rm = d.get('refresh_minutes')
     if not isinstance(rm, dict):
         return 'has no refresh_minutes (the board cannot tell when it is out of date)'
@@ -283,6 +296,8 @@ def problem():
     for k, a in ap.items():
         if not (IATA.match(str(k)) and isinstance(a, dict) and type(a.get('flights')) is int and a['flights'] >= 0):
             return 'airport %s has no valid flight count' % short(k)
+    if home.strip() and home.strip() not in ap:
+        return 'does not list %s (airports: %s; a file for another airport?)' % (home.strip(), ', '.join(sorted(map(str, ap)))[:60])
     fl = d.get('flights')
     if not isinstance(fl, list):
         return 'flights is not a list'
@@ -325,7 +340,7 @@ def problem():
         if not fl:
             return 'lists 0 flights in its window (expected at least %d)' % want
         return 'lists %d flights, %d of them cancelled (expected at least %d that are not)' % (len(fl), len(fl) - len(live), want)
-    if newest is not None and t < newest - 60:
+    if newest is not None and newest <= now + SKEW and t < newest - 60:
         return 'is older (%s) than the copy of %s already published (a step back)' % (hm(t), hm(newest))
     return ''
 print(problem())
@@ -338,30 +353,87 @@ print(int(datetime.datetime.fromisoformat(d.get("tdx_updated") or d["generated_a
 }
 
 # The last good copy is kept in $STATE/arrivals.json. A download is taken only when arrivals_problem finds nothing
-# (or there is no copy yet); otherwise the reason is kept in $STATE/arrivals.rejected for --check, and removed again
-# by the next good download (recovery clears it). $STATE/arrivals.newest: the newest data time published so far.
+# (or there is no usable copy yet); otherwise the reason is kept in $STATE/arrivals.rejected for --check, and removed
+# again by the next good download (recovery clears it). $STATE/arrivals.newest: the newest data time of a good copy
+# published so far (the "step back" reference). Only a copy that is itself usable is a reference: a bad first download
+# (e.g. a time 3 h ahead) kept for lack of anything better must not lock out every good one after it (#49 r5).
+# $STATE/arrivals.history: one line per new good snapshot, "<data time, Unix s> <flights not cancelled> <of them at
+# ARR_AIRPORT>", for --arrivals-history (choosing ARR_MIN_FLIGHTS from this mirror's own record).
+# $STATE/clock: "<when, Unix s> <GitHub's clock minus this host's, s>" from the Date header of the download (clock line).
 fetch_arrivals() {
-  local out=$TMP/arrivals.json bad="" prev="" t
-  [ -f "$STATE/arrivals.json" ] && prev=$(arrivals_time "$STATE/arrivals.json")
+  local out=$TMP/arrivals.json hdr=$TMP/arrivals.hdr bad="" prev="" t
+  if [ -f "$STATE/arrivals.json" ] && [ -z "$(arrivals_problem "$STATE/arrivals.json" "$ARR_MIN_FLIGHTS")" ]; then
+    prev=$(arrivals_time "$STATE/arrivals.json")
+  fi
   if curl -fsS --max-time "$HTTP_TIMEOUT" --retry 2 --retry-delay 5 -H 'Cache-Control: no-cache' --max-filesize "$((ARR_MAX_KB * 1024))" \
-       -o "$out" "$SITE_URL/data/arrivals.json?t=$(date +%s)"; then
+       -D "$hdr" -o "$out" "$SITE_URL/data/arrivals.json?t=$(date +%s)"; then
+    record_clock "$hdr"
     bad=$(arrivals_problem "$out" "$ARR_MIN_FLIGHTS" "$prev")
-    if [ -z "$bad" ] || [ ! -f "$STATE/arrivals.json" ]; then
+    if [ -z "$bad" ] || [ -z "$prev" ]; then
+      if [ -n "$bad" ] && [ -f "$STATE/arrivals.json" ]; then   # two unusable copies: keep the one already served
+        warn "downloaded arrivals.json $bad; keeping the previous copy (also unusable)"
+        printf '%s\t%s\n' "$(date +%s)" "$bad" > "$STATE/arrivals.rejected"
+        rm -f "$out" "$hdr"
+        return
+      fi
       [ -z "$bad" ] || warn "downloaded arrivals.json $bad; publishing it anyway (there is no previous copy)"
       mv -f "$out" "$STATE/arrivals.json"
-      t=$(arrivals_time "$STATE/arrivals.json")
-      if [ -n "$t" ] && [ "$t" -gt "$(cat "$STATE/arrivals.newest" 2>/dev/null || echo 0)" ]; then echo "$t" > "$STATE/arrivals.newest"; fi
-      if [ -z "$bad" ]; then rm -f "$STATE/arrivals.rejected"; else printf '%s\t%s\n' "$(date +%s)" "$bad" > "$STATE/arrivals.rejected"; fi
+      if [ -z "$bad" ]; then
+        rm -f "$STATE/arrivals.rejected"
+        t=$(arrivals_time "$STATE/arrivals.json")
+        if [ -n "$t" ] && [ "$t" -gt "$(cat "$STATE/arrivals.newest" 2>/dev/null || echo 0)" ]; then echo "$t" > "$STATE/arrivals.newest"; fi
+        record_history "$STATE/arrivals.json"   # skipped when this data time is already the last line
+      else printf '%s\t%s\n' "$(date +%s)" "$bad" > "$STATE/arrivals.rejected"; fi
+      rm -f "$hdr"
       return
     fi
     warn "downloaded arrivals.json $bad; keeping the previous copy"
     printf '%s\t%s\n' "$(date +%s)" "$bad" > "$STATE/arrivals.rejected"
-    rm -f "$out"
+    rm -f "$out" "$hdr"
     return
   fi
-  rm -f "$out"
+  rm -f "$out" "$hdr"
   if [ -f "$STATE/arrivals.json" ]; then warn "arrivals.json not refreshed; keeping the previous copy"
   else warn "arrivals.json unavailable; the arrivals board stays empty until it can be downloaded"; fi
+}
+record_history() { # record_history <good arrivals.json>: append its counts to $STATE/arrivals.history, keep the last lines
+  python3 - "$1" "$STATE/arrivals.history" "$ARR_AIRPORT" "$ARR_HISTORY_MAX" <<'PY' 2>/dev/null || true
+import datetime, json, os, sys
+src, hist, home, keep = sys.argv[1], sys.argv[2], sys.argv[3].strip(), int(sys.argv[4] or 6048)
+d = json.load(open(src, encoding='utf-8'))
+t = int(datetime.datetime.fromisoformat(d.get('tdx_updated') or d['generated_at']).timestamp())
+live = [r for r in d['flights'] if r.get('status') != 'cancelled']
+line = '%d\t%d\t%d\n' % (t, len(live), sum(1 for r in live if r.get('airport') == home) if home else len(live))
+try:
+    with open(hist, encoding='utf-8') as f:
+        lines = f.readlines()
+except OSError:
+    lines = []
+if lines and lines[-1].split('\t')[0] == str(t):
+    sys.exit(0)
+lines = (lines + [line])[-max(keep, 1):]
+with open(hist + '.tmp', 'w', encoding='utf-8') as f:
+    f.writelines(lines)
+os.replace(hist + '.tmp', hist)
+PY
+}
+record_clock() { # record_clock <curl header file>: GitHub's clock (HTTP Date) minus this host's, into $STATE/clock
+  python3 - "$1" "$STATE/clock" "${SAFETRAVEL_CHECK_NOW:-}" <<'PY' 2>/dev/null || true
+import email.utils, os, sys, time
+hdr, out, fake = sys.argv[1:4]
+now = int(fake) if fake else int(time.time())
+date = None
+with open(hdr, encoding='latin-1') as f:
+    for ln in f:
+        if ln.lower().startswith('date:'):
+            date = ln.split(':', 1)[1].strip()   # the last one wins (after redirects)
+if not date:
+    sys.exit(0)
+server = int(email.utils.parsedate_to_datetime(date).timestamp())
+with open(out + '.tmp', 'w') as f:
+    f.write('%d\t%d\n' % (now, server - now))
+os.replace(out + '.tmp', out)
+PY
 }
 
 fingerprint() {
@@ -533,18 +605,23 @@ print(int(datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timesta
 }
 
 # health_json: one status per source, as JSON on stdout (#49). Used by --check and written into status.json.
-#   sync      the last successful sync (WARN_AFTER_MIN / CRIT_AFTER_MIN)
+#   sync      the last successful sync (WARN_AFTER_MIN / CRIT_AFTER_MIN); a failed last attempt is named
+#   clock     this host's clock against GitHub's HTTP Date at the last download (CLOCK_WARN_SEC)
+#   provenance data/sources.json readable, no source marked as reusing older data
+#   valid_until (top level) the earliest moment a state above changes with no new sync: for monitors reading status.json
 #   data      data/meta.json generated_at: the last data update GitHub published (DATA_WARN_HOURS)
 #   cdc       meta.json sources.alerts / epidemics: a reused CDC snapshot (latest update failed) is a WARNING (#56);
 #             so is a record that does not confirm a current download (ok not true, a time later than this host's
 #             clock, an old download: the rule of web/js/util.js cdcRecordCheck, #41 r5)
-#   flights   meta.json sources.flights: the route map's TDX snapshot (static fallback or failed update: WARNING)
+#   flights   meta.json sources.flights: the route map's TDX snapshot (static fallback or failed update: WARNING),
+#             judged by the same record rule as cdc (#49 r5)
 #   arrivals  data/arrivals.json, with a "state": MISSING (not in the release), INVALID (arrivals_problem: unusable
 #             content, whatever its time says), STALE (out of date by the board's own rule, 2 x refresh_minutes
 #             day/night + 5 min, web/js/arrivals.js arrivalsStale, unless ARR_WARN_MIN overrides) or OK; a download
 #             the sync refused (last good copy kept) is named too, until a good one arrives
 #   version   the commit served (version.json of the live release) against the one the public site published
-#             (status.json published_commit, recorded by the sync): different for VERSION_WARN_MIN or longer -> WARNING
+#             (status.json published_commit, recorded by the sync): different for VERSION_WARN_MIN or longer -> WARNING;
+#             so is a public version that could not be read for that long (published_checked_at)
 # SAFETRAVEL_CHECK_NOW (Unix seconds) replaces the clock (tests).
 health_json() {
   local now arr_bad="" last=""
@@ -554,10 +631,15 @@ health_json() {
     arr_bad=$(SAFETRAVEL_CHECK_NOW=$now arrivals_problem "$LIVE/data/arrivals.json" "$ARR_MIN_FLIGHTS" "$(cat "$STATE/arrivals.newest" 2>/dev/null)")
   fi
   python3 - "$LIVE" "$STATE/status.json" "$now" "$last" "$arr_bad" "$WARN_AFTER_MIN" "$CRIT_AFTER_MIN" "$DATA_WARN_HOURS" \
-    "$ARR_WARN_MIN" "$VERSION_WARN_MIN" "$ARR_REFRESH_MAX" "$(head -n 1 "$STATE/arrivals.rejected" 2>/dev/null)" "$ARR_MAX_KB" <<'PY'
+    "$ARR_WARN_MIN" "$VERSION_WARN_MIN" "$ARR_REFRESH_MAX" "$(head -n 1 "$STATE/arrivals.rejected" 2>/dev/null)" "$ARR_MAX_KB" \
+    "$(head -n 1 "$STATE/clock" 2>/dev/null)" "$CLOCK_WARN_SEC" "$FOLLOW" <<'PY'
 import datetime, json, os, re, sys
-live, status_path, now, last, arr_bad, warn_min, crit_min, data_h, arr_warn, ver_min, rmax, rejected, max_kb = sys.argv[1:14]
+live, status_path, now, last, arr_bad, warn_min, crit_min, data_h, arr_warn, ver_min, rmax, rejected, max_kb, clock, clock_warn, follow = sys.argv[1:17]
 now = int(now)
+NEXT = []   # moments at which a state shown here changes by itself, with no new sync: health.valid_until (#49 r5)
+def until(e):
+    if e is not None and e > now:
+        NEXT.append(int(e))
 TPE = datetime.timezone(datetime.timedelta(hours=8))
 def load(p):
     try:
@@ -590,17 +672,40 @@ if not last:
 else:
     age = (now - int(last)) // 60
     code = 2 if age >= num(crit_min, 120) else 1 if age >= num(warn_min, 30) else 0
-    put('sync', code, ('last successful sync %d min ago' if code else 'synced %d min ago') % age)
+    st0 = load(status_path) or {}
+    failed = ('; last attempt failed: %s' % str(st0.get('message') or 'see the journal')[:160]) if st0.get('result') == 'error' else ''
+    put('sync', code, ('last successful sync %d min ago' if code else 'synced %d min ago') % age + failed)
+    until(int(last) + num(warn_min, 30) * 60 if code == 0 else int(last) + num(crit_min, 120) * 60 if code == 1 else None)
+# clock: this host's clock against GitHub's (HTTP Date of the last arrivals download, recorded by the sync). Every
+# time rule here (sync, data, cdc, arrivals, version) reads this host's clock: off by more than CLOCK_WARN_SEC (5 min,
+# the tolerance the cdc and arrivals checks allow) and they cannot be trusted, in either direction (#49 r5).
+ct, _, off = clock.partition('\t')
+ct, off = num(ct, None), num(off.strip(), None)
+if ct is None or off is None:
+    put('clock', 0, "not measured yet (each sync compares this host's clock with GitHub's)")
+elif abs(off) > num(clock_warn, 300):
+    put('clock', 1, "this host's clock is %d min %s GitHub's (measured %s): fix the time sync (NTP); every age above is off by as much"
+        % (round(abs(off) / 60), 'behind' if off > 0 else 'ahead of', mdhm(datetime.datetime.fromtimestamp(ct, TPE).isoformat())))
+else:
+    put('clock', 0, "within %d s of GitHub's" % abs(off))
+TSZ = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$')   # a time with its UTC offset
 meta = load(os.path.join(live, 'data/meta.json'))
-g = epoch((meta or {}).get('generated_at')) if isinstance(meta, dict) else None
-if g is None:
+gv = meta.get('generated_at') if isinstance(meta, dict) else None
+g = epoch(gv) if isinstance(gv, str) and TSZ.match(gv) else None   # no offset: its meaning would depend on this host's TZ
+if meta is None:
     put('data', 1, 'data/meta.json unreadable')
+elif g is None:
+    put('data', 1, 'data/meta.json generated_at %r is not a time with a UTC offset' % (str(gv)[:30] if gv is not None else None))
+elif g > now + 300:
+    put('data', 1, "data/meta.json generated_at %s is later than this host's clock (a wrong clock here or upstream)" % mdhm(gv))
 else:
     hours = (now - g) // 3600
     put('data', 1 if hours >= num(data_h, 26) else 0, 'data %d h old%s' % (hours, ' (upstream update stalled?)' if hours >= num(data_h, 26) else ''))
+    until(g + num(data_h, 26) * 3600)
 srcs = (meta or {}).get('sources') or {} if isinstance(meta, dict) else {}
-# HOOK: a new per-source field of meta.json that monitoring should see is read here from srcs[<source>] and added
-# to that source's detail (or as its own put(...) line); the sources-and-licences list is status.json 'provenance'.
+# Per-source records of meta.json (ok, degraded, fetched_at, attempted_at: pipeline/export.py) are judged for cdc
+# (alerts, epidemics) and flights below by one rule; the sources-and-licences list (data/sources.json) has its own
+# line, provenance, and is named in status.json 'provenance'.
 # cdc: alerts + epidemics, the levels and notices every page shows. OK only for a record that positively confirms a
 # current download: the rule of web/js/util.js cdcRecordCheck (#41 r5) — ok is true (a boolean), not reused (degraded
 # not true, not listed in meta.json degraded), fetched_at / attempted_at readable full times not later than this host's
@@ -624,6 +729,7 @@ def cdc_issue(k, s):
         return 'unverified'
     if now - fa >= num(data_h, 26) * 3600:
         return 'old'
+    until(fa + num(data_h, 26) * 3600)
     return ''
 issues = [(k, s, cdc_issue(k, s)) for k, s in ((k, srcs.get(k)) for k in ('alerts', 'epidemics')) if isinstance(s, dict)]
 bad = [(k, s) for k, s, i in issues if i == 'reused']
@@ -645,16 +751,35 @@ elif not any(isinstance(srcs.get(k), dict) for k in ('alerts', 'epidemics')):
 else:
     put('cdc', 0, 'Taiwan CDC downloaded %s' % mdhm((srcs.get('alerts') or {}).get('fetched_at')))
 f = srcs.get('flights') if isinstance(srcs.get('flights'), dict) else None
+fi = cdc_issue('flights', f) if f is not None else None   # the same record rule as cdc (#49 r5)
 if f is None:
     put('flights', 1, 'no flights state in data/meta.json')
-elif f.get('ok') is False or f.get('degraded') is True:
+elif fi == 'reused':
     put('flights', 1, 'route map flights from %s (latest update failed: %s)' % (f.get('date') or 'unknown day', f.get('error') or f.get('reason') or 'unknown'))
+elif fi == 'future':
+    put('flights', 1, "route map flights: download time %s is later than this host's clock (check the clock)" % (f.get('fetched_at') or f.get('attempted_at')))
+elif fi == 'unverified':
+    put('flights', 1, 'route map flights: the download record does not confirm a successful download (ok=%r, fetched_at=%r)' % (f.get('ok'), f.get('fetched_at')))
+elif fi == 'old':
+    put('flights', 1, 'route map flights: last successful download %s, over %s h ago' % (mdhm(f.get('fetched_at')), num(data_h, 26)))
 else:
     put('flights', 0, 'route map flights %s' % (f.get('date') or ''))
+# provenance: data/sources.json, the sources-and-licences list every download links to (#57). The release check
+# refuses a release without it; here, a source the list marks as reusing older data (latest update failed: also the
+# travel warnings and weather, which have no line of their own) is a WARNING.
+sj = load(os.path.join(live, 'data/sources.json'))
+if not isinstance(sj, dict) or not isinstance(sj.get('sources'), dict):
+    put('provenance', 1, 'data/sources.json missing or unreadable (the sources-and-licences list)')
+else:
+    deg = [str(x) for x in sj.get('degraded') or []] if isinstance(sj.get('degraded'), list) else ['(degraded is not a list)']
+    if deg:
+        put('provenance', 1, 'data/sources.json: older data reused for %s (latest update failed upstream; pages say so)' % ', '.join(deg)[:120])
+    else:
+        put('provenance', 0, 'data/sources.json: %d sources, none reusing older data' % len(sj['sources']))
 # arrivals: one state, MISSING / INVALID / STALE / OK (#49). INVALID = arrivals_problem (the one definition of a
 # usable file); STALE = the board's own rule (web/js/arrivals.js arrivalsStale: data time tdx_updated, else
 # generated_at, older than 2 x refresh_minutes + 5 min, night cadence before refresh_minutes.night_until o'clock Taipei).
-OFFICIAL = "check the airport's own flight information"
+OFFICIAL = "check the airport's own flight information (Taoyuan: https://www.taoyuan-airport.com/) until this clears"
 def arr(state, code, detail):
     put('arrivals', code, detail if state == 'OK' else '%s: %s' % (state, detail))
     H['arrivals']['state'] = state
@@ -687,6 +812,13 @@ else:
         arr('STALE', 1, '%s (arrivals board stale: %s)' % (when, OFFICIAL))
     else:
         arr('OK', 0, when)
+        if auto:   # STALE at t + limit, or sooner when the cadence turns from night to day (00:00 and night_until)
+            until(t + limit * 60 + 60)
+            day0 = datetime.datetime.fromtimestamp(now, TPE).replace(hour=0, minute=0, second=0, microsecond=0)
+            for h in (nu, 24, 24 + nu):
+                until(int((day0 + datetime.timedelta(hours=h)).timestamp()))
+        else:
+            until(t + limit * 60 + 60)
     if rejected:
         rt, _, why = rejected.partition('\t')
         # the copy served is still judged on its own (state); the refusal alone is worth a WARNING: upstream is bad
@@ -696,24 +828,39 @@ else:
 st = load(status_path) or {}
 v = load(os.path.join(live, 'version.json')) or {}
 served, public = str(v.get('commit') or st.get('commit') or ''), str(st.get('published_commit') or '')
+checked = epoch(st.get('published_checked_at'))   # the last successful read of the public version (absent before #49 r5)
+unread = (now - checked) // 60 if checked is not None and follow == 'published' else None
 if not public:
     put('version', 0, 'serving %s (public version not recorded yet)' % (served[:7] or 'unknown'))
+elif unread is not None and unread >= num(ver_min, 30):
+    put('version', 1, 'serving %s; the public version could not be read for %d min (last seen %s): cannot confirm the mirror is current'
+        % (served[:7] or 'unknown', unread, public[:7]))
 elif served == public:
     put('version', 0, 'serving %s, same as the public site' % served[:7])
+    until(checked + num(ver_min, 30) * 60 if unread is not None else None)
 else:
     since = epoch(st.get('published_seen_at'))
     mins = (now - since) // 60 if since else None
     late = mins is None or mins >= num(ver_min, 30)
     put('version', 1 if late else 0, 'serving %s, public site at %s%s' % (served[:7] or 'unknown', public[:7],
-        ' for %d min' % mins if mins is not None else '') + (' (mirror behind: run a sync, see the journal)' if late else ' (catching up)'))
+        ' for %d min' % mins if mins is not None else '') + (' (mirror differs from the public site: run a sync, see the journal)' if late else ' (catching up)'))
+    until(since + num(ver_min, 30) * 60 if since and not late else None)
 code = max({'OK': 0, 'WARNING': 1, 'CRITICAL': 2}[x['status']] for x in H.values())
-print(json.dumps({'status': ('OK', 'WARNING', 'CRITICAL')[code], 'checked_at': datetime.datetime.fromtimestamp(now, TPE).isoformat(), 'sources': H}, ensure_ascii=False))
+# valid_until: this evaluation holds until then at the latest (the next sync rewrites it every 5 minutes). A monitor
+# that reads status.json over HTTPS instead of running --check treats it as WARNING once that time has passed: the
+# sync stopped writing it, or an arrivals copy it called fresh has aged since (#49 r5).
+iso = lambda e: datetime.datetime.fromtimestamp(e, TPE).isoformat()
+print(json.dumps({'status': ('OK', 'WARNING', 'CRITICAL')[code], 'checked_at': iso(now),
+                  'valid_until': iso(min(NEXT) if NEXT else now + num(warn_min, 30) * 60), 'sources': H}, ensure_ascii=False))
 PY
 }
 
 do_check() {
   trap - ERR
   local h
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "UNKNOWN - SafeTravel mirror: python3 is missing on this host, nothing can be checked (install python3)"; exit 3
+  fi
   if [ ! -f "$STATE/last_success" ]; then
     echo "CRITICAL - SafeTravel mirror has never synced successfully"; exit 2
   fi
@@ -729,6 +876,57 @@ print('%s - SafeTravel mirror: %s; release %s' % (h['status'], '; '.join('%s %s:
 for k, v in src.items():
     print('  %-8s %-8s %s' % (k, v['status'], v['detail']))
 sys.exit({'OK': 0, 'WARNING': 1, 'CRITICAL': 2}[h['status']])
+PY
+}
+
+# ------------------------------------------------------------------ --arrivals-history: what is a normal flight count here?
+# ARR_MIN_FLIGHTS (fewer flights that are not cancelled -> INVALID) defaults to 1: it catches an empty or all-cancelled
+# file, nothing more. A higher floor depends on the airport and the season, so it is not guessed: this prints, from the
+# mirror's own record of good snapshots (state/arrivals.history), the counts seen per Taipei hour, the lowest of them,
+# and how many recorded snapshots a candidate value would have refused. Read-only.
+do_arrivals_history() {
+  trap - ERR
+  python3 - "$STATE/arrivals.history" "$ARR_MIN_FLIGHTS" "${1:-}" "$ARR_AIRPORT" <<'PY'
+import datetime, statistics, sys
+path, cur, cand, home = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] or 'all airports'
+TPE = datetime.timezone(datetime.timedelta(hours=8))
+rows = []
+try:
+    with open(path, encoding='utf-8') as f:
+        for ln in f:
+            p = ln.split('\t')
+            if len(p) >= 2 and p[0].strip().isdigit() and p[1].strip().isdigit():
+                rows.append((int(p[0]), int(p[1]), int(p[2]) if len(p) > 2 and p[2].strip().isdigit() else None))
+except OSError:
+    pass
+if not rows:
+    print('no record yet in %s: every good arrivals.json the sync takes adds a line; look again after a week or more' % path)
+    sys.exit(0)
+days = (rows[-1][0] - rows[0][0]) / 86400
+first = datetime.datetime.fromtimestamp(rows[0][0], TPE).strftime('%Y-%m-%d %H:%M')
+last = datetime.datetime.fromtimestamp(rows[-1][0], TPE).strftime('%Y-%m-%d %H:%M')
+print('arrivals.json snapshots recorded: %d, %s - %s (%.1f days)' % (len(rows), first, last, days))
+print('flights not cancelled in the file (window: 2 h back, 4 h ahead), per Taipei hour of the data time:')
+print('hour  snapshots  lowest  median  highest')
+by = {}
+for t, n, _ in rows:
+    by.setdefault(datetime.datetime.fromtimestamp(t, TPE).hour, []).append(n)
+for h in range(24):
+    v = by.get(h)
+    if v:
+        print('%02d:00 %9d %7d %7d %8d' % (h, len(v), min(v), statistics.median(v), max(v)))
+    else:
+        print('%02d:00 %9s' % (h, '-'))
+low = min(n for _, n, _ in rows)
+print('lowest count recorded: %d. ARR_MIN_FLIGHTS now: %s (fewer -> INVALID, the sync keeps the last good copy).' % (low, cur))
+if cand.strip().isdigit():
+    c = int(cand)
+    hit = sum(1 for _, n, _ in rows if n < c)
+    print('ARR_MIN_FLIGHTS=%d would have refused %d of these %d good snapshots.' % (c, hit, len(rows)))
+if days < 7:
+    print('less than 7 days recorded: not enough to choose a value yet.')
+print('To choose: pick a value below the lowest count of the quietest hour that you would still call normal, set it in')
+print('/etc/safetravel/mirror.env, and check it with: safetravel-sync.sh --arrivals-history <value>')
 PY
 }
 
@@ -771,8 +969,9 @@ do_selftest() {
   # status file and the monitoring probe (dates are parsed in python3)
   mkdir -p "$LIVE/data"
   v=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)
-  printf '{"generated_at": "%s", "sources": {"alerts": {"fetched_at": "%s", "ok": true}, "epidemics": {"fetched_at": "%s", "ok": true}, "flights": {"date": "%s", "ok": true}}}\n' \
-    "$v" "$v" "$v" "${v:0:10}" > "$LIVE/data/meta.json"
+  printf '{"generated_at": "%s", "sources": {"alerts": {"fetched_at": "%s", "ok": true}, "epidemics": {"fetched_at": "%s", "ok": true}, "flights": {"date": "%s", "fetched_at": "%s", "ok": true}}}\n' \
+    "$v" "$v" "$v" "${v:0:10}" "$v" > "$LIVE/data/meta.json"
+  printf '{"sources": {"cdc": {}}, "degraded": [], "files": []}\n' > "$LIVE/data/sources.json"
   python3 - "$LIVE/data/arrivals.json" <<'PY'
 import datetime, json, sys
 now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
@@ -809,6 +1008,7 @@ case "${1:-}" in
   --check)     do_check ;;
   --rollback)  do_rollback ;;
   --selftest)  do_selftest ;;
-  -h|--help)   sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *)           echo "usage: $0 [--check | --rollback | --selftest | --help]" >&2; exit 64 ;;
+  --arrivals-history) do_arrivals_history "${2:-}" ;;
+  -h|--help)   sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)           echo "usage: $0 [--check | --rollback | --selftest | --arrivals-history [N] | --help]" >&2; exit 64 ;;
 esac

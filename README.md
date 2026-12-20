@@ -168,7 +168,7 @@ flowchart LR
 
 ### 署內鏡像站
 
-要在署內 Linux 主機（nginx）提供同一個網站給 kiosk 使用、又不重覆抓取資料：署內主機每 5 分鐘從 GitHub 複製已處理好的網站（`scripts/mirror/`：同步程式、systemd timer、nginx 設定、憑證安裝工具、安裝程式），不連任何資料來源、不需要 API 金鑰。安裝、nginx 設定、30–50 台 kiosk 的建議規格與維運方式見 [docs/MIRROR.md](docs/MIRROR.md)。Ubuntu Server 26.04 的逐步部署步驟（憑證安裝、系統自動更新、防火牆申請清單）見 [docs/MIRROR_UBUNTU2604.md](docs/MIRROR_UBUNTU2604.md)。鏡像的 `--check` 與 `status.json` 會逐項回報同步、資料、疾管署、航班、入境看板與版本的狀態；容量與故障演練（多台 kiosk 同時開機、來源故障、退避與復原）見 [docs/DRILL.md](docs/DRILL.md)，演練只能對本機或維護者核准的鏡像測試主機執行（核准的主機名稱待維護者填入）。
+要在署內 Linux 主機（nginx）提供同一個網站給 kiosk 使用、又不重覆抓取資料：署內主機每 5 分鐘從 GitHub 複製已處理好的網站（`scripts/mirror/`：同步程式、systemd timer、nginx 設定、憑證安裝工具、安裝程式），不連任何資料來源、不需要 API 金鑰。安裝、nginx 設定、30–50 台 kiosk 的建議規格與維運方式見 [docs/MIRROR.md](docs/MIRROR.md)。Ubuntu Server 26.04 的逐步部署步驟（憑證安裝、系統自動更新、防火牆申請清單）見 [docs/MIRROR_UBUNTU2604.md](docs/MIRROR_UBUNTU2604.md)。鏡像的 `--check` 與 `status.json` 會逐項回報同步、主機時鐘、資料、疾管署、航班、資料來源清單、入境看板與版本的狀態（`status.json` 另有 `valid_until`：過了這個時間仍未更新，就表示同步已停）；容量與故障演練（多台 kiosk 同時開機、來源故障、退避與復原）見 [docs/DRILL.md](docs/DRILL.md)，演練只能對本機或維護者核准的鏡像測試主機執行（核准的主機名稱待維護者填入）。
 
 ### 資料來源
 
@@ -315,7 +315,7 @@ See the diagram above: `pipeline/` (Python) fetches the sources, keeps history a
 
 ### Intranet mirror
 
-To serve the site from an internal Linux/nginx host without fetching any source twice, `scripts/mirror/` copies the published site from GitHub every 5 minutes (atomic release switch, health check, rollback). See [docs/MIRROR.md](docs/MIRROR.md). Step-by-step for Ubuntu Server 26.04 (TLS certificate, unattended upgrades, firewall request list): [docs/MIRROR_UBUNTU2604.md](docs/MIRROR_UBUNTU2604.md). The mirror's `--check` and `status.json` report sync, data, Taiwan CDC, flights, arrivals and version one by one. The capacity and failure drill (many kiosks starting at once, source failures, backoff and recovery) is in [docs/DRILL.md](docs/DRILL.md); it runs only against a local server or the mirror test host the maintainer approves (the host name is to be filled in by the maintainer).
+To serve the site from an internal Linux/nginx host without fetching any source twice, `scripts/mirror/` copies the published site from GitHub every 5 minutes (atomic release switch, health check, rollback). See [docs/MIRROR.md](docs/MIRROR.md). Step-by-step for Ubuntu Server 26.04 (TLS certificate, unattended upgrades, firewall request list): [docs/MIRROR_UBUNTU2604.md](docs/MIRROR_UBUNTU2604.md). The mirror's `--check` and `status.json` report sync, host clock, data, Taiwan CDC, flights, the source list, arrivals and version one by one (`status.json` also carries `valid_until`: not rewritten by then means the sync has stopped). The capacity and failure drill (many kiosks starting at once, source failures, backoff and recovery) is in [docs/DRILL.md](docs/DRILL.md); it runs only against a local server or the mirror test host the maintainer approves (the host name is to be filled in by the maintainer).
 
 ### Data sources
 

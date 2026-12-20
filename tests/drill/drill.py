@@ -340,7 +340,7 @@ def deployed_version(base):
 
 
 ONCALL = [
-    "1. Is it the site or the data? `safetravel-sync.sh --check` (one line per source: sync, data, cdc, flights, arrivals, version).",
+    "1. Is it the site or the data? `safetravel-sync.sh --check` (one line per source: sync, clock, data, cdc, flights, provenance, arrivals, version). An arrivals line that is not OK: staff use the airport's own flight information until it clears.",
     "2. A bad release: `sudo -u safetravel /opt/safetravel/safetravel-sync.sh --rollback` (atomic; S6 shows no failed request), then stop the timer to hold it.",
     "3. Overload: the basic page data/static.html (and the quick check m.html) work without the map, weather, AI or live flights — point people there.",
     "4. Upstream (CDC) failed: pages say 「沿用 … 的資料（最近一次更新失敗）」 by themselves; check the update-data workflow on GitHub; nothing to do on the mirror.",
