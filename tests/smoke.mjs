@@ -2879,6 +2879,8 @@ async function run(browser) {
     const pg = await ctx.newPage();
     await pg.goto(BASE_URL, { waitUntil: 'load' });
     await pg.waitForFunction((sel) => document.querySelectorAll(sel).length > 150, MAP_SELECTOR, { timeout: 30000 });
+    // the card is created in an idle task after the map's first paint (app.js): its switches exist only from then on
+    await pg.waitForFunction(() => !!window.__safetravel?.spotlight, null, { timeout: 30000 });
     const hid = () => pg.evaluate(() => document.querySelector('#spotlight').classList.contains('is-hidden'));
     const seq = [await hid()];
     await pg.click('[data-testid="arrivals-toggle"]'); seq.push(await hid());
