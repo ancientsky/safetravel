@@ -89,6 +89,17 @@ file next to a newer `meta.json`, or a damaged publish time) uses the file's own
 nothing when that does not fit either (`util.alertsRecord`; the same check for `epidemics-recent.json` /
 `epidemics.json` against `sources.epidemics`, and for `warnings.json` against its own `sources.mofa`).
 
+Every sign of a degraded Taiwan CDC source counts (round 8). One publish writes the same record into `meta.json`
+`sources.alerts` (and the `degraded` list) and into `alerts.json` `source`; a reader that finds them different goes by
+the one that vouches for less (`util.alertsRecord`: no download on record < an older or reused download < trusted; of
+two alike, the older download). `alerts.json` `source`, when present, must itself be a record that fits the file: one
+that is not an object, or tells of a download later than the file's `generated_at`, leaves the file with nothing to
+vouch for it. `degraded` marks a source as reused whenever it cannot be read as "this source is fine"
+(`util.degradedLists`): the source's key in the list, but also a value that is not a list, an entry that is not a
+string, a key in another letter case, or a name that is not a key of `sources`; it counts with or without a record of
+that source in `sources`. A top-level `degraded` on `alerts.json` (not a field of this contract) marks the file as
+reused too. The mirror's `--check` cdc line applies the same reading and also judges `alerts.json` `source`.
+
 ## `alerts.json`
 
 ```json
@@ -558,7 +569,10 @@ exported from the Chinese and the English page gives the same bytes. File name `
   `cdc_freshness` `unknown`, a 0 in `cdc_level_national` / `cdc_level_area_max` / `cdc_level_global_background` of a
   listed place is left empty too (no row for that scope is no evidence of none). `*_reason`: `warnings_load_failed`, `warnings_malformed`, `alerts_load_failed`,
   `alerts_malformed`, `refresh_failed`, `fetch_too_old`, `fetch_time_unknown`, `meta_unavailable`,
-  `fetch_time_future`, `download_unconfirmed` (#41 r5).
+  `fetch_time_future`, `download_unconfirmed` (#41 r5), `mac_entry_missing` (MOFA columns only, round 8: CN / HK / MO
+  are rated by the Mainland Affairs Council alone; without their entry of source `mac` the row is `mofa_status`
+  `unknown`, `mofa_source` `mac`, level, scope, URL and `mofa_source_checked_at` empty — MOFA's list and download
+  record say nothing about them. Its label reads "cannot be determined: no entry in the Mainland Affairs Council data").
 - MOFA columns of a place without an entry in `warnings.json` (`trip-csv.mofaListing`, the rule of the quick-check
   page, `util.mofaAbsence`): judged at the moment of export by the file's own record `sources.mofa`, which must fit
   the file's `generated_at` (5 min tolerance). `mofa_status` `not_listed` when a successful download is on record:
@@ -580,7 +594,10 @@ exported from the Chinese and the English page gives the same bytes. File name `
   `download_unconfirmed`) — `util.cdcRecordCheck`, #41 r5. Order (#41 r6): future, no readable `fetched_at`, a record
   that does not show any successful download (`ok` not a boolean, `degraded` not a boolean, inconsistent times:
   `download_unconfirmed`, also when it is old or marked reused), then `refresh_failed`, then `fetch_too_old`. Only
-  `current` leaves the file name without a suffix.
+  `current` leaves the file name without a suffix. The record judged is the one `util.alertsRecord` picks: when
+  `meta.json` `sources.alerts` and `alerts.json` `source` differ, the one that vouches for less, with `degraded`
+  read by `util.degradedLists` (round 8) — a degradation marked in only one of the two files is never `current`.
+  `cdc_source_url` is `meta.json`'s URL whichever copy decides (`alerts.json` `source` has none).
 - Times and dates in the file (#46 r7): a download or attempt time that is not a real moment ([Times](#times): 02-30,
   24:00, an offset outside −12:00…+14:00) is not readable — `cdc_fetched_at` / `cdc_attempted_at` / `mofa_source_checked_at`
   stay empty and it is never converted into another moment (`fetch_time_unknown`, or `download_unconfirmed` when only the

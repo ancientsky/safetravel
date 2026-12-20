@@ -828,9 +828,19 @@ CDC_SKEW = 5 * 60
 def rec_epoch(v):
     e = epoch(v)
     return e if e is not None and e >= 1451606400 else None  # not before 2016 (epoch 0 is no download time)
-listed = (meta or {}).get('degraded') if isinstance(meta, dict) and isinstance(meta.get('degraded'), list) else []
+def listed(k):
+    # meta.json `degraded` marks source k as reused: the rule of util.js degradedLists. The pipeline writes a list of
+    # keys of `sources`; anything else that is there cannot be read as "this source is fine" (a string, true, an
+    # object, a non-string entry, another letter case, a name that is no source) and marks it too.
+    d = meta.get('degraded') if isinstance(meta, dict) else None
+    if d is None or d is False:
+        return False
+    if not isinstance(d, list):
+        return True
+    known = list(srcs) if isinstance(srcs, dict) else []
+    return any(not isinstance(x, str) or x.strip().lower() == k or x not in known for x in d)
 def cdc_issue(k, s):
-    if s.get('ok') is False or s.get('degraded') is True or k in listed:
+    if s.get('ok') is False or s.get('degraded') is True or listed(k):
         return 'reused'
     fa, aa = rec_epoch(s.get('fetched_at')), rec_epoch(s.get('attempted_at'))
     if (fa is not None and fa > now + CDC_SKEW) or (aa is not None and aa > now + CDC_SKEW):
@@ -843,6 +853,15 @@ def cdc_issue(k, s):
     until(fa + num(data_h, 26) * 3600)
     return ''
 issues = [(k, s, cdc_issue(k, s)) for k, s in ((k, srcs.get(k)) for k in ('alerts', 'epidemics')) if isinstance(s, dict)]
+# alerts.json carries its own copy of the alerts record (`source`, written in the same publish). It is judged too: a
+# copy that says reused, or does not confirm its download, while meta.json says all is well means the two files are
+# not of one publish — the pages then go by the one that vouches for less (util.js alertsRecord), and so does this line.
+adoc = load(os.path.join(live, 'data/alerts.json'))
+own = adoc.get('source') if isinstance(adoc, dict) else None
+if isinstance(own, dict):
+    issues.append(('alerts.json source', own, cdc_issue('alerts', own)))
+elif own is not None:
+    issues.append(('alerts.json source', {}, 'unverified'))
 bad = [(k, s) for k, s, i in issues if i == 'reused']
 other = [(k, s, i) for k, s, i in issues if i and i != 'reused']
 if not srcs:

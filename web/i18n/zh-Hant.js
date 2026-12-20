@@ -730,5 +730,6 @@ export default {
   // #41: a place without an entry in the MOFA data follows that data's own download record (util.js mofaAbsence)
   m_wl_none_dated: ({ time }) => `${time} 的資料中，外交部未對此地發布旅遊警示；資料不是最新，可能已變動，請以外交部網站為準。`,
   m_wl_none_unknown: '無法判定此地的旅遊警示燈號（無法確認旅遊警示資料是否下載成功，不代表沒有警示），請以外交部網站為準。',
+  m_wl_none_mac: '無法判定此地的旅遊警示燈號（陸委會的旅遊警示資料中缺少此地，不代表沒有警示），請以陸委會網站為準。',
   m_wl_none_future: '無法確認此地的旅遊警示燈號（資料時間晚於本裝置時鐘，請檢查裝置時間），請以外交部網站為準。',
 };

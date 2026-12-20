@@ -490,6 +490,45 @@ r=$(mcheck)
 if [ "$r" = "1 WARNING" ] && grep -qE '^  cdc +WARNING .*(over 26 h ago|does not confirm)' "$W/log"; then ok "#41 r5 cdc: an old download (ok true) is not OK"; else no "#41 r5 cdc old" "$r $(grep '^  cdc' "$W/log")"; fi
 gen meta.json 60 'import datetime; f = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=3)).isoformat(timespec="seconds"); d["sources"]["alerts"].update(fetched_at=f, attempted_at=f)'
 expect "#41 r5 cdc: a download time 3 min ahead (within the 5 min clock tolerance) is still OK" "$(mcheck)" "0 OK"
+# Round 8 (#56): every signal of a degraded CDC source counts. meta.json `degraded` in a shape that cannot be read as
+# "alerts is fine" marks it reused (web/js/util.js degradedLists), and alerts.json's own copy of the record (`source`)
+# is judged next to meta.json's: a mirror whose two files are not of one publish is not OK.
+for case in 'd["degraded"] = "alerts"' 'd["degraded"] = True' 'd["degraded"] = {"alerts": True}' 'd["degraded"] = ["Alerts"]' \
+            'd["degraded"] = ["cdc"]' 'd["degraded"] = [1]' 'd["degraded"] = ["alerts"]; del d["sources"]["alerts"]["degraded"]'; do
+  gen meta.json 60 "$case"
+  r=$(mcheck)
+  if [ "$r" = "1 WARNING" ] && grep -qE '^  cdc +WARNING .*reusing the snapshot' "$W/log"; then ok "r8 cdc: meta.json [$case] → reused, WARNING"; else no "r8 cdc degraded shape [$case]" "$r $(grep '^  cdc' "$W/log")"; fi
+done
+for case in 'd["degraded"] = None' 'd["degraded"] = False' 'del d["degraded"]' 'd["degraded"] = []'; do
+  gen meta.json 60 "$case"
+  expect "r8 cdc: meta.json [$case] is not a degradation: OK" "$(mcheck)" "0 OK"
+done
+ownrec() {  # alerts.json with its own record: ownrec <minutes old> [python run on the record r / the document d]
+  python3 - "$M/releases/r1/data/alerts.json" "$(iso_ago "$1")" "${2:-}" <<'PY'
+import json, sys
+path, ts, mutate = sys.argv[1:4]
+r = {"fetched_at": ts, "attempted_at": ts, "ok": True, "degraded": False}
+d = {"generated_at": ts, "source": r, "countries": {}, "country_count": 0}
+if mutate:
+    exec(mutate)
+json.dump(d, open(path, "w", encoding="utf-8"))
+PY
+}
+cp "$M/releases/r1/data/alerts.json" "$W/alerts.keep" 2>/dev/null || true
+gen meta.json 60
+ownrec 60; expect "r8 cdc: alerts.json's own record agrees with meta.json: OK" "$(mcheck)" "0 OK"
+for case in 'r.update(ok=False, degraded=True)|reusing the snapshot' 'r["degraded"] = True|reusing the snapshot' 'r["ok"] = False|reusing the snapshot' \
+            'r["ok"] = "true"|does not confirm a successful download' 'del r["fetched_at"]|does not confirm a successful download' \
+            'r["fetched_at"] = "2026-02-30T11:00:00+08:00"|does not confirm a successful download' 'd["source"] = "ok"|does not confirm a successful download' \
+            'r["fetched_at"] = "2026-01-01T00:00:00+08:00"; r["attempted_at"] = r["fetched_at"]|over 26 h ago'; do
+  ownrec 60 "${case%%|*}"
+  r=$(mcheck)
+  if [ "$r" = "1 WARNING" ] && grep -qE "^  cdc +WARNING .*alerts.json source.*${case##*|}" "$W/log"; then ok "r8 cdc: meta.json fine, alerts.json own record [${case%%|*}] → WARNING (${case##*|})"; else no "r8 cdc own record [${case%%|*}]" "$r $(grep '^  cdc' "$W/log")"; fi
+done
+ownrec 60 'del d["source"]'; expect "r8 cdc: an alerts.json without its own record is judged by meta.json alone: OK" "$(mcheck)" "0 OK"
+if [ -f "$W/alerts.keep" ]; then cp "$W/alerts.keep" "$M/releases/r1/data/alerts.json"; else rm -f "$M/releases/r1/data/alerts.json"; fi
+gen meta.json 60
+expect "r8 cdc: back to one publish: OK" "$(mcheck)" "0 OK"
 gen meta.json 60
 expect "#41 r5 cdc: a confirmed record again: OK" "$(mcheck)" "0 OK"
 

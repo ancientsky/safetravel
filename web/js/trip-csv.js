@@ -13,7 +13,7 @@
 // Human-readable Chinese / English label columns follow the machine columns (suffix _zh / _en).
 import zh from '../i18n/trip-zh-Hant.js';
 import en from '../i18n/trip-en.js';
-import { clean, cdcRecordCheck, alertsRecord, mofaAbsence, isoTime, parseDay, ALERTS_STALE_HOURS } from './util.js';
+import { clean, cdcRecordCheck, alertsRecord, mofaAbsence, isoTime, parseDay, ALERTS_STALE_HOURS, MAC_ISO } from './util.js';
 
 export const CSV_SCHEMA = 'safetravel-trip-csv/3';
 
@@ -73,13 +73,15 @@ export function cdcRowScope(x) {
 export function cdcFreshness(meta, now = Date.now(), alerts = null) {
   // the record that describes THIS alerts.json (util.js alertsRecord, #46 r7): a record of a download later than the
   // file was published speaks of another file, and vouches for nothing here
-  const { s, listed, fits } = alertsRecord(meta, alerts);
+  const { s, listed, fits } = alertsRecord(meta, alerts, now);
   if (!s) return { freshness: 'unknown', reason: obj(meta) ? 'fetch_time_unknown' : 'meta_unavailable', fetched: '', attempted: '', url: '', absence: 'unknown' };
   const c = cdcRecordCheck(s, now, listed, fits);
   // times as the record has them, '' when not a readable download time (a date alone, epoch 0, a number …)
   const fetched = Number.isFinite(c.at) ? isoTaipei(s.fetched_at) : '';
   const attempted = Number.isFinite(c.attempted) ? isoTaipei(s.attempted_at) : '';
-  const url = typeof s.url === 'string' && /^https:\/\//.test(s.url) ? s.url : '';
+  // (alerts.json's own copy of the record has no URL: the one of meta.json's record is the same source)
+  const u = s.url ?? meta?.sources?.alerts?.url;
+  const url = typeof u === 'string' && /^https:\/\//.test(u) ? u : '';
   const absence = c.trusted ? 'none' : c.recorded ? 'dated' : 'unknown';
   const [freshness, reason] = recordVerdict(c, !!fetched);
   return { freshness, reason, fetched, attempted, url, absence };
@@ -148,25 +150,30 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
   // `src` 'mofa': a reason whose wording names its source has a MOFA wording too (csv_rs_mofa_<reason>)
   const statusText = (L, status, reason, src = '') => {
     const dict = L === 'en' ? en : zh;
-    const s = labels(dict, `csv_st_${status}`);
+    // (a missing MAC entry is unknown for a reason of its own, not for an unconfirmed download)
+    const s = labels(dict, reason === 'mac_entry_missing' ? 'mofa_unknown' : `csv_st_${status}`);
     const why = reason ? (src && labels(dict, `csv_rs_${src}_${reason}`)) || labels(dict, `csv_rs_${reason}`) : '';
     return why ? `${s}${labels(dict, 'csv_st_sep')}${why}` : s;
   };
 
   return [...dests].sort((a, b) => (a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0)).map((d) => {
-    const w = obj(d.w);
+    let w = obj(d.w);
     // ---- MOFA / MAC
     // no entry in a file whose own download record shows no successful download is unknown, not "not listed"; an
     // older successful download keeps "not_listed" and says why it is not the latest (same rule as the quick check)
-    const mStatus = !W ? 'unavailable' : w ? 'ok' : mList.absence === 'unknown' ? 'unknown' : 'not_listed';
-    const mReason = !W ? `warnings_${wState}` : w ? '' : mList.reason;
-    const mSource = w ? (w.source === 'mac' ? 'mac' : 'mofa') : '';
+    // CN / HK / MO are rated by the Mainland Affairs Council only (a hand-kept list): without their MAC entry the
+    // rating is unknown and the source is still MAC — MOFA's list and download record say nothing about them
+    const macGap = !!W && MAC_ISO.has(d.iso) && !(w && w.source === 'mac');
+    if (macGap) w = null;
+    const mStatus = !W ? 'unavailable' : w ? 'ok' : macGap || mList.absence === 'unknown' ? 'unknown' : 'not_listed';
+    const mReason = !W ? `warnings_${wState}` : w ? '' : macGap ? 'mac_entry_missing' : mList.reason;
+    const mSource = w ? (w.source === 'mac' ? 'mac' : 'mofa') : macGap ? 'mac' : '';
     const mLevel = w ? lv4(w.level) : null;
     const mMax = w ? lv4(w.max_level) : null;
     const mScope = !w ? '' : mLevel != null ? 'national' : mMax != null ? 'areas_only' : '';
     const srcInfo = w ? obj(W?.sources?.[mSource]) : null;
     // when the source was read: of a place without an entry, the MOFA download its absence is judged by
-    const mChecked = srcInfo ? (isoTaipei(srcInfo.fetched_at) || day(srcInfo.confirmed)) : W && !w ? mList.fetched : '';
+    const mChecked = srcInfo ? (isoTaipei(srcInfo.fetched_at) || day(srcInfo.confirmed)) : W && !w && !macGap ? mList.fetched : '';
     const mUrl = w && typeof w.url === 'string' && /^https:\/\//.test(w.url) ? w.url : '';
 
     // ---- Taiwan CDC

@@ -191,8 +191,7 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined' && !window.
 export function cdcSourceState(meta, now = Date.now()) {
   const keys = ['alerts', 'epidemics'].filter((k) => isObj(meta?.sources?.[k]));
   if (!keys.some((k) => 'ok' in meta.sources[k])) return null; // a meta.json from before the download state
-  const listed = Array.isArray(meta.degraded) ? meta.degraded : [];
-  const checks = keys.map((k) => cdcRecordCheck(meta.sources[k], now, listed.includes(k)));
+  const checks = keys.map((k) => cdcRecordCheck(meta.sources[k], now, degradedLists(meta, k)));
   const known = checks.map((c) => c.at).filter(Number.isFinite);
   const at = known.length === checks.length ? new Date(Math.min(...known)).toISOString() : null;
   const lastFailed = checks.some((c) => c.failed);
@@ -206,6 +205,21 @@ export function cdcSourceState(meta, now = Date.now()) {
 }
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Does meta.json `degraded` mark source `key` as reused (#56)? The pipeline writes a list of the keys of `sources`
+ * whose latest update failed (validate.py: exactly those). Anything else that is there cannot be read as "this source
+ * is fine", so it marks the source too: a value that is not a list (a string, true, an object), an entry that is not
+ * a string, a name in another letter case, or a name that is not a key of `sources` (["cdc"]). Missing, null, false
+ * or a list of other known sources: not marked.
+ */
+export function degradedLists(meta, key) {
+  const d = meta?.degraded;
+  if (d == null || d === false) return false;
+  if (!Array.isArray(d)) return true;
+  const known = isObj(meta.sources) ? Object.keys(meta.sources) : [];
+  return d.some((x) => typeof x !== 'string' || x.trim().toLowerCase() === key || !known.includes(x));
+}
 
 /** A full ISO 8601 time with an offset (what the pipeline writes); a date alone or a bare local time is not. */
 const ISO_TS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
@@ -332,14 +346,29 @@ function recordFits(s, generatedAt) {
  * (`alerts` not an object) meta.json's record is returned as it is. `listed`: meta.json lists the source as degraded
  * (only meaningful for its own record). Pass `listed` and `fits` on to cdcRecordCheck.
  */
-export function alertsRecord(meta, alerts) {
+export function alertsRecord(meta, alerts, now = Date.now()) {
   const m = isObj(meta?.sources?.alerts) ? meta.sources.alerts : null;
-  const own = isObj(alerts?.source) ? alerts.source : null;
-  const listed = !!m && Array.isArray(meta.degraded) && meta.degraded.includes('alerts');
+  // marked as reused by meta.json's list — whichever record is judged, and also when meta.json has no record of its
+  // own — or by the file itself (`degraded` is not a field of alerts.json; a file that carries it is not a current one)
+  const listed = degradedLists(meta, 'alerts') || (isObj(alerts) && alerts.degraded != null && alerts.degraded !== false);
   if (!isObj(alerts)) return { s: m, listed, fits: true };
-  if (m && recordFits(m, alerts.generated_at)) return { s: m, listed, fits: true };
-  if (own && recordFits(own, alerts.generated_at)) return { s: own, listed: false, fits: true };
-  return { s: m || own, listed: m ? listed : false, fits: false };
+  const own = isObj(alerts.source) ? alerts.source : null;
+  // the file's own record is written with it: one that is not a record, or tells of a download later than the file
+  // itself, contradicts the file — nothing vouches for it, whatever meta.json says
+  if (alerts.source != null && !(own && recordFits(own, alerts.generated_at))) return { s: own || m, listed, fits: false };
+  const mFits = !!m && recordFits(m, alerts.generated_at);
+  if (mFits && own) {
+    // one publish writes the same record in both files. When they differ, the one that vouches for less decides
+    // (a record that shows no download < one that shows an older or reused download < a trusted one); of two that
+    // vouch alike, the older download
+    const rank = (r) => { const c = cdcRecordCheck(r, now, listed, true); return c.trusted ? 2 : c.recorded ? 1 : 0; };
+    const [rm, ro] = [rank(m), rank(own)];
+    const ownDecides = ro < rm || (ro === rm && recordTime(own.fetched_at) < recordTime(m.fetched_at));
+    return { s: ownDecides ? own : m, listed, fits: true };
+  }
+  if (mFits) return { s: m, listed, fits: true };
+  if (own) return { s: own, listed, fits: true };
+  return { s: m, listed, fits: false };
 }
 /**
  * How old are the advisory levels on screen (#41, #48), and may an empty answer be trusted (#41 r4, r5)?
@@ -360,7 +389,7 @@ export function alertsRecord(meta, alerts) {
  * "cannot be determined", never 0, and a level filter must not drop such a place).
  */
 export function alertsFreshness(meta, alerts, now = Date.now()) {
-  const { s, listed, fits } = alertsRecord(meta, alerts);
+  const { s, listed, fits } = alertsRecord(meta, alerts, now);
   if (s) {
     const c = cdcRecordCheck(s, now, listed, fits);
     const unknown = !Number.isFinite(c.at);
@@ -398,8 +427,21 @@ export function cdcDatasetAbsence(meta, key, now = Date.now(), doc = undefined) 
   // a newer file, not this one
   if (!s) return { absence: 'unknown', at: NaN, why: 'unverified' };
   const fits = doc === undefined || (isObj(doc) && recordFits(s, doc.generated_at));
-  const c = cdcRecordCheck(s, now, Array.isArray(meta.degraded) && meta.degraded.includes(key), fits);
+  const c = cdcRecordCheck(s, now, degradedLists(meta, key), fits);
   return { absence: c.trusted ? 'none' : c.recorded ? 'dated' : 'unknown', at: c.at, why: c.why };
+}
+
+/** Rated by the Mainland Affairs Council (warnings.json source "mac", a hand-kept list of exactly these), not by MOFA (#40). */
+export const MAC_ISO = new Set(['CN', 'HK', 'MO']);
+/**
+ * The warnings.json entry that rates `iso`, or null. CN / HK / MO are rated only by their MAC entry: an entry of
+ * another source for one of them is not their rating (and a missing one is not "MOFA lists no warning", see
+ * mofaAbsence).
+ */
+export function warningEntry(warnings, iso) {
+  const w = warnings?.countries?.[iso];
+  if (!isObj(w)) return null;
+  return MAC_ISO.has(iso) && w.source !== 'mac' ? null : w;
 }
 
 /**
@@ -410,7 +452,10 @@ export function cdcDatasetAbsence(meta, key, now = Date.now(), doc = undefined) 
  * show a successful download, a time later than this device's clock, or an EMPTY file nobody vouches for: "cannot be
  * determined", never "no warning"). `why` as in cdcRecordCheck ('' when trusted).
  */
-export function mofaAbsence(warnings, now = Date.now()) {
+export function mofaAbsence(warnings, now = Date.now(), iso = '') {
+  // CN / HK / MO are not rated by MOFA (MAC_ISO): one of them without an entry is a gap in the Mainland Affairs
+  // Council's hand-kept list, which MOFA's download record says nothing about — unknown, never "MOFA lists none"
+  if (MAC_ISO.has(iso)) return { absence: 'unknown', at: NaN, why: 'mac', check: null };
   const s = isObj(warnings?.sources?.mofa) ? warnings.sources.mofa : null;
   // the record and the list travel in one file: a download later than the file's own publish time cannot be its source
   if (!s || !isObj(warnings.countries)) return { absence: 'unknown', at: NaN, why: 'unverified', check: null };

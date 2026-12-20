@@ -13,7 +13,7 @@ import {
   levelInstruction, badge, wbadge, wLevelShort, wLevelFull, fmtDay, pick,
 } from './i18n.js';
 import {
-  $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, syncUrlLang, alertsShapeOk, cdcDatasetAbsence, mofaAbsence,
+  $, esc, storageGet, storageSet, safeUrl, levelNum, truncate, urlLang, syncUrlLang, alertsShapeOk, cdcDatasetAbsence, mofaAbsence, MAC_ISO,
 } from './util.js';
 import {
   findPlaces, placeName, COUNTRY_ALIASES, popRank, placeRank, placesState, followPlaces,
@@ -45,8 +45,6 @@ const hm = (ms) => (Number.isFinite(ms) ? HM.format(ms) : '—');
 const norm = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\-‐-―_.,'’()（）・·]+/g, '');
 const CJK = /[㐀-鿿]/;
 const ISO2 = /^[A-Z]{2}$/;
-// travel ratings from the Mainland Affairs Council (warnings.json source "mac"), not MOFA (#40)
-const MAC_ISO = new Set(['CN', 'HK', 'MO']);
 
 const app = {
   role: null, view: 'home', iso: '', hotFlight: '', results: [], active: -1,
@@ -581,7 +579,8 @@ function renderCard() {
   else {
     const w = warningOf(iso);
     const wl = warnLevel(iso);
-    const mac = w?.source === 'mac';
+    // CN / HK / MO belong to the Mainland Affairs Council also when their entry is missing: never MOFA's wording then
+    const mac = MAC_ISO.has(iso) || w?.source === 'mac';
     const url = w ? safeUrl(w.url, MOFA_HOSTS) : '';
     const summary = w ? (isEn() ? w.summary_en || w.summary_zh : w.summary_zh) : '';
     // regional warnings above the national level (TH 2 → 3, PH 1 → 3 民答那峨; PS: areas only, 加薩走廊 4) (#40)
@@ -595,10 +594,11 @@ function renderCard() {
     };
     // a place WITHOUT an entry: "no warning issued" only when warnings.json's own download record is trusted;
     // an older successful download dates it, anything else cannot be determined (util.js mofaAbsence, #41)
-    const gone = w ? null : mofaAbsence(state.data.warnings, now);
-    const official = `<a href="${esc(BOCA_OFFICIAL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_mofa_link'))} ↗</a>`;
+    // (a missing CN / HK / MO entry is a gap in the MAC list: unknown, with the MAC link — util.js mofaAbsence)
+    const gone = w ? null : mofaAbsence(state.data.warnings, now, iso);
+    const official = `<a href="${esc(mac ? MAC_OFFICIAL : BOCA_OFFICIAL)}" target="_blank" rel="noopener noreferrer">${esc(t(mac ? 'm_mac_link' : 'm_mofa_link'))} ↗</a>`;
     const head = gone && gone.absence === 'unknown'
-      ? `<div class="c-text m-fail" role="status" data-testid="wl-unknown"><p>${esc(t(gone.why === 'future' ? 'm_wl_none_future' : 'm_wl_none_unknown'))}</p><p class="m-fail-act">${official}</p></div>`
+      ? `<div class="c-text m-fail" role="status" data-testid="${gone.why === 'mac' ? 'wl-mac-missing' : 'wl-unknown'}"><p>${esc(t(gone.why === 'mac' ? 'm_wl_none_mac' : gone.why === 'future' ? 'm_wl_none_future' : 'm_wl_none_unknown'))}</p><p class="m-fail-act">${official}</p></div>`
       : gone && gone.absence === 'dated'
       ? `<div class="c-text m-fail m-stale" role="status" data-testid="wl-dated"><p>${esc(t('m_wl_none_dated', { time: dayHm(gone.at, now) }))}</p><p class="m-fail-act">${official}</p></div>`
       : !national && above.length
@@ -610,7 +610,7 @@ function renderCard() {
       url ? `<p class="m-note"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(mac ? t('m_mac_link') : t('m_mofa_link'))} ↗</a>${w?.date ? ` · ${esc(fmtDay(w.date))}` : ''}</p>` : ''}`;
   }
   // CN / HK / MO: the Mainland Affairs Council's rating, under its own title (#40)
-  const macSrc = state.data.warnings ? warningOf(iso)?.source === 'mac' : MAC_ISO.has(iso);
+  const macSrc = MAC_ISO.has(iso) || warningOf(iso)?.source === 'mac';
   const mofaBlock = `<div class="c-block" data-testid="card-wl" data-src="${macSrc ? 'mac' : 'mofa'}"><h3>${esc(t(macSrc ? 'm_mac_title' : 'm_mofa_title'))}</h3>${mofa}</div>`;
   let flights = '';
   if (app.role === 'officer') {

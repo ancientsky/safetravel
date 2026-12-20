@@ -824,6 +824,9 @@ def check_weather(v: V, w):
                 v.err(dw, "max below min")
 
 
+MAC_PLACES = ("CN", "HK", "MO")
+
+
 def check_warnings(v: V, w):
     """web/data/warnings.json (MOFA/MAC travel warnings, docs/WARNINGS.md), optional."""
     if not v.keys("warnings.json", w, ["generated_at", "sources", "levels", "regions", "countries", "unmapped", "changes"]):
@@ -847,6 +850,17 @@ def check_warnings(v: V, w):
             aw = f"{where}.areas[{j}]"
             if v.keys(aw, a, ["area_zh", "area_en", "level", "date", "id", "url", "summary_zh"], ["summary_en"]) and not lv_ok(a["level"]):
                 v.err(aw, f"level {a['level']!r} out of range")
+    # CN / HK / MO are rated by the Mainland Affairs Council only (a hand-kept list of exactly these, pipeline/mofa.py).
+    # A publish without one of them, or with one under another source, leaves it with no rating the pages can show
+    # (they say "cannot be determined", never MOFA's "none"): stop it here.
+    countries = w["countries"] if isinstance(w["countries"], dict) else {}
+    for iso in MAC_PLACES:
+        c = countries.get(iso)
+        if not isinstance(c, dict) or c.get("source") != "mac":
+            v.err("warnings.json", f"countries.{iso} must be the Mainland Affairs Council entry (source 'mac')")
+    for iso, c in countries.items():
+        if isinstance(c, dict) and c.get("source") == "mac" and iso not in MAC_PLACES:
+            v.err(f"warnings.json.countries.{iso}", "source 'mac' is only for CN, HK and MO")
     ch = w["changes"]
     if v.keys("warnings.json.changes", ch, ["mofa", "cdc"]):
         for k in ("mofa", "cdc"):

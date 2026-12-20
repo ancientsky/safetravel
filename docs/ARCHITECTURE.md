@@ -218,7 +218,11 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   26 h old. Times are read by `util.isoTime` (#46 r7; DATA_CONTRACT.md Times): a time that is not a real moment (02-30,
   24:00) is unreadable, never rolled over to another one, and the record must describe the file on screen
   (`util.alertsRecord`: a record of a download later than that file's `generated_at` does not vouch for it; the file's own
-  `source` is used instead when it fits). `cdcSourceState` (stamps), trip-csv `cdcFreshness`, `published.record_vouches` (pages without JS, judged at
+  `source` is used instead when it fits; when both fit and differ, the one that vouches for less decides, and
+  `util.degradedLists` reads meta.json `degraded` so that any shape other than "a list of other sources" marks the
+  source reused). CN / HK / MO are rated only by their MAC entry (`util.warningEntry`, `MAC_ISO`): without it the
+  quick check and trip.html stay under the MAC title with "cannot be determined" (`wl-mac-missing`, `card-mac-missing`,
+  CSV `mac_entry_missing`), and `pipeline validate` refuses a warnings.json without the three MAC entries. `cdcSourceState` (stamps), trip-csv `cdcFreshness`, `published.record_vouches` (pages without JS, judged at
   the build time) and the mirror's `--check` cdc line apply the same check; `node tests/cdc-trust.test.mjs` (CI) runs one
   table of synthetic records through the browser copies. `util.alertsUsable()` makes an EMPTY file that is not trusted count as failed (`levelsKnown()`
   false, `state.levelsUnvouched()` for the wording); a populated untrusted file is `levelsState()` 'stale' with

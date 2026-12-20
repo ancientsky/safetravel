@@ -494,6 +494,9 @@ export default {
   card_mofa_future_note: 'The time of the MOFA travel warning data is later than this device’s clock, so it cannot be confirmed whether this destination is listed (check the device time). Check the Bureau of Consular Affairs website.',
   card_mofa_dated_big: 'Not listed in older data',
   card_mofa_none_dated: ({ time }) => `In the data of ${time}, the MOFA travel warning table does not list this destination; the data is not the latest and may have changed. Check the Bureau of Consular Affairs website.`,
+  card_mac_missing: 'The Mainland Affairs Council travel warning data has no entry for this destination, so its level cannot be determined (this does not mean there is none). Check the Mainland Affairs Council website.',
+  card_no_mac_data: 'The Mainland Affairs Council travel warnings could not be loaded.',
+  csv_rs_mac_entry_missing: 'no entry in the Mainland Affairs Council data (mainland China, Hong Kong and Macau are rated by the Council, not by the MOFA table)',
   csv_rs_mofa_fetch_too_old: 'last successful MOFA download is more than 26 hours old; may not be current',
   // #62: a local CDC notice listed only by its area code (no area name)
   card_area_unnamed: 'Unnamed area',

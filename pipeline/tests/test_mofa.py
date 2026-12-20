@@ -1,4 +1,7 @@
+import copy
 import sqlite3
+
+import pytest
 
 from pipeline import common as C
 from pipeline import db
@@ -80,6 +83,43 @@ def test_validate_warnings(tmp_path):
     doc["countries"]["KH"]["level"] = 7
     VAL.check_warnings(v, doc)
     assert v.errors
+
+
+def _warnings_doc():
+    rows, rss = _fixture()
+    b = M.build(rows, rss, _resolver(), M._mac())
+    return {"generated_at": C.iso_ts(), "sources": {"mofa": {"url": M.LIST_URL, "rss": M.RSS_URL, "fetched_at": "", "items": 1, "ok": True},
+                                                    "mac": {"url": "https://www.mac.gov.tw/x", "confirmed": "2026-02-02", "manual": True}},
+            "levels": M.LEVELS, "regions": {k: {"zh": v[0], "en": v[1]} for k, v in M.REGIONS.items()},
+            "countries": b["countries"], "unmapped": b["unmapped"], "changes": {"mofa": [], "cdc": []}}
+
+
+def _warning_errors(doc):
+    v = VAL.V()
+    VAL.check_warnings(v, doc)
+    return v.errors
+
+
+@pytest.mark.parametrize("iso", ["CN", "HK", "MO"])
+def test_validate_needs_the_three_mac_entries(iso):
+    """CN / HK / MO are rated by the Mainland Affairs Council only: a warnings.json without one of them, or with one
+    under another source, would leave it with no rating (the pages then say "cannot be determined")."""
+    doc = _warnings_doc()
+    assert _warning_errors(doc) == []
+    assert all(doc["countries"][k]["source"] == "mac" for k in ("CN", "HK", "MO"))
+    gone = copy.deepcopy(doc)
+    del gone["countries"][iso]
+    assert any(f"countries.{iso} must be the Mainland Affairs Council entry" in e for e in _warning_errors(gone))
+    other = copy.deepcopy(doc)
+    other["countries"][iso]["source"] = "mofa"
+    assert any(f"countries.{iso} must be the Mainland Affairs Council entry" in e for e in _warning_errors(other))
+
+
+def test_validate_mac_source_only_for_the_three():
+    doc = _warnings_doc()
+    iso = next(k for k, c in doc["countries"].items() if c["source"] == "mofa")
+    doc["countries"][iso]["source"] = "mac"
+    assert any("source 'mac' is only for CN, HK and MO" in e for e in _warning_errors(doc))
 
 
 def test_split_zh_en_mixed_area_names():

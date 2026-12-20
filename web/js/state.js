@@ -1,5 +1,5 @@
 // Shared application state and a tiny event bus.
-import { levelNum, alertsShapeOk, alertsFreshness, alertsUsable } from './util.js';
+import { levelNum, alertsShapeOk, alertsFreshness, alertsUsable, warningEntry } from './util.js';
 
 export const state = {
   lang: 'zh-Hant',
@@ -59,7 +59,8 @@ export function levelOf(iso) {
 }
 /** MOFA/MAC travel-warning entry of a country (null when none is published). */
 export function warningOf(iso) {
-  return state.data.warnings?.countries?.[iso] || null;
+  // CN / HK / MO only by their MAC entry (util.js warningEntry)
+  return warningEntry(state.data.warnings, iso);
 }
 /** Whole-country travel-warning level, always 0..4 (0 = none issued / regional only). */
 export function warnLevel(iso) {

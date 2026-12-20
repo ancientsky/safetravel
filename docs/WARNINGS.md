@@ -88,6 +88,11 @@ Rules:
   paragraph of the description, tags stripped, NFKC, ≤ 220 chars (ellipsis when cut).
 - `areas` sorted by level desc, then `area_zh`. `area_en` from the title when present, else `""`.
 - MAC entries (`CN`, `HK`, `MO`) come only from the manual file; any BOCA item for those codes is ignored.
+- All three MAC entries must be there with `source: "mac"`, and no other code may carry it: `pipeline validate`
+  refuses the file otherwise. On the pages CN / HK / MO are rated only by that entry (`util.warningEntry`): when it
+  is missing, or of another source, the quick check and trip.html keep the MAC title and say the level cannot be
+  determined, with the MAC link — never MOFA's "none" / "not listed", whatever `sources.mofa` says (the trip CSV
+  writes `mofa_status` `unknown`, `mofa_reason` `mac_entry_missing`, `mofa_source` `mac`).
 - `sources.mofa` is the download record of this file: `fetched_at` = the last successful BOCA download (`""` when
   there never was one), `ok` = whether the latest attempt succeeded (false: the kept data is reused). The quick check
   (`m.html`, `web/js/util.js mofaAbsence`) reads a place WITHOUT an entry as "no warning issued" only when the record

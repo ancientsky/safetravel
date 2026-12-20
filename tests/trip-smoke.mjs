@@ -326,6 +326,8 @@ async function run(page, context) {
         const a = await res.json();
         const g = { disease: '新冠併發重症', level: 1, effective: '2023-11-01', area_zh: '', area_en: '', iso_sub: '', global: true };
         a.generated_at = '2026-12-19T12:00:00+08:00'; // the export time: must never show up as the CDC time
+        // the file's own copy of the download record says the same as meta.json's (the pipeline writes both)
+        a.source = { ...a.source, ok: false, fetched_at: '2026-12-01T03:04:05+08:00', attempted_at: '2026-12-19T16:46:00+08:00' };
         a.countries = { // keep the real countries and override three
           ...a.countries,
           JP: { name_zh: '日本', name_en: 'Japan', max_level: 1, alerts: [g] },
@@ -418,6 +420,12 @@ async function run(page, context) {
       const pc = await ctx.newPage();
       await pc.clock.install({ time: new Date(Date.parse(F) + 2 * 3600e3) });
       await pc.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+      // alerts.json of that same publish: its own copy of the download record is judged too (round 8)
+      await pc.route('**/data/alerts.json*', async (r) => {
+        const res = await r.fetch();
+        const a = await res.json();
+        await r.fulfill({ response: res, json: { ...a, generated_at: F, source: { fetched_at: F, attempted_at: F, ok: true, degraded: false } } });
+      });
       await pc.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}`, { waitUntil: 'load' });
       await pc.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
       await showView(pc, 'all', { tap: true });
@@ -753,6 +761,140 @@ async function run(page, context) {
         && /^https:\/\/www\.boca\.gov\.tw\//.test(link || '') && chip === chipText && chipN === '–' && (mofaRec ? /^[0-4]$/.test(jp) : true) && !/02-30|03-02 11:00/.test(id === 'card-mofa-unconfirmed' ? notes[0] : '');
       if (!ok || wide) bad.push({ label, lang, width, bigN, bigT, notes, link, chip, chipN, jp, wide });
       out.push(`${label}/${lang}@${width}: "${bigT}", chip "${chip}", JP ${jp}`);
+    }
+    assert(!bad.length, JSON.stringify(bad));
+    return out.join(' · ');
+  });
+
+  // Round 8 (#41 #46): Hong Kong / Macao / mainland China are rated by the Mainland Affairs Council. Without the MAC
+  // entry the card said "Not listed by MOFA" under MOFA's kicker and the CSV wrote mofa_status "not_listed" by MOFA's
+  // download record. It is a gap in the MAC list: MAC's kicker, "cannot be determined", MAC's link, CSV "unknown" /
+  // mac_entry_missing / source "mac". MOFA's record is perfect in every case here.
+  await check('#41 r8 trip: Hong Kong / Macao / mainland China without their MAC entry → MAC kicker, "cannot be determined", MAC link, chip "cannot be determined", CSV unknown / mac_entry_missing / mac; with the entry → MAC level', async () => {
+    const t8 = (ms) => `${new Date(ms + 8 * 3600e3).toISOString().slice(0, 19)}+08:00`;
+    const T = Date.parse('2026-03-02T12:00:00+08:00');
+    // [iso, lang, width, how the entry is damaged]
+    const CASES = [['HK', 'zh', 390, 'missing'], ['HK', 'en', 320, 'missing'], ['MO', 'zh', 320, 'other-source'], ['CN', 'en', 390, 'missing'], ['HK', 'zh', 390, 'intact']];
+    const out = [];
+    const bad = [];
+    for (const [iso, lang, width, mode] of CASES) {
+      const ctx = await context.browser().newContext({ ...PHONE, viewport: { width, height: width === 320 ? 640 : 844 }, timezoneId: 'Asia/Taipei', acceptDownloads: true });
+      const pc = await ctx.newPage();
+      await pc.clock.install({ time: new Date(T) });
+      let level = null;
+      await pc.route('**/data/warnings.json*', async (r) => {
+        const res = await r.fetch();
+        const w = await res.json();
+        level = w.countries[iso].level;
+        if (mode === 'missing') delete w.countries[iso];
+        else if (mode === 'other-source') w.countries[iso] = { ...w.countries[iso], source: 'mofa', level: 0, max_level: 0 };
+        w.sources = { ...w.sources, mofa: { ...w.sources.mofa, fetched_at: t8(T - 3600e3), ok: true } };
+        w.generated_at = t8(T - 30 * 60e3);
+        return r.fulfill({ response: res, json: w });
+      });
+      await pc.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}#${iso}`, { waitUntil: 'load' });
+      await pc.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await pc.waitForSelector('.rate-mofa', { timeout: 10000 });
+      const kicker = (await pc.locator('.rate-mofa .rate-kicker').first().textContent()).trim();
+      const bigN = (await pc.locator('.rate-mofa .big-n').first().textContent()).trim();
+      const bigT = (await pc.locator('.rate-mofa .big-t').first().textContent()).trim();
+      const notes = await pc.locator('.rate-mofa [data-testid^="card-m"]').evaluateAll((els) => els.map((e) => `${e.dataset.testid}|${e.textContent.trim()}`));
+      const link = await pc.locator('.rate-mofa a.rate-link').first().getAttribute('href').catch(() => '');
+      const cardText = (await pc.locator('.rate-mofa').first().textContent()).replace(/\s+/g, ' ');
+      const wideCard = await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      await pc.keyboard.press('Escape').catch(() => {});
+      await showView(pc, 'all', { tap: true });
+      const row = pc.locator(`#dest-table tbody tr[data-iso="${iso}"]`);
+      const chip = (await row.locator('td .mchip .chip-t').first().textContent({ timeout: 5000 }).catch(() => '?')).trim();
+      const chipN = (await row.locator('td .mchip .chip-n').first().textContent({ timeout: 5000 }).catch(() => '?')).trim();
+      const cellLabel = await row.locator('td.td-mofa').first().getAttribute('data-label').catch(() => '');
+      const [dl] = await Promise.all([pc.waitForEvent('download', { timeout: 6000 }), pc.locator('[data-testid="export-csv"]').click()]);
+      const file = path.join(SHOTS_DIR, `trip-export-mac-${out.length}.csv`);
+      await dl.saveAs(file);
+      const { rows, col } = readCsv(file);
+      const r = rows.find((x) => x[col.iso2] === iso);
+      const csv = ['mofa_status', 'mofa_reason', 'mofa_source', 'mofa_level', 'mofa_level_max', 'mofa_scope'].map((k) => r[col[k]]).join('|');
+      const jp = rows.find((x) => x[col.iso2] === 'JP');
+      const gl = rows.find((x) => x[col.iso2] === 'GL');
+      const wide = wideCard || await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      await ctx.close();
+      const others = jp[col.mofa_status] === 'ok' && jp[col.mofa_source] === 'mofa' && gl[col.mofa_status] === 'not_listed' && gl[col.mofa_reason] === '';
+      const ok = mode === 'intact'
+        ? /陸委會|MAC/.test(kicker) && bigN === String(level) && !notes.some((n) => n.startsWith('card-mac-missing')) && chipN === String(level) && csv === `ok||mac|${level}|${level}|national`
+        : /陸委會|MAC/.test(kicker) && bigN === '–' && /^(無法判定|Cannot be determined)$/.test(bigT) && notes.length === 1 && notes[0].startsWith('card-mac-missing|')
+          && /陸委會的旅遊警示資料中缺少此地，無法判定燈號（不代表沒有警示）|Mainland Affairs Council travel warning data has no entry for this destination/.test(notes[0])
+          && !/外交部|MOFA/.test(cardText) && /^https:\/\/www\.mac\.gov\.tw\//.test(link || '') && chip !== '?' && /^(無法判定|Cannot be determined)$/.test(chip) && chipN === '–'
+          && /陸委會|MAC/.test(cellLabel || '') && csv === 'unknown|mac_entry_missing|mac|||'
+          && /^無法判定：陸委會資料中缺少此地/.test(r[col.mofa_status_zh]) && /^Cannot be determined: no entry in the Mainland Affairs Council data/.test(r[col.mofa_status_en]) && r[col.mofa_source_checked_at] === '';
+      if (!ok || !others || wide) bad.push({ iso, lang, width, mode, kicker, bigN, bigT, notes, link, chip, chipN, cellLabel, csv, zh: r[col.mofa_status_zh], others, wide });
+      out.push(`${iso} ${mode}/${lang}@${width}: "${bigT}", chip "${chip}", CSV ${csv}`);
+    }
+    assert(!bad.length, JSON.stringify(bad));
+    return out.join(' · ');
+  });
+
+  // Round 8 (#46 #56): a simulated Taiwan CDC degradation that reaches only one of the two copies of the download
+  // record (meta.json sources.alerts + `degraded`, alerts.json `source`) was judged by the other copy alone: New
+  // Zealand (no row) was exported "not_listed", level 0, freshness "current". The copy that vouches for less decides.
+  await check('#46 r8 CSV download under a simulated CDC degradation (only alerts.json\'s own record degraded; meta.json `degraded` as a string / without a record; own record ok "true") → never "current": stale 0 of the older download, or unknown and empty; control: one consistent publish → current 0', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
+    const t8 = (ms) => `${new Date(ms + 8 * 3600e3).toISOString().slice(0, 19)}+08:00`;
+    const T = Date.parse('2026-03-02T12:00:00+08:00');
+    const H = 3600e3;
+    const good = () => ({ url: real.sources.alerts.url, rows: 1, fetched_at: t8(T - H), attempted_at: t8(T - H - 4000), ok: true, degraded: false });
+    const own = (r) => ({ fetched_at: r.fetched_at, attempted_at: r.attempted_at, ok: r.ok, degraded: r.degraded });
+    const badRec = () => ({ ...good(), fetched_at: t8(T - 72 * H), attempted_at: t8(T - H), ok: false, degraded: true });
+    // [label, lang, width, meta.json sources.alerts (null = none), meta.json degraded, alerts.json source, expected]
+    const CASES = [
+      ['control: one consistent publish', 'zh', 390, good(), [], own(good()), 'not_listed[0,0,0,0] current/'],
+      ['only alerts.json carries the degraded record', 'en', 320, good(), [], own(badRec()), 'not_listed[0,0,0,0] stale/refresh_failed'],
+      ['alerts.json source.degraded true, meta.json fine', 'zh', 320, good(), [], { ...own(good()), degraded: true }, 'not_listed[0,0,0,0] stale/refresh_failed'],
+      ['meta.json degraded is the string "alerts"', 'en', 390, good(), 'alerts', own(good()), 'not_listed[0,0,0,0] stale/refresh_failed'],
+      ['meta.json lists alerts but has no record of it', 'zh', 390, null, ['alerts'], own(good()), 'not_listed[0,0,0,0] stale/refresh_failed'],
+      ['alerts.json source.ok is "true", meta.json fine', 'en', 320, good(), [], { ...own(good()), ok: 'true' }, 'unknown[,,,] unknown/download_unconfirmed'],
+    ];
+    const out = [];
+    const bad = [];
+    for (const [label, lang, width, rec, degraded, source, want] of CASES) {
+      const ctx = await context.browser().newContext({ ...PHONE, viewport: { width, height: width === 320 ? 640 : 844 }, timezoneId: 'Asia/Taipei', acceptDownloads: true });
+      const pc = await ctx.newPage();
+      await pc.clock.install({ time: new Date(T) });
+      const sources = { ...real.sources, epidemics: good() };
+      if (rec) sources.alerts = rec; else delete sources.alerts;
+      const meta = { ...real, generated_at: t8(T - 5 * 60e3), degraded, sources };
+      await pc.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+      await pc.route('**/data/alerts.json*', async (r) => {
+        const res = await r.fetch();
+        const a = await res.json();
+        delete a.countries.NZ;
+        a.country_count = Object.keys(a.countries).length;
+        a.generated_at = t8(T - 30 * 60e3);
+        a.source = source;
+        await r.fulfill({ response: res, json: a });
+      });
+      await pc.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}#NZ`, { waitUntil: 'load' });
+      await pc.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await pc.waitForSelector('.rate-cdc', { timeout: 10000 });
+      const cardText = (await pc.locator('.rate-cdc').first().textContent()).replace(/\s+/g, ' ');
+      const big = (await pc.locator('.rate-cdc .big-n').first().textContent()).trim();
+      const bigT = (await pc.locator('.rate-cdc .big-t').first().textContent()).trim();
+      await pc.keyboard.press('Escape').catch(() => {});
+      await showView(pc, 'all', { tap: true });
+      const [dl] = await Promise.all([pc.waitForEvent('download', { timeout: 6000 }), pc.locator('[data-testid="export-csv"]').click()]);
+      const name = dl.suggestedFilename();
+      const file = path.join(SHOTS_DIR, `trip-export-r8-${out.length}.csv`);
+      await dl.saveAs(file);
+      const { rows, col } = readCsv(file);
+      const nz = rows.find((r) => r[col.iso2] === 'NZ');
+      const wide = await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      await ctx.close();
+      const lv = ['cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background'].map((k) => nz[col[k]]).join(',');
+      const csv = `${nz[col.cdc_status]}[${lv}] ${nz[col.cdc_freshness]}/${nz[col.cdc_reason]}`;
+      const page1 = want.endsWith('current/') ? big === '0' && !/舊資料|older data|無法判定|cannot be determined/i.test(bigT + cardText) && /-2026-03-02\.csv$/.test(name)
+        : want.startsWith('unknown') ? big === '–' && /等級無法判定|Level cannot be determined/.test(cardText) && /-cdc-unknown\.csv$/.test(name)
+          : big === '0' && /舊資料中無建議|No notice in older data/.test(bigT) && /-cdc-stale\.csv$/.test(name);
+      if (csv !== want || !page1 || wide) bad.push({ label, lang, width, csv, big, bigT, name, card: cardText.slice(0, 140), wide });
+      out.push(`${label}/${lang}@${width}: card "${bigT}", CSV ${csv}, ${name}`);
     }
     assert(!bad.length, JSON.stringify(bad));
     return out.join(' · ');

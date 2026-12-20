@@ -80,9 +80,11 @@ function mofaBlock(d, model) {
     // a place WITHOUT an entry is "not listed" only when warnings.json's own download record vouches for the file
     // (util.js mofaAbsence, the rule of the quick check and the CSV); a past successful download dates it; with no
     // successful download on record, or no warnings.json at all, it cannot be determined — never "not listed"
-    const gone = model.warnings ? mofaAbsence(model.warnings) : null;
+    // CN / HK / MO (Mainland Affairs Council): a missing entry is a gap in that hand-kept list — unknown, MAC's link
+    const gone = model.warnings ? mofaAbsence(model.warnings, Date.now(), d.iso) : null;
     const note = (id, text) => h('p', { class: 'rate-note', 'data-testid': id, text });
-    if (!gone) block.append(big('m', null, t('mofa_unknown')), note('card-mofa-nodata', t('card_no_mofa_data')));
+    if (!gone) block.append(big('m', null, t('mofa_unknown')), note('card-mofa-nodata', t(mac ? 'card_no_mac_data' : 'card_no_mofa_data')));
+    else if (mac) block.append(big('m', null, t('mofa_unknown')), note('card-mac-missing', t('card_mac_missing')));
     else if (gone.absence === 'unknown') {
       block.append(big('m', null, t('card_mofa_unconfirmed')),
         note('card-mofa-unconfirmed', t(gone.why === 'future' ? 'card_mofa_future_note' : 'card_mofa_unconfirmed_note')));
@@ -90,7 +92,8 @@ function mofaBlock(d, model) {
       block.append(big('m', null, t('card_mofa_dated_big')),
         note('card-mofa-dated', t('card_mofa_none_dated', { time: fmtStamp(new Date(gone.at).toISOString()) || t('stamp_unknown') })));
     } else block.append(big('m', null, t('mofa_nolist_full')), note('card-mofa-none', t('card_no_mofa')));
-    block.append(extLink('https://www.boca.gov.tw/sp-trwa-list-1.html', t('foot_boca'), 'ext rate-link'));
+    block.append(mac ? extLink(model.warnings?.sources?.mac?.url || 'https://www.mac.gov.tw/', t('card_link_mac'), 'ext rate-link')
+      : extLink('https://www.boca.gov.tw/sp-trwa-list-1.html', t('foot_boca'), 'ext rate-link'));
     return block;
   }
   const lv = d.mofa;

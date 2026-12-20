@@ -4502,6 +4502,65 @@ async function run(browser) {
     return '5 unconfirmed records (zh/en): card + search "level unknown", officer home + board filter paused, no count; news filter paused; reused → dated + filtered; fresh → plain; epidemics plain / dated / unknown ×2; future flight snapshot: no "no flights", L2 "—"';
   });
 
+  // #41 r8: CN / HK / MO are rated by the Mainland Affairs Council (a hand-kept list of these three), not by MOFA. With
+  // the entry missing the card used to fall under MOFA's title and MOFA's download record ("MOFA has issued no warning")
+  // and link to MOFA. It is a gap in the MAC list: MAC's title, "cannot be determined", MAC's link; the same when the
+  // entry is there under another source. With its MAC entry the card shows MAC's level as before.
+  await check('#41 r8 quick check: Hong Kong / Macao / mainland China without their MAC entry → MAC title, "cannot be determined", MAC link, never MOFA\'s "none" (zh + en, 320 + 390 px); with the entry → MAC level', async () => {
+    const real = await (await fetch(new URL('data/warnings.json', BASE_URL))).json();
+    assert(['CN', 'HK', 'MO'].every((k) => real.countries[k]?.source === 'mac'), 'the repo data must carry the three MAC entries');
+    const out = [];
+    const bad = [];
+    let v = 0;
+    for (const [lang, width] of [['zh-Hant', 390], ['en', 320]]) {
+      const ctx = await page.context().browser().newContext({ viewport: { width, height: width === 320 ? 640 : 844 }, hasTouch: true, isMobile: true });
+      let mode = 'missing';
+      let gone = 'HK';
+      await ctx.route('**/data/warnings.json*', (r) => {
+        // a MOFA download an hour ago, one publish: MOFA's record is as good as it gets
+        const d = { ...real, generated_at: t8(Date.now()), sources: { ...real.sources, mofa: { ...real.sources.mofa, fetched_at: t8(Date.now() - 3600000), ok: true } }, countries: { ...real.countries } };
+        if (mode === 'missing') delete d.countries[gone];
+        else if (mode === 'other-source') d.countries[gone] = { ...real.countries[gone], source: 'mofa', level: 0, max_level: 0 };
+        return jsonRoute(d)(r);
+      });
+      const pm = await ctx.newPage();
+      const errs = [];
+      pm.on('pageerror', (e) => errs.push(e.message));
+      const card = async (iso) => {
+        await pm.goto(new URL(`m.html?lang=${lang}&v=mac${v++}#/c/${iso}`, BASE_URL).href, { waitUntil: 'load' });
+        await pm.waitForSelector('[data-testid="card-wl"] .c-level, [data-testid="card-wl"] .m-fail', { timeout: 15000 });
+        return pm.evaluate(() => {
+          const b = document.querySelector('[data-testid="card-wl"]');
+          const miss = b.querySelector('[data-testid="wl-mac-missing"]');
+          return { src: b.dataset.src, title: b.querySelector('h3').textContent.trim(), miss: !!miss, other: !!b.querySelector('[data-testid="wl-unknown"], [data-testid="wl-dated"]'),
+            badge: b.querySelector('.c-level .badge')?.textContent || '', text: b.textContent.replace(/\s+/g, ' '), link: miss?.querySelector('a')?.href || '',
+            wide: document.documentElement.scrollWidth > innerWidth + 1 };
+        });
+      };
+      for (gone of ['HK', 'MO', 'CN']) {
+        for (mode of ['missing', 'other-source']) {
+          const c = await card(gone);
+          const ok = c.src === 'mac' && /陸委會|MAC|Mainland Affairs Council/.test(c.title) && c.miss && !c.other && !c.badge
+            && /陸委會的旅遊警示資料中缺少此地，不代表沒有警示|Mainland Affairs Council data has no entry for it; this does not mean there is none/.test(c.text)
+            && !/外交部|MOFA|未發布|None issued/.test(c.text) && /^https:\/\/www\.mac\.gov\.tw\//.test(c.link) && !c.wide;
+          if (!ok) bad.push({ lang, width, gone, mode, ...c, text: c.text.slice(0, 200) });
+          out.push(`${gone} ${mode}/${lang}@${width}: ${c.miss ? 'cannot be determined' : c.badge || '?'} (${c.src})`);
+        }
+      }
+      // controls: with its entry Hong Kong shows the MAC level; a place MOFA does not list is still MOFA's "none"
+      mode = 'intact';
+      const hk = await card('HK');
+      if (hk.src !== 'mac' || hk.miss || !hk.badge || hk.wide) bad.push({ lang, width, control: 'HK intact', ...hk, text: hk.text.slice(0, 160) });
+      const gl = await card('GL');
+      if (gl.src !== 'mofa' || gl.miss || gl.other || !/未發布|None/.test(gl.badge)) bad.push({ lang, width, control: 'GL', ...gl, text: gl.text.slice(0, 160) });
+      out.push(`HK intact/${lang}: ${hk.badge} (${hk.src}); GL: ${gl.badge} (${gl.src})`);
+      assert(!errs.length, errs[0]);
+      await ctx.close();
+    }
+    assert(!bad.length, JSON.stringify(bad));
+    return out.join(' · ');
+  });
+
   // #41 (MOFA on the quick check): warnings.json carries its own download record (sources.mofa). A place WITHOUT an
   // entry reads "no warning issued" only when that record is trusted; a record that shows an older successful download
   // dates the sentence; a record that shows none (ok missing / not a boolean, no time, a time later than this device's

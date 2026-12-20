@@ -1,5 +1,5 @@
 // trip.html data layer: fetch helpers, link/level validation and the per-destination model.
-import { clean, todayTaipei, cdcSourceState, alertsFreshness, mofaAbsence } from './util.js';
+import { clean, todayTaipei, cdcSourceState, alertsFreshness, mofaAbsence, warningEntry, MAC_ISO } from './util.js';
 
 export async function getJSON(url) {
   const r = await fetch(url, { cache: 'no-cache' });
@@ -106,13 +106,17 @@ export function buildModel({ warnings, alerts, countries, meta, state = {}, now 
   const dests = new Map();
   for (const iso of new Set([...Object.keys(W), ...Object.keys(A), ...Object.keys(C)])) {
     if (!ISO_RE.test(iso) || SKIP.has(iso)) continue;
-    const w = obj(W[iso]);
+    // CN / HK / MO are rated only by their Mainland Affairs Council entry; without it the source is still MAC and the
+    // rating unknown — MOFA's list and download record say nothing about them
+    const macPlace = MAC_ISO.has(iso);
+    const w = warningEntry(warnings, iso);
     const a = obj(A[iso]);
     const c = obj(C[iso]);
     const nameZh = tidyName(w?.name_zh || a?.name_zh || c?.zh || c?.en || iso);
     const nameEn = tidyName(w?.name_en || a?.name_en || c?.en || nameZh);
     let region = 'Other';
-    if (w) region = w.source === 'mac' ? 'AsiaPacific' : (REGIONS.includes(w.region) ? w.region : 'Other');
+    if (macPlace || w?.source === 'mac') region = 'AsiaPacific';
+    else if (w) region = REGIONS.includes(w.region) ? w.region : 'Other';
     const mofa = w ? mofaLv(w.level) : null;
     const mofaMax = w ? mofaLv(w.max_level) : null;
     const areas = Array.isArray(w?.areas) ? w.areas.filter(obj) : [];
@@ -121,9 +125,9 @@ export function buildModel({ warnings, alerts, countries, meta, state = {}, now 
     dests.set(iso, {
       iso, nameZh, nameEn, region, w, a, c,
       listed: !!(w || a),
-      source: w?.source === 'mac' ? 'mac' : 'mofa',
+      source: macPlace || w?.source === 'mac' ? 'mac' : 'mofa',
       mofa, mofaMax,
-      mofaUnknown: !w && mofaGone === 'unknown',
+      mofaUnknown: !w && (macPlace || mofaGone === 'unknown'),
       // nationwide level is lower than an area's (or only areas are rated)
       partial: !!w && mofaMax != null && mofaMax > (mofa ?? 0),
       areas,

@@ -496,6 +496,10 @@ export default {
   card_mofa_future_note: '外交部旅遊警示資料的時間晚於本裝置時鐘，無法確認此地是否列入（請檢查裝置時間）；請以外交部領事事務局網站為準。',
   card_mofa_dated_big: '舊資料中未列出',
   card_mofa_none_dated: ({ time }) => `依 ${time} 的資料，外交部國外旅遊警示分級表未列出此地；資料不是最新，可能已變動，請以外交部領事事務局網站為準。`,
+  // CN / HK / MO are rated by the Mainland Affairs Council: a missing entry is unknown, never "not listed by MOFA"
+  card_mac_missing: '陸委會的旅遊警示資料中缺少此地，無法判定燈號（不代表沒有警示）；請以陸委會網站為準。',
+  card_no_mac_data: '陸委會旅遊警示資料暫時無法載入。',
+  csv_rs_mac_entry_missing: '陸委會資料中缺少此地（中國大陸、香港、澳門由陸委會發布，不看外交部分級表）',
   csv_rs_mofa_fetch_too_old: '外交部資料最後一次成功下載已超過 26 小時，可能不是最新',
   // #62: a local CDC notice listed only by its area code (no area name)
   card_area_unnamed: '未具名地區',

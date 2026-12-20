@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   alertsFreshness, alertsUsable, alertsShapeOk, cdcSourceState, cdcRecordCheck, CDC_CLOCK_SKEW_MIN, cdcDatasetAbsence, mofaAbsence, isoTime, parseDay,
+  degradedLists, warningEntry,
 } from '../web/js/util.js';
 import { cdcFreshness, csvFileName, csvRows, CSV_COLUMNS, isoTaipei, mofaListing } from '../web/js/trip-csv.js';
 import { buildModel } from '../web/js/trip-data.js';
@@ -366,6 +367,129 @@ function mofaCsv(w, now) {
     check('r7 MOFA CSV: record later than its own file', older.status === 'unknown' && older.reason === 'download_unconfirmed', JSON.stringify(older));
     check('r7 MOFA CSV: file without a publish time', noGen.status === 'unknown' && noGen.reason === 'download_unconfirmed', JSON.stringify(noGen));
     check('r7 MOFA CSV: one publish', one.status === 'not_listed' && one.reason === '' && one.checked === t8(NOW - H), JSON.stringify(one));
+  }
+}
+// Round 8 (#41 #46 #56): every signal of a degraded Taiwan CDC source counts. One publish writes the same download
+// record in meta.json (sources.alerts, and the `degraded` list) and in alerts.json (`source`). A simulated degradation
+// that touched only one of them — the list without the record, the file's own record, a list in another shape — was
+// judged by the other alone: a place without a row was "none" on the pages and "not_listed", level 0, freshness
+// "current" in the CSV. Now the record that vouches for LESS decides, and anything in `degraded` that cannot be read
+// as "this source is fine" marks it reused.
+{
+  const bad = () => ({ url: 'https://www.cdc.gov.tw/x', fetched_at: t8(NOW - 72 * H), attempted_at: t8(NOW - H), ok: false, degraded: true });
+  const A = (source, extra = {}) => ({ ...alertsDoc(true), ...(source === undefined ? {} : { source }), ...extra });
+  const Mt = (r, extra = {}) => ({ generated_at: t8(NOW - 30 * M), sources: r ? { alerts: r, epidemics: good() } : { epidemics: good() }, ...extra });
+  const warn = { generated_at: t8(NOW - 30 * M), regions: {}, levels: {}, sources: { mofa: { fetched_at: t8(NOW - H), ok: true } },
+    countries: { NZ: { source: 'mofa', region: 'AsiaPacific', name_zh: '紐西蘭', name_en: 'New Zealand', level: 0, max_level: 0 } } };
+  const col = (r, c) => String(r[CSV_COLUMNS.indexOf(c)]);
+  const verdict = (meta, a) => {
+    const m = buildModel({ warnings: warn, alerts: a, countries: {}, meta, state: {}, now: NOW });
+    const nz = Object.fromEntries(csvRows(m.list, { warnings: m.warnings, alerts: m.alerts, meta: m.meta, state: m.state, now: NOW }).map((x) => [x[1], x])).NZ;
+    const f = alertsFreshness(meta, a, NOW);
+    return { page: f.absence, trusted: f.trusted, status: col(nz, 'cdc_status'), lv: ['cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background'].map((c) => col(nz, c)).join(','),
+      fresh: col(nz, 'cdc_freshness'), reason: col(nz, 'cdc_reason'), fetched: col(nz, 'cdc_fetched_at'), url: col(nz, 'cdc_source_url'), name: csvFileName('x', meta, NOW, a), big: m.dests.get('NZ').cdc };
+  };
+  // [name, meta.json, alerts.json, page absence, CSV freshness/reason]
+  const DEG = [
+    ['a real degraded publish (both files)', Mt(bad(), { degraded: ['alerts'] }), A(bad()), 'dated', 'stale/refresh_failed'],
+    ['listed in meta.degraded, the record says ok', Mt(good(), { degraded: ['alerts'] }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['listed in meta.degraded, meta.json has no record of it', Mt(null, { degraded: ['alerts'] }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['listed, meta.json has no sources at all', { generated_at: t8(NOW), degraded: ['alerts'] }, A(good()), 'dated', 'stale/refresh_failed'],
+    ['meta.degraded is the string "alerts"', Mt(good(), { degraded: 'alerts' }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['meta.degraded is true', Mt(good(), { degraded: true }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['meta.degraded is { alerts: true }', Mt(good(), { degraded: { alerts: true } }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['meta.degraded lists "Alerts"', Mt(good(), { degraded: ['Alerts'] }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['meta.degraded lists a name that is no source ("cdc")', Mt(good(), { degraded: ['cdc'] }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['meta.degraded lists a non-string', Mt(good(), { degraded: [1] }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['meta.json fine, alerts.json carries the degraded record', Mt(good(), { degraded: [] }), A(bad()), 'dated', 'stale/refresh_failed'],
+    ['meta.json fine, alerts.json source.degraded true', Mt(good(), { degraded: [] }), A({ ...good(), degraded: true }), 'dated', 'stale/refresh_failed'],
+    ['meta.json fine, alerts.json source.ok false', Mt(good(), { degraded: [] }), A({ ...good(), ok: false }), 'dated', 'stale/refresh_failed'],
+    ['meta.json fine, alerts.json source.ok "true"', Mt(good(), { degraded: [] }), A({ ...good(), ok: 'true' }), 'unknown', 'unknown/download_unconfirmed'],
+    ['meta.json fine, alerts.json source without times', Mt(good(), { degraded: [] }), A({ ok: true }), 'unknown', 'unknown/fetch_time_unknown'],
+    ['meta.json fine, alerts.json source is not a record', Mt(good(), { degraded: [] }), A('ok'), 'unknown', 'unknown/download_unconfirmed'],
+    ['meta.json fine, alerts.json source tells of a download after the file', Mt(good(), { degraded: [] }), A({ ...good(), fetched_at: t8(NOW - 10 * M), attempted_at: t8(NOW - 11 * M) }), 'unknown', 'unknown/download_unconfirmed'],
+    ['meta.json fine, alerts.json source 30 h old', Mt(good(), { degraded: [] }), A({ ...good(), fetched_at: t8(NOW - 30 * H), attempted_at: t8(NOW - 30 * H - 10e3) }), 'dated', 'stale/fetch_too_old'],
+    ['meta.json fine, alerts.json says degraded: true', Mt(good(), { degraded: [] }), A(good(), { degraded: true }), 'dated', 'stale/refresh_failed'],
+    ['meta.json degraded, alerts.json source fine', Mt(bad(), { degraded: ['alerts'] }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['meta.json record degraded, list empty', Mt({ ...good(), degraded: true }, { degraded: [] }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['meta.json of a later download and listed, alerts.json source fine', Mt({ ...good(), fetched_at: t8(NOW - 5 * M), attempted_at: t8(NOW - 6 * M) }, { degraded: ['alerts'] }), A(good()), 'dated', 'stale/refresh_failed'],
+    ['no meta.json, alerts.json carries the degraded record', null, A(bad()), 'dated', 'stale/refresh_failed'],
+    ['never downloaded (fetched_at null)', Mt({ fetched_at: null, attempted_at: t8(NOW - H), ok: false, degraded: true }, { degraded: ['alerts'] }), A({ fetched_at: null, attempted_at: t8(NOW - H), ok: false, degraded: true }), 'unknown', 'unknown/fetch_time_unknown'],
+  ];
+  for (const [name, meta, a, page, fr] of DEG) {
+    const v = verdict(meta, a);
+    const dated = page === 'dated';
+    check(`r8 degraded: ${name}`, !v.trusted && v.page === page && `${v.fresh}/${v.reason}` === fr && v.fresh !== 'current'
+      && (dated ? v.status === 'not_listed' && v.lv === '0,0,0,0' && v.big === 0 && /-cdc-stale\.csv$/.test(v.name)
+        : v.status === 'unknown' && v.lv === ',,,' && v.big === null && /-cdc-unknown\.csv$/.test(v.name)), JSON.stringify(v));
+    // an empty file under any of these is no evidence of "no notices": the levels are unusable
+    check(`r8 degraded: ${name}: empty file not usable`, !alertsUsable(meta, { ...a, countries: {}, country_count: 0 }, NOW), 'usable');
+  }
+  // controls: one consistent publish is current; another source's degradation does not touch the levels
+  for (const [name, meta, a] of [
+    ['one publish', Mt(good(), { degraded: [] }), A(good())],
+    ['no `degraded` list', Mt(good()), A(good())],
+    ['degraded: null / false', Mt(good(), { degraded: null }), A(good(), { degraded: false })],
+    ['only epidemics and flights listed', { generated_at: t8(NOW - 30 * M), sources: { alerts: good(), epidemics: bad(), flights: { ok: false } }, degraded: ['epidemics', 'flights'] }, A(good())],
+    ['an older alerts.json without its own record', Mt(good(), { degraded: [] }), A(undefined)],
+    ['no meta.json, alerts.json source fine', null, A(good())],
+  ]) {
+    const v = verdict(meta, a);
+    check(`r8 control: ${name}`, v.trusted && v.page === 'none' && v.status === 'not_listed' && v.lv === '0,0,0,0' && v.fresh === 'current' && v.reason === '' && /-2026-12-20\.csv$/.test(v.name), JSON.stringify(v));
+  }
+  // the source URL of the CSV does not depend on which copy of the record decided
+  check('r8 CSV url when the file\'s own record decides', verdict(Mt(good(), { degraded: [] }), A(bad())).url === 'https://www.cdc.gov.tw/x' && verdict(Mt(good(), { degraded: [] }), A(bad())).fetched === t8(NOW - 72 * H), JSON.stringify(verdict(Mt(good(), { degraded: [] }), A(bad()))));
+  // the list itself
+  const L = (degraded, sources = { alerts: {}, epidemics: {}, flights: {} }) => degradedLists({ sources, degraded }, 'alerts');
+  check('r8 degradedLists', !L(undefined) && !L(null) && !L(false) && !L([]) && !L(['epidemics', 'flights']) && L(['alerts']) && L(['epidemics', 'alerts'])
+    && L(' alerts ') && L(true) && L({}) && L(0) && L('') && L(['ALERTS']) && L([' alerts']) && L(['cdc']) && L([null]) && L([['alerts']])
+    && L(['epidemics'], null) && !degradedLists(null, 'alerts') && !degradedLists({}, 'alerts'), 'see cases');
+  // the stamp and the outbreak news read the same list
+  check('r8 stamp: degraded "alerts" as a string', cdcSourceState(Mt(good(), { degraded: 'alerts' }), NOW).degraded && cdcSourceState(Mt(good(), { degraded: 'alerts' }), NOW).failed, '');
+  check('r8 stamp: control', !cdcSourceState(Mt(good(), { degraded: [] }), NOW).failed, '');
+  check('r8 epidemics: list in another shape', cdcDatasetAbsence(Mt(good(), { degraded: true }), 'epidemics', NOW).absence === 'dated'
+    && cdcDatasetAbsence(Mt(good(), { degraded: ['Epidemics'] }), 'epidemics', NOW).absence === 'dated' && cdcDatasetAbsence(Mt(good(), { degraded: ['alerts'] }), 'epidemics', NOW).absence === 'none', '');
+}
+// Round 8 (#41): CN / HK / MO are rated by the Mainland Affairs Council (a hand-kept list of exactly these three), not
+// by MOFA. One of them WITHOUT its MAC entry used to fall under MOFA's title and MOFA's download record ("MOFA lists
+// no warning for this destination" / "not listed by MOFA"). It is a gap in the MAC list: unknown, under MAC's name.
+{
+  const mofaRec = { fetched_at: t8(NOW - H), ok: true };
+  const W = (countries) => ({ generated_at: t8(NOW - 30 * M), regions: {}, levels: {}, sources: { mofa: mofaRec, mac: { url: 'https://www.mac.gov.tw/x', confirmed: '2026-02-02', manual: true } }, countries });
+  const hk = { source: 'mac', region: 'AsiaPacific', name_zh: '香港', name_en: 'Hong Kong', level: 3, max_level: 3, date: '2026-02-02' };
+  const jp = { source: 'mofa', region: 'AsiaPacific', name_zh: '日本', name_en: 'Japan', level: 1, max_level: 1 };
+  const full = { ...alertsDoc(true), countries: { JP: { alerts: [{ level: 2, disease: 'x' }], max_level: 2 }, HK: { alerts: [{ level: 1, disease: 'y' }], max_level: 1 }, CN: { alerts: [{ level: 1, disease: 'y' }], max_level: 1 }, MO: { alerts: [{ level: 1, disease: 'y' }], max_level: 1 } }, country_count: 4 };
+  const meta = { generated_at: t8(NOW - 30 * M), sources: { alerts: good() }, degraded: [] };
+  const col = (r, c) => String(r[CSV_COLUMNS.indexOf(c)]);
+  const run = (countries) => {
+    const m = buildModel({ warnings: W(countries), alerts: full, countries: {}, meta, state: {}, now: NOW });
+    const rows = Object.fromEntries(csvRows(m.list, { warnings: m.warnings, alerts: m.alerts, meta: m.meta, state: m.state, now: NOW }).map((x) => [x[1], x]));
+    const pick = (iso) => ({ d: m.dests.get(iso), csv: ['mofa_status', 'mofa_reason', 'mofa_source', 'mofa_level', 'mofa_level_max', 'mofa_scope', 'mofa_source_checked_at'].map((c) => col(rows[iso], c)).join('|'),
+      zh: col(rows[iso], 'mofa_status_zh'), en: col(rows[iso], 'mofa_status_en') });
+    return { m, pick };
+  };
+  for (const iso of ['HK', 'CN', 'MO']) {
+    for (const [how, entry] of [['missing', undefined], ['has an entry of another source', { ...hk, source: 'mofa' }], ['has an entry without a source', { level: 0, max_level: 0 }], ['entry is not an object', 'x']]) {
+      const countries = { JP: jp, ...(entry === undefined ? {} : { [iso]: entry }) };
+      const { pick } = run(countries);
+      const x = pick(iso);
+      check(`r8 MAC ${iso} ${how}: model`, x.d.w === null && x.d.source === 'mac' && x.d.mofaUnknown === true && x.d.mofa === null && x.d.region === 'AsiaPacific', JSON.stringify({ w: x.d.w, source: x.d.source, u: x.d.mofaUnknown, r: x.d.region }));
+      check(`r8 MAC ${iso} ${how}: CSV`, x.csv === 'unknown|mac_entry_missing|mac||||' && /^無法判定：陸委會資料中缺少此地/.test(x.zh) && /^Cannot be determined: no entry in the Mainland Affairs Council data/.test(x.en) && !/外交部資料|MOFA download/.test(x.zh + x.en), JSON.stringify(x));
+      const a = mofaAbsence(W(countries), NOW, iso);
+      check(`r8 MAC ${iso} ${how}: absence`, a.absence === 'unknown' && a.why === 'mac' && warningEntry(W(countries), iso) === null, JSON.stringify(a));
+      // a place MOFA does rate, and one it does not list, on the same data are judged by MOFA's record as before
+      check(`r8 MAC ${iso} ${how}: others`, pick('JP').csv.startsWith('ok||mofa|1|1|national|') && mofaAbsence(W(countries), NOW, 'GL').absence === 'none', pick('JP').csv);
+    }
+  }
+  // controls: the MAC entry is there → its level, source "mac", the confirmed day; a missing warnings.json is "unavailable"
+  const ok = run({ JP: jp, HK: hk }).pick('HK');
+  check('r8 MAC control: HK with its MAC entry', ok.d.w && ok.d.source === 'mac' && ok.d.mofaUnknown === false && ok.csv === 'ok||mac|3|3|national|2026-02-02', JSON.stringify(ok.csv));
+  check('r8 MAC control: warningEntry', warningEntry(W({ HK: hk, JP: jp }), 'HK') === W({ HK: hk }).countries.HK || warningEntry(W({ HK: hk, JP: jp }), 'HK')?.level === 3, '');
+  check('r8 MAC control: MOFA place keeps a plain entry', warningEntry(W({ JP: jp }), 'JP')?.level === 1 && warningEntry(W({ JP: jp }), 'KR') === null && warningEntry(null, 'JP') === null, '');
+  {
+    const m = buildModel({ warnings: null, alerts: full, countries: {}, meta, state: { warnings: 'load_failed' }, now: NOW });
+    const r = Object.fromEntries(csvRows(m.list, { warnings: m.warnings, alerts: m.alerts, meta: m.meta, state: m.state, now: NOW }).map((x) => [x[1], x])).HK;
+    check('r8 MAC: no warnings.json', col(r, 'mofa_status') === 'unavailable' && col(r, 'mofa_reason') === 'warnings_load_failed' && m.dests.get('HK').source === 'mac' && m.dests.get('HK').mofaUnknown, col(r, 'mofa_status'));
   }
 }
 // the record check on its own: a non-object record never vouches
