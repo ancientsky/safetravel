@@ -3,8 +3,11 @@
 // browser code: util.js alertsFreshness / alertsUsable / cdcSourceState and trip-csv.js cdcFreshness / csvFileName.
 // No browser, fixed clock: node tests/cdc-trust.test.mjs
 import assert from 'node:assert/strict';
-import { alertsFreshness, alertsUsable, cdcSourceState, cdcRecordCheck, CDC_CLOCK_SKEW_MIN, cdcDatasetAbsence, mofaAbsence } from '../web/js/util.js';
-import { cdcFreshness, csvFileName, csvRows, CSV_COLUMNS } from '../web/js/trip-csv.js';
+import { readFileSync } from 'node:fs';
+import {
+  alertsFreshness, alertsUsable, alertsShapeOk, cdcSourceState, cdcRecordCheck, CDC_CLOCK_SKEW_MIN, cdcDatasetAbsence, mofaAbsence, isoTime, parseDay,
+} from '../web/js/util.js';
+import { cdcFreshness, csvFileName, csvRows, CSV_COLUMNS, isoTaipei } from '../web/js/trip-csv.js';
 import { buildModel } from '../web/js/trip-data.js';
 
 const NOW = Date.parse('2026-12-20T12:00:00+08:00');
@@ -17,6 +20,9 @@ const alertsDoc = (full, gen = t8(NOW - 30 * M)) => ({
   countries: full ? { JP: { alerts: [{ level: 2, disease: 'x' }], max_level: 2 } } : {},
   country_count: full ? 1 : 0,
 });
+// the publish time of a file that carries record `r`: never earlier than the download it records (a real publish; a
+// file older than its record is the mismatch tested in the r7 block below)
+const genFor = (r) => t8(Math.max(NOW - 30 * M, Number.isFinite(isoTime(r?.fetched_at)) ? isoTime(r.fetched_at) : 0));
 const good = () => ({ url: 'https://www.cdc.gov.tw/x', fetched_at: t8(NOW - H), attempted_at: t8(NOW - H - 10e3), ok: true, degraded: false });
 const rec = (patch) => { const r = good(); patch(r); return r; };
 
@@ -56,8 +62,8 @@ for (const [name, r, why, csv] of CASES) {
   const meta = { generated_at: t8(NOW - 30 * M), sources: { alerts: r, epidemics: good() }, degraded: [] };
   for (const via of ['meta', 'alerts.source']) {
     const m = via === 'meta' ? meta : null;
-    const full = { ...alertsDoc(true), ...(via === 'meta' ? {} : { source: r }) };
-    const empty = { ...alertsDoc(false), ...(via === 'meta' ? {} : { source: r }) };
+    const full = { ...alertsDoc(true, genFor(r)), ...(via === 'meta' ? {} : { source: r }) };
+    const empty = { ...alertsDoc(false, genFor(r)), ...(via === 'meta' ? {} : { source: r }) };
     const f = alertsFreshness(m, empty, NOW);
     const usableEmpty = alertsUsable(m, empty, NOW);
     const usableFull = alertsUsable(m, full, NOW);
@@ -86,11 +92,16 @@ for (const [name, r, why, csv] of CASES) {
 }
 // no record at all (meta.json unreadable, alerts.json without `source`): the publication time never vouches; a
 // publication time later than the device clock is said as such
-for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 30 * M), 'unverified'], ['no record, generated_at +2 h', t8(NOW + 2 * H), 'future'],
-  ['no record, generated_at a date only', '2026-12-20', 'unverified']]) {
+for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 30 * M), 'unverified'], ['no record, generated_at +2 h', t8(NOW + 2 * H), 'future']]) {
   const f = alertsFreshness(null, alertsDoc(false, gen), NOW);
   rows.push([name, 'publish time', f.why, alertsUsable(null, alertsDoc(false, gen), NOW) ? 'EMPTY USABLE ("none")' : 'empty unknown', alertsUsable(null, alertsDoc(true, gen), NOW) ? 'full shown' : 'full HIDDEN']);
   check(name, f.why === why && !f.trusted && !alertsUsable(null, alertsDoc(false, gen), NOW) && alertsUsable(null, alertsDoc(true, gen), NOW), JSON.stringify(f));
+}
+// a publish time that is only a date is not a time: the file is not a valid alerts.json at all (levels unavailable)
+{
+  const f = alertsFreshness(null, alertsDoc(false, '2026-12-20'), NOW);
+  check('no record, generated_at a date only', f.why === 'unverified' && !f.trusted && f.absence === 'unknown' && !alertsShapeOk(alertsDoc(true, '2026-12-20'))
+    && !alertsUsable(null, alertsDoc(true, '2026-12-20'), NOW), JSON.stringify(f));
 }
 // cdcSourceState flags used by the stamps (source-stamp.js, hud.js, trip.js)
 {
@@ -168,7 +179,7 @@ for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 
 // MOFA travel warnings follow the same rule through warnings.json's own record, sources.mofa (no attempted_at there)
 {
   const mrec = (patch = () => {}) => { const r = { url: 'https://www.boca.gov.tw/sp-trwa-list-1.html', rss: 'x', fetched_at: t8(NOW - H), items: 260, ok: true }; patch(r); return r; };
-  const W = (r, countries = { JP: { level: 1 } }) => ({ sources: { mofa: r }, countries });
+  const W = (r, countries = { JP: { level: 1 } }) => ({ generated_at: genFor(r), sources: { mofa: r }, countries });
   const abs = (w) => mofaAbsence(w, NOW).absence;
   const MOFA = [
     ['trusted', W(mrec()), 'none'],
@@ -184,10 +195,10 @@ for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 
     ['fetched_at a date only', W(mrec((r) => { r.fetched_at = '2026-12-20'; })), 'unknown'],
     ['fetched_at 2 h ahead of this device', W(mrec((r) => { r.fetched_at = t8(NOW + 2 * H); })), 'unknown'],
     [`fetched_at ${CDC_CLOCK_SKEW_MIN - 1} min ahead (clock tolerance)`, W(mrec((r) => { r.fetched_at = t8(NOW + (CDC_CLOCK_SKEW_MIN - 1) * 60e3); })), 'none'],
-    ['no sources.mofa', { sources: { mac: { manual: true } }, countries: { JP: { level: 1 } } }, 'unknown'],
-    ['no sources', { countries: { JP: { level: 1 } } }, 'unknown'],
+    ['no sources.mofa', { generated_at: t8(NOW), sources: { mac: { manual: true } }, countries: { JP: { level: 1 } } }, 'unknown'],
+    ['no sources', { generated_at: t8(NOW), countries: { JP: { level: 1 } } }, 'unknown'],
     ['record is a string', W('ok'), 'unknown'],
-    ['countries not an object', { sources: { mofa: mrec() }, countries: [] }, 'unknown'],
+    ['countries not an object', { generated_at: t8(NOW), sources: { mofa: mrec() }, countries: [] }, 'unknown'],
     ['empty file, trusted', W(mrec(), {}), 'none'],
     ['empty file, reused', W(mrec((r) => { r.ok = false; }), {}), 'unknown'],
     ['no warnings.json', null, 'unknown'],
@@ -195,6 +206,128 @@ for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 
   for (const [name, w, want] of MOFA) check(`mofa ${name}`, abs(w) === want, `${abs(w)} (want ${want})`);
   check('mofa future says why', mofaAbsence(W(mrec((r) => { r.fetched_at = t8(NOW + 2 * H); })), NOW).why === 'future', '');
   check('mofa dated keeps the download time', mofaAbsence(W(mrec((r) => { r.ok = false; r.fetched_at = t8(NOW - 5 * H); })), NOW).at === NOW - 5 * H, '');
+}
+// #46 r7: a time that is not a real moment never vouches. Date.parse rolls an impossible date over to a real one
+// (02-30 → 03-02, 11-31 → 12-01, 24:00 → the next day 00:00, an offset of +23:59 a day back), so a damaged download
+// time could land on "an hour ago" and turn every place without a row into "current, level 0". Each string below is
+// judged at the very clock where the old reading made it one hour old.
+{
+  // the cases every reader must agree on (also pipeline/isotime.py and the mirror script's iso_time)
+  const { cases } = JSON.parse(readFileSync(new URL('./fixtures/iso-times.json', import.meta.url), 'utf8'));
+  let n = 0;
+  for (const [v, want] of cases) {
+    const got = isoTime(v);
+    check(`isoTime ${JSON.stringify(v)}`, want === null ? Number.isNaN(got) : got === want, `${got}, want ${want}`);
+    n += 1;
+  }
+  check('isoTime cases', n > 100, String(n));
+
+  const ODD = ['2026-02-30T11:00:00+08:00', '2026-02-29T11:00:00+08:00', '2026-02-31T23:30:00+08:00', '2026-04-31T09:00:00+08:00',
+    '2026-11-31T10:00:00+08:00', '2026-12-20T24:00:00+08:00', '2026-12-20T24:00+08:00', '2026-12-31T24:00:00Z',
+    '2026-12-21T10:00:00+23:59', '2026-12-20T10:00:00-23:59', '2026-12-20T10:00:00-00:00', '2026-12-20T10:00:00+15:00'];
+  const full = (gen) => ({ generated_at: gen, levels: LEVELS, countries: { US: { max_level: 2, alerts: [{ level: 2, disease: 'x' }] } }, country_count: 1 });
+  const warn = (gen, mofa) => ({ generated_at: gen, regions: {}, levels: {}, sources: { mofa },
+    countries: { NZ: { source: 'mofa', region: 'AsiaPacific', name_zh: '紐西蘭', name_en: 'New Zealand', level: 0, max_level: 0 } } });
+  const col = (row, c) => String(row[CSV_COLUMNS.indexOf(c)]);
+  const LV = ['cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background'];
+  const nzRow = (meta, a, now) => {
+    const m = buildModel({ warnings: warn(t8(now), { fetched_at: t8(now - H), ok: true }), alerts: a, countries: {}, meta, state: {}, now });
+    const r = Object.fromEntries(csvRows(m.list, { warnings: m.warnings, alerts: m.alerts, meta: m.meta, state: m.state, now }).map((x) => [x[1], x])).NZ;
+    return { level: m.dests.get('NZ').cdc, status: col(r, 'cdc_status'), lv: LV.map((k) => col(r, k)).join(','), fresh: col(r, 'cdc_freshness'), reason: col(r, 'cdc_reason'), fetched: col(r, 'cdc_fetched_at') };
+  };
+  for (const odd of ODD) {
+    const rolled = Date.parse(odd); // what the old code read (finite for every string above in V8)
+    check(`r7 ${odd}: the lenient reader would accept it`, Number.isFinite(rolled), 'Date.parse refuses it: not a case for this table');
+    const now = (Number.isFinite(rolled) ? rolled : NOW) + H;
+    const gen = t8(now - 5 * M);
+    for (const [what, r] of [['fetched_at', { url: 'https://www.cdc.gov.tw/x', fetched_at: odd, ok: true, degraded: false }],
+      ['fetched_at and attempted_at', { url: 'https://www.cdc.gov.tw/x', fetched_at: odd, attempted_at: odd, ok: true, degraded: false }]]) {
+      for (const via of ['meta', 'alerts.source']) {
+        const meta = via === 'meta' ? { generated_at: gen, sources: { alerts: r, epidemics: r }, degraded: [] } : null;
+        const a = via === 'meta' ? full(gen) : { ...full(gen), source: r };
+        const name = `r7 ${what} ${odd} via ${via}`;
+        const f = alertsFreshness(meta, a, now);
+        check(`${name}: page`, !f.trusted && f.why === 'unverified' && f.absence === 'unknown' && Number.isNaN(f.at), JSON.stringify(f));
+        check(`${name}: an empty file is not "none"`, !alertsUsable(meta, { ...a, countries: {}, country_count: 0 }, now), 'usable');
+        const c = cdcFreshness(meta, now, a);
+        check(`${name}: CSV freshness`, c.freshness === 'unknown' && c.reason === 'fetch_time_unknown' && c.absence === 'unknown' && c.fetched === '', JSON.stringify(c));
+        check(`${name}: CSV file name`, /-cdc-unknown\.csv$/.test(csvFileName('x', meta, now, a)), csvFileName('x', meta, now, a));
+        const nz = nzRow(meta, a, now);
+        check(`${name}: CSV row of a place without a row`, nz.level === null && nz.status === 'unknown' && nz.lv === ',,,' && nz.fresh === 'unknown' && nz.fetched === '', JSON.stringify(nz));
+      }
+    }
+    // the attempt time alone is odd: the download is not confirmed
+    {
+      const r = { url: 'https://www.cdc.gov.tw/x', fetched_at: t8(now - H), attempted_at: odd, ok: true, degraded: false };
+      const meta = { generated_at: gen, sources: { alerts: r, epidemics: r }, degraded: [] };
+      const nz = nzRow(meta, full(gen), now);
+      check(`r7 attempted_at ${odd}`, nz.status === 'unknown' && nz.lv === ',,,' && nz.reason === 'download_unconfirmed', JSON.stringify(nz));
+    }
+    // the stamps, outbreak news and MOFA read the same records
+    const rr = { fetched_at: odd, ok: true, degraded: false };
+    const st = cdcSourceState({ sources: { alerts: rr, epidemics: rr } }, now);
+    check(`r7 ${odd}: stamp`, st.failed && st.unverified && st.at === null, JSON.stringify(st));
+    check(`r7 ${odd}: outbreak news`, cdcDatasetAbsence({ sources: { epidemics: rr } }, 'epidemics', now).absence === 'unknown', '');
+    check(`r7 ${odd}: MOFA`, mofaAbsence(warn(gen, { fetched_at: odd, ok: true }), now).absence === 'unknown', '');
+    // the file's own publish time is odd: not a valid alerts.json, the levels are unavailable (never 0)
+    {
+      const r = { url: 'https://www.cdc.gov.tw/x', fetched_at: t8(now - H), ok: true, degraded: false };
+      const a = full(odd);
+      check(`r7 generated_at ${odd}: file refused`, !alertsShapeOk(a) && !alertsUsable({ sources: { alerts: r } }, a, now), 'usable');
+    }
+    check(`r7 ${odd}: time cells`, isoTaipei(odd) === '', isoTaipei(odd));
+  }
+  // dates without a time: a day the calendar does not have is no day
+  for (const d of ['2026-02-30', '2026-02-29', '2026-04-31', '2026-13-01', '2026-00-10', '2026-12-00', '2026-12-32', '0000-01-01']) check(`r7 parseDay ${d}`, parseDay(d) === null, String(parseDay(d)));
+  for (const d of ['2026-02-28', '2028-02-29', '2026-12-31', '2000-02-29']) check(`r7 parseDay ${d}`, parseDay(d) instanceof Date && parseDay(d).toISOString().slice(0, 10) === d, String(parseDay(d)));
+  check('r7 parseDay of a non-string', parseDay(20261220) === null && parseDay(null) === null, '');
+
+  // a download record of a LATER download than the file on screen was published describes another file (a cached
+  // alerts.json next to a fresh meta.json, a half-copied mirror, a file with a damaged publish time): it does not
+  // vouch for this file. The file's own record does, when it fits.
+  const fresh = { url: 'https://www.cdc.gov.tw/x', fetched_at: t8(NOW - H), attempted_at: t8(NOW - H - 10e3), ok: true, degraded: false };
+  const meta = { generated_at: t8(NOW - 50 * M), sources: { alerts: fresh, epidemics: fresh }, degraded: [] };
+  const oldGen = t8(NOW - 72 * H);
+  {
+    const a = full(oldGen); // three days old, no record of its own
+    const f = alertsFreshness(meta, a, NOW);
+    check('r7 old file + fresh meta.json, no own record: page', !f.trusted && f.absence === 'unknown' && f.why === 'unverified', JSON.stringify(f));
+    check('r7 old empty file + fresh meta.json: not "none"', !alertsUsable(meta, { ...a, countries: {}, country_count: 0 }, NOW), 'usable');
+    const nz = nzRow(meta, a, NOW);
+    check('r7 old file + fresh meta.json, no own record: CSV', nz.level === null && nz.status === 'unknown' && nz.lv === ',,,' && nz.fresh === 'unknown' && nz.reason === 'download_unconfirmed', JSON.stringify(nz));
+    check('r7 old file + fresh meta.json: file name', /-cdc-unknown\.csv$/.test(csvFileName('x', meta, NOW, a)), '');
+  }
+  {
+    const own = { fetched_at: t8(NOW - 73 * H), attempted_at: t8(NOW - 73 * H), ok: true, degraded: false };
+    const a = { ...full(oldGen), source: own };
+    const f = alertsFreshness(meta, a, NOW);
+    check('r7 old file with its own record: judged by its own record', !f.trusted && f.why === 'old' && f.absence === 'dated' && f.at === NOW - 73 * H, JSON.stringify(f));
+    const nz = nzRow(meta, a, NOW);
+    check('r7 old file with its own record: CSV', nz.status === 'not_listed' && nz.lv === '0,0,0,0' && nz.fresh === 'stale' && nz.reason === 'fetch_too_old' && nz.fetched === t8(NOW - 73 * H), JSON.stringify(nz));
+  }
+  {
+    // ten minutes after a new publish: this browser still holds the previous alerts.json (6 h old, its own record)
+    const own = { fetched_at: t8(NOW - 6 * H), attempted_at: t8(NOW - 6 * H), ok: true, degraded: false };
+    const a = { ...full(t8(NOW - 5 * H)), source: own };
+    const f = alertsFreshness(meta, a, NOW);
+    check('r7 previous publish still cached: trusted by its own record', f.trusted && f.absence === 'none' && f.at === NOW - 6 * H, JSON.stringify(f));
+    check('r7 previous publish still cached: CSV', nzRow(meta, a, NOW).fetched === t8(NOW - 6 * H) && nzRow(meta, a, NOW).fresh === 'current', JSON.stringify(nzRow(meta, a, NOW)));
+  }
+  {
+    // the usual case stays as it was: both files of one publish
+    const a = { ...full(t8(NOW - 50 * M)), source: fresh };
+    check('r7 one publish: trusted', alertsFreshness(meta, a, NOW).trusted && nzRow(meta, a, NOW).status === 'not_listed' && nzRow(meta, a, NOW).lv === '0,0,0,0' && nzRow(meta, a, NOW).fresh === 'current', JSON.stringify(nzRow(meta, a, NOW)));
+    // a publish time a little earlier than the download (clocks of two steps): inside the tolerance
+    check('r7 publish time 3 min before the download: fits', alertsFreshness(meta, full(t8(NOW - H - 3 * M)), NOW).trusted, '');
+    check('r7 publish time 10 min before the download: does not fit', !alertsFreshness(meta, full(t8(NOW - H - 10 * M)), NOW).trusted, '');
+  }
+  // outbreak news and MOFA: the same condition against their own file
+  check('r7 epidemics file older than the record', cdcDatasetAbsence(meta, 'epidemics', NOW, { generated_at: oldGen, items: [] }).absence === 'unknown', '');
+  check('r7 epidemics file of the same publish', cdcDatasetAbsence(meta, 'epidemics', NOW, { generated_at: t8(NOW - 50 * M), items: [] }).absence === 'none', '');
+  check('r7 epidemics file without a publish time', cdcDatasetAbsence(meta, 'epidemics', NOW, { items: [] }).absence === 'unknown', '');
+  check('r7 MOFA record later than its own file', mofaAbsence(warn(oldGen, { fetched_at: t8(NOW - H), ok: true }), NOW).absence === 'unknown', '');
+  check('r7 MOFA file without a publish time', mofaAbsence({ sources: { mofa: { fetched_at: t8(NOW - H), ok: true } }, countries: { JP: { level: 1 } } }, NOW).absence === 'unknown', '');
+  check('r7 MOFA one publish', mofaAbsence(warn(t8(NOW - 50 * M), { fetched_at: t8(NOW - H), ok: true }), NOW).absence === 'none', '');
 }
 // the record check on its own: a non-object record never vouches
 check('null record', !cdcRecordCheck(null, NOW).trusted && !cdcRecordCheck(undefined, NOW).trusted, 'trusted');

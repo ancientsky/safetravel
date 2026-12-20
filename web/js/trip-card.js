@@ -217,7 +217,7 @@ function epiSection(d, token, model) {
     list.removeAttribute('aria-busy');
     if (!items.length) {
       // #41 r6: "no items" only from a trusted epidemics download; a past one is dated, none on record is unknown
-      const ea = cdcDatasetAbsence(model?.meta, 'epidemics');
+      const ea = cdcDatasetAbsence(model?.meta, 'epidemics', Date.now(), epi && typeof epi === 'object' ? epi : undefined);
       const text = ea.absence === 'none' ? t('card_epi_none') : ea.absence === 'dated' && Number.isFinite(ea.at)
         ? t('card_epi_none_dated', { time: fmtStamp(new Date(ea.at).toISOString()) }) : t('card_epi_none_unknown');
       list.replaceChildren(h('p', { class: 'muted', 'data-testid': 'card-epi-none', text }));

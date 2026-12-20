@@ -10,7 +10,7 @@
 // Human-readable Chinese / English label columns follow the machine columns (suffix _zh / _en).
 import zh from '../i18n/trip-zh-Hant.js';
 import en from '../i18n/trip-en.js';
-import { clean, cdcRecordCheck, ALERTS_STALE_HOURS } from './util.js';
+import { clean, cdcRecordCheck, alertsRecord, isoTime, parseDay, ALERTS_STALE_HOURS } from './util.js';
 
 export const CSV_SCHEMA = 'safetravel-trip-csv/3';
 
@@ -35,15 +35,17 @@ export const CSV_COLUMNS = [
 const SEP = ';';
 const DAY_RE = /^\d{4}-\d{2}-\d{2}/;
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
-const day = (s) => (DAY_RE.exec(String(s || '')) || [''])[0];
+// a date cell holds a real calendar day or nothing: a day the calendar does not have (02-30) is left empty (#46 r7)
+const day = (s) => { const d = (DAY_RE.exec(String(s || '')) || [''])[0]; return d && parseDay(d) ? d : ''; };
 const lv3 = (v) => { const n = Number(v); return n === 1 || n === 2 || n === 3 ? n : 0; };
 const lv4 = (v) => { if (v == null || v === '') return null; const n = Number(v); return Number.isInteger(n) && n >= 0 && n <= 4 ? n : null; };
 
-/** ISO 8601 in Asia/Taipei with seconds ("2026-12-19T16:46:17+08:00"); '' when missing or not a time. */
+/** ISO 8601 in Asia/Taipei with seconds ("2026-12-19T16:46:17+08:00") of a moment in ms or a time string of the data
+ *  (util.js isoTime: a real moment, never a rolled-over 02-30 or 24:00); '' when missing or not a time. */
 export function isoTaipei(ts) {
   if (!ts) return '';
-  const t = new Date(ts).getTime();
-  if (!Number.isFinite(t)) return '';
+  const t = typeof ts === 'number' ? ts : isoTime(ts);
+  if (!Number.isFinite(t) || Math.abs(t) > 8.64e15 - 864e5) return '';
   return `${new Date(t + 8 * 3600e3).toISOString().slice(0, 19)}+08:00`;
 }
 
@@ -66,10 +68,11 @@ export function cdcRowScope(x) {
  * `absence`: what a place without a row means ('none' → 0, 'dated' → 0 of an older download, 'unknown' → empty).
  */
 export function cdcFreshness(meta, now = Date.now(), alerts = null) {
-  const fromMeta = obj(obj(meta?.sources)?.alerts);
-  const s = fromMeta || obj(obj(alerts)?.source);
+  // the record that describes THIS alerts.json (util.js alertsRecord, #46 r7): a record of a download later than the
+  // file was published speaks of another file, and vouches for nothing here
+  const { s, listed, fits } = alertsRecord(meta, alerts);
   if (!s) return { freshness: 'unknown', reason: obj(meta) ? 'fetch_time_unknown' : 'meta_unavailable', fetched: '', attempted: '', url: '', absence: 'unknown' };
-  const c = cdcRecordCheck(s, now, !!fromMeta && Array.isArray(meta.degraded) && meta.degraded.includes('alerts'));
+  const c = cdcRecordCheck(s, now, listed, fits);
   // times as the record has them, '' when not a readable download time (a date alone, epoch 0, a number …)
   const fetched = Number.isFinite(c.at) ? isoTaipei(s.fetched_at) : '';
   const attempted = Number.isFinite(c.attempted) ? isoTaipei(s.attempted_at) : '';

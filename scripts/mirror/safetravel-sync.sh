@@ -33,6 +33,37 @@ if [ -r "$CONF" ]; then set -a; . "$CONF"; set +a; fi   # exported, so HTTPS_PRO
 # directory is one this user cannot enter, and find then complains that it cannot return to it: work from /.
 cd / 2>/dev/null || true
 
+# iso_time(v), for every python3 step below that reads a time from the published data: Unix seconds of a REAL moment
+# written as YYYY-MM-DDTHH:MM[:SS[.fraction]] followed by Z or +HH:MM / -HH:MM, else None. datetime.fromisoformat is
+# not used: it reads 24:00 as the next day and differs between Python versions, and a damaged time must never be read
+# as some other moment that happens to look fresh. Refused: a month outside 01-12, a day the month does not have, an
+# hour above 23, a minute or second above 59, an offset outside -12:00..+14:00 or written -00:00, the year 0000, other
+# characters. The same rule as pipeline/isotime.py and web/js/util.js isoTime (tests/fixtures/iso-times.json).
+SAFETRAVEL_ISO_TIME_PY=$(cat <<'PY'
+import datetime as _dt, re as _re
+_ISO = _re.compile(r'\A([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]{1,9}))?)?'
+                   r'(?:Z|([+-])([0-9]{2}):([0-9]{2}))\Z')
+def iso_time(v):
+    m = _ISO.match(v) if isinstance(v, str) else None
+    if not m:
+        return None
+    y, mo, d, h, mi = (int(m.group(i)) for i in range(1, 6))
+    s, off = int(m.group(6) or 0), 0
+    if m.group(8):
+        off = (-1 if m.group(8) == '-' else 1) * (int(m.group(9)) * 60 + int(m.group(10)))
+        if int(m.group(10)) > 59 or off > 840 or off < -720 or (off == 0 and m.group(8) == '-'):
+            return None
+    if h > 23 or mi > 59 or s > 59:
+        return None
+    try:
+        t = _dt.datetime(y, mo, d, h, mi, s, int((m.group(7) or '')[:3].ljust(3, '0')) * 1000)
+    except ValueError:
+        return None
+    return (t - _dt.datetime(1970, 1, 1)).total_seconds() - off * 60
+PY
+)
+export SAFETRAVEL_ISO_TIME_PY
+
 REPO_URL=${REPO_URL:-https://github.com/ancientsky/safetravel.git}
 BRANCH=${BRANCH:-main}
 SITE_URL=${SITE_URL:-https://ancientsky.github.io/safetravel}
@@ -236,7 +267,8 @@ def num(v, d):
     except (TypeError, ValueError):
         return d
 want, newest, now, max_kb, rmax = num(want, 1), num(newest, None), num(now, 0), num(max_kb, 2048), num(rmax, 180)
-TS = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?[+-]\d{2}:\d{2}\Z')  # validate.py TS_ARR: offset mandatory
+exec(os.environ['SAFETRAVEL_ISO_TIME_PY'])   # iso_time(): a real moment or None
+TS = re.compile(r'\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?[+-][0-9]{2}:[0-9]{2}\Z')  # validate.py TS_ARR: offset mandatory
 STATUS = ('arrived', 'on_time', 'early', 'delayed', 'changed', 'cancelled', 'other')   # validate.py ARR_STATUS
 IATA = re.compile(r'^[A-Z]{3}\Z')   # \Z, not $: "TPE\n" is not a code (#49 r6)
 ISO2 = re.compile(r'^[A-Z]{2}\Z')
@@ -252,10 +284,7 @@ SKEW = 300   # seconds a clock may be ahead
 def ts(v):
     if not (isinstance(v, str) and TS.match(v)):
         return None
-    try:
-        return datetime.datetime.fromisoformat(v).timestamp()
-    except ValueError:
-        return None
+    return iso_time(v)
 def hm(e):
     t = datetime.datetime.fromtimestamp(e, TPE)
     return '%d/%d %02d:%02d' % (t.month, t.day, t.hour, t.minute)
@@ -431,9 +460,10 @@ print(problem())
 PY
 }
 arrivals_time() { # arrivals_time <file>: its data time (tdx_updated, else generated_at) in Unix seconds, or nothing
-  python3 -c 'import datetime, json, sys
+  python3 -c 'import json, os, sys
+exec(os.environ["SAFETRAVEL_ISO_TIME_PY"])
 d = json.load(open(sys.argv[1], encoding="utf-8"))
-print(int(datetime.datetime.fromisoformat(d.get("tdx_updated") or d["generated_at"]).timestamp()))' "$1" 2>/dev/null || true
+print(int(iso_time(d.get("tdx_updated") or d["generated_at"])))' "$1" 2>/dev/null || true
 }
 
 # The last good copy is kept in $STATE/arrivals.json. A download is taken only when arrivals_problem finds nothing
@@ -485,7 +515,8 @@ record_history() { # record_history <good arrivals.json>: append its counts to $
 import datetime, json, os, sys
 src, hist, home, keep = sys.argv[1], sys.argv[2], sys.argv[3].strip(), int(sys.argv[4] or 6048)
 d = json.load(open(src, encoding='utf-8'))
-t = int(datetime.datetime.fromisoformat(d.get('tdx_updated') or d['generated_at']).timestamp())
+exec(os.environ['SAFETRAVEL_ISO_TIME_PY'])
+t = int(iso_time(d.get('tdx_updated') or d['generated_at']))
 live = [r for r in d['flights'] if r.get('status') != 'cancelled']
 line = '%d\t%d\t%d\n' % (t, len(live), sum(1 for r in live if r.get('airport') == home) if home else len(live))
 try:
@@ -683,9 +714,9 @@ do_rollback() {
 }
 
 generated_epoch() { # generated_epoch <json file>: its top-level generated_at as Unix seconds, or nothing
-  python3 -c 'import datetime, json, sys
-v = json.load(open(sys.argv[1], encoding="utf-8"))["generated_at"]
-print(int(datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()))' "$1" 2>/dev/null || true
+  python3 -c 'import json, os, sys
+exec(os.environ["SAFETRAVEL_ISO_TIME_PY"])
+print(int(iso_time(json.load(open(sys.argv[1], encoding="utf-8"))["generated_at"])))' "$1" 2>/dev/null || true
 }
 
 # health_json: one status per source, as JSON on stdout (#49). Used by --check and written into status.json.
@@ -731,11 +762,10 @@ def load(p):
             return json.load(f)
     except Exception:
         return None
-def epoch(v):
-    try:
-        return int(datetime.datetime.fromisoformat(str(v).replace('Z', '+00:00')).timestamp())
-    except (TypeError, ValueError):
-        return None
+exec(os.environ['SAFETRAVEL_ISO_TIME_PY'])
+def epoch(v):   # a real moment with its UTC offset, or None (iso_time above)
+    e = iso_time(v)
+    return None if e is None else int(e)
 def num(v, d):
     try:
         return int(v)
@@ -772,14 +802,13 @@ elif abs(off) > num(clock_warn, 300):
         % (round(abs(off) / 60), 'behind' if off > 0 else 'ahead of', mdhm(datetime.datetime.fromtimestamp(ct, TPE).isoformat())))
 else:
     put('clock', 0, "within %d s of GitHub's" % abs(off))
-TSZ = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$')   # a time with its UTC offset
 meta = load(os.path.join(live, 'data/meta.json'))
 gv = meta.get('generated_at') if isinstance(meta, dict) else None
-g = epoch(gv) if isinstance(gv, str) and TSZ.match(gv) else None   # no offset: its meaning would depend on this host's TZ
+g = epoch(gv)   # None without an offset (its meaning would depend on this host's TZ) or when not a real moment
 if meta is None:
     put('data', 1, 'data/meta.json unreadable')
 elif g is None:
-    put('data', 1, 'data/meta.json generated_at %r is not a time with a UTC offset' % (str(gv)[:30] if gv is not None else None))
+    put('data', 1, 'data/meta.json generated_at %r is not a real time with a UTC offset' % (str(gv)[:30] if gv is not None else None))
 elif g > now + 300:
     put('data', 1, "data/meta.json generated_at %s is later than this host's clock (a wrong clock here or upstream)" % mdhm(gv))
 else:
@@ -797,8 +826,6 @@ srcs = (meta or {}).get('sources') or {} if isinstance(meta, dict) else {}
 # DATA_WARN_HOURS old.
 CDC_SKEW = 5 * 60
 def rec_epoch(v):
-    if not isinstance(v, str) or not re.match(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$', v):
-        return None
     e = epoch(v)
     return e if e is not None and e >= 1451606400 else None  # not before 2016 (epoch 0 is no download time)
 listed = (meta or {}).get('degraded') if isinstance(meta, dict) and isinstance(meta.get('degraded'), list) else []

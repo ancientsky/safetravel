@@ -9,12 +9,12 @@
 // bar (#48), so the stamp stays hidden while the data is current and appears only as the warning.
 // Other code can use cdcStamp() / cdcStampHtml() with a meta object it has.
 import { t } from './i18n.js';
-import { esc, cdcSourceState } from './util.js';
+import { esc, cdcSourceState, isoTime } from './util.js';
 import { poller } from './poll.js';
 
-/** M/D HH:MM in Taipei time, the same in both languages. */
+/** M/D HH:MM in Taipei time, the same in both languages; '' for a time that is not a real moment (util.js isoTime). */
 export function mdhm(iso) {
-  const d = new Date(iso);
+  const d = new Date(isoTime(iso));
   if (!iso || Number.isNaN(+d)) return '';
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,

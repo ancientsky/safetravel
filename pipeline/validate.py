@@ -5,13 +5,15 @@ import json
 import re
 from pathlib import Path
 
+from . import isotime
+
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
+TS = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})\Z")
 ISO2 = re.compile(r"^[A-Z]{2}$")
 DETAIL_FILE = re.compile(r"^([A-Z]{2}|_global)\.json$")
 CDC_URL = re.compile(r"^https://([a-z0-9-]+\.)*cdc\.gov\.tw/")
 IATA = re.compile(r"^[A-Z]{3}\Z")  # \Z, not $: "TPE\n" is not a code (#49 r6, the mirror reads it the same way)
-TS_ARR = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?[+-]\d{2}:\d{2}\Z")  # arrivals.json: seconds optional, offset mandatory
+TS_ARR = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?[+-][0-9]{2}:[0-9]{2}\Z")  # arrivals.json: seconds optional, offset mandatory
 ARR_STATUS = ("arrived", "on_time", "early", "delayed", "changed", "cancelled", "other")
 
 
@@ -51,6 +53,9 @@ class V:
     def pat(self, where, v, rx, label):
         if not isinstance(v, str) or not rx.match(v):
             self.err(where, f"{label} {str(v)[:40]!r} has the wrong format")
+        elif rx in (TS, TS_ARR) and not isotime.valid(v):  # the right shape, but not a moment that exists (#46 r7)
+            self.err(where, f"{label} {v[:40]!r} is not a real time (a day the month does not have, hour 24, an offset "
+                            "outside -12:00..+14:00)")
 
 
 CLOCK_KEYS = ["ok", "reason", "attempted_at", "changed_at", "period", "error", "degraded", "rollback_hold",
@@ -60,7 +65,6 @@ CLOCK_KEYS = ["ok", "reason", "attempted_at", "changed_at", "period", "error", "
 def _check_clock(v: V, w: str, k: str, s: dict, gen) -> None:
     """One meta.json sources.<id> clock set (#56): attempted_at / fetched_at / changed_at kept apart, never later than
     the publish time, degraded exactly when the latest attempt failed or there never was a successful download."""
-    from datetime import datetime
     for f in ("fetched_at", "attempted_at", "changed_at"):
         if s.get(f) is not None:
             v.pat(w, s[f], TS, f"{k}.{f}")
@@ -91,11 +95,7 @@ def _check_clock(v: V, w: str, k: str, s: dict, gen) -> None:
                               and p["from"] <= p["to"]):
         v.err(w, f"{k}.period must be {{from, to}} dates, from <= to")
 
-    def t(x):
-        try:
-            return datetime.fromisoformat(str(x))
-        except ValueError:
-            return None
+    t = isotime.parse  # None for a time that is not real: reported by v.pat above, not compared here
     g = t(gen)
     for f in ("fetched_at", "attempted_at", "changed_at"):
         x = t(s.get(f)) if s.get(f) else None
@@ -108,20 +108,16 @@ def _check_clock(v: V, w: str, k: str, s: dict, gen) -> None:
 
 
 def _iso(x):
-    from datetime import datetime
-    return datetime.fromisoformat(str(x))
+    return isotime.parse(x)
 
 
 def _check_download_order(v: V, w: str, k: str, s: dict) -> None:
     """#41 r5: a successful download ends within published.CLOCK_SKEW_MIN of the attempt that made it, so a fetched_at
     later than attempted_at + that tolerance is an inconsistent record (the pages would not trust it)."""
-    from datetime import datetime, timedelta
+    from datetime import timedelta
     from .published import CLOCK_SKEW_MIN
-    try:
-        fa, aa = datetime.fromisoformat(str(s.get("fetched_at"))), datetime.fromisoformat(str(s.get("attempted_at")))
-    except ValueError:
-        return
-    if fa.tzinfo and aa.tzinfo and fa > aa + timedelta(minutes=CLOCK_SKEW_MIN):
+    fa, aa = isotime.parse(s.get("fetched_at")), isotime.parse(s.get("attempted_at"))
+    if fa and aa and fa > aa + timedelta(minutes=CLOCK_SKEW_MIN):
         v.err(w, f"{k}.fetched_at {s['fetched_at']} is more than {CLOCK_SKEW_MIN} min after its attempted_at {s['attempted_at']}")
 
 
@@ -203,7 +199,7 @@ def check_alerts(v: V, a):
                 if s[k] is not None:
                     v.pat(w + ".source", s[k], TS, k)
                     # #41 r5: never later than the publish time of the file that carries it
-                    if TS.match(str(s[k])) and TS.match(str(a.get("generated_at"))) and _iso(s[k]) > _iso(a["generated_at"]):
+                    if _iso(s[k]) and _iso(a.get("generated_at")) and _iso(s[k]) > _iso(a["generated_at"]):
                         v.err(w + ".source", f"{k} {s[k]} is later than generated_at {a['generated_at']}: a source time cannot come after the publish time")
             _check_download_order(v, w + ".source", "source", s)
     v.pat(w, a["generated_at"], TS, "generated_at")
@@ -561,14 +557,11 @@ def _check_routes(v: V, w: str, routes, t):
 
 
 def _ts(v, where=None):
-    """datetime of an arrivals.json time string, or None when malformed."""
-    from datetime import datetime
+    """datetime of an arrivals.json time string, or None when malformed or not a real moment (isotime: fromisoformat
+    would read 24:00 as the next day, #46 r7)."""
     if not isinstance(v, str) or not TS_ARR.match(v):
         return None
-    try:
-        return datetime.fromisoformat(v)
-    except ValueError:
-        return None
+    return isotime.parse(v)
 
 
 ARR_REFRESH_MAX = 180  # minutes; web/js/arrivals.js REFRESH_MAX_MIN, scripts/mirror/safetravel-sync.sh ARR_REFRESH_MAX

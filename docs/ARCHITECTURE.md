@@ -215,7 +215,10 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   (`meta.json` `sources.alerts`, else `alerts.json` `source`) POSITIVELY says the latest download succeeded
   (`util.cdcRecordCheck`: `ok` the boolean `true`, not reused, readable `fetched_at` / `attempted_at` not later than
   the device clock + `CDC_CLOCK_SKEW_MIN` (5 min), `fetched_at` not more than 5 min after `attempted_at`) and is under
-  26 h old. `cdcSourceState` (stamps), trip-csv `cdcFreshness`, `published.record_vouches` (pages without JS, judged at
+  26 h old. Times are read by `util.isoTime` (#46 r7; DATA_CONTRACT.md Times): a time that is not a real moment (02-30,
+  24:00) is unreadable, never rolled over to another one, and the record must describe the file on screen
+  (`util.alertsRecord`: a record of a download later than that file's `generated_at` does not vouch for it; the file's own
+  `source` is used instead when it fits). `cdcSourceState` (stamps), trip-csv `cdcFreshness`, `published.record_vouches` (pages without JS, judged at
   the build time) and the mirror's `--check` cdc line apply the same check; `node tests/cdc-trust.test.mjs` (CI) runs one
   table of synthetic records through the browser copies. `util.alertsUsable()` makes an EMPTY file that is not trusted count as failed (`levelsKnown()`
   false, `state.levelsUnvouched()` for the wording); a populated untrusted file is `levelsState()` 'stale' with

@@ -569,6 +569,72 @@ async function run(page, context) {
     return out.join(' · ');
   });
 
+  // #46 r7: a download time that is not a real moment (02-30, 24:00) is not a download time. The browser's own date
+  // reader rolls it over to a real one, so at the right moment such a record looked an hour old: every place without
+  // a row was exported "not_listed", level 0, freshness "current". Each case runs at the very clock where that
+  // happened. Likewise a record of a download LATER than the alerts.json on screen was published (an old file next to
+  // a fresh meta.json) does not vouch for that file. The control (a real time at the same clock) is still a true 0.
+  await check('#46 r7 CSV download: fetched_at 02-30 / 24:00 / an old alerts.json under a fresh record → NZ (no row) status unknown, empty levels, file name -cdc-unknown; a real time at the same clock → not_listed 0, current', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
+    const t8 = (ms) => `${new Date(ms + 8 * 3600e3).toISOString().slice(0, 19)}+08:00`;
+    const MAR = Date.parse('2026-03-02T12:00:00+08:00');
+    const DEC = Date.parse('2026-12-21T00:30:00+08:00');
+    const rec = (at, att = at) => ({ url: real.sources.alerts.url, rows: 1, fetched_at: at, attempted_at: att, ok: true, degraded: false });
+    // [label, lang, width, clock, record, alerts.json publish time, expected]
+    const CASES = [
+      ['fetched_at 2026-02-30T11:00', 'zh', 390, MAR, rec('2026-02-30T11:00:00+08:00'), t8(MAR - 30 * 60e3), 'unknown/fetch_time_unknown'],
+      ['fetched_at 2026-12-20T24:00', 'en', 320, DEC, rec('2026-12-20T24:00:00+08:00'), t8(DEC - 10 * 60e3), 'unknown/fetch_time_unknown'],
+      ['attempted_at 2026-02-30T11:00', 'en', 390, MAR, rec(t8(MAR - 3600e3), '2026-02-30T11:00:00+08:00'), t8(MAR - 30 * 60e3), 'unknown/download_unconfirmed'],
+      ['alerts.json three days older than the record', 'zh', 320, MAR, rec(t8(MAR - 3600e3), t8(MAR - 3600e3 - 4000)), t8(MAR - 72 * 3600e3), 'unknown/download_unconfirmed'],
+      ['control: a real time, one publish', 'zh', 390, MAR, rec(t8(MAR - 3600e3), t8(MAR - 3600e3 - 4000)), t8(MAR - 30 * 60e3), 'current/'],
+    ];
+    const out = [];
+    const bad = [];
+    for (const [label, lang, width, T, alertsRec, gen, want] of CASES) {
+      const ctx = await context.browser().newContext({ ...PHONE, viewport: { width, height: width === 320 ? 640 : 844 }, timezoneId: 'Asia/Taipei', acceptDownloads: true });
+      const pc = await ctx.newPage();
+      await pc.clock.install({ time: new Date(T) });
+      const meta = { ...real, generated_at: t8(T - 5 * 60e3), degraded: [], sources: { ...real.sources, alerts: alertsRec, epidemics: rec(t8(T - 3600e3)) } };
+      await pc.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+      await pc.route('**/data/alerts.json*', async (r) => {
+        const res = await r.fetch();
+        const a = await res.json();
+        delete a.source;
+        delete a.countries.NZ;
+        a.country_count = Object.keys(a.countries).length;
+        a.generated_at = gen;
+        await r.fulfill({ response: res, json: a });
+      });
+      await pc.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}#NZ`, { waitUntil: 'load' });
+      await pc.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await pc.waitForSelector('.rate-cdc', { timeout: 10000 });
+      const cardText = (await pc.locator('.rate-cdc').first().textContent()).replace(/\s+/g, ' ');
+      const big = (await pc.locator('.rate-cdc .big-n').first().textContent()).trim();
+      await pc.keyboard.press('Escape').catch(() => {});
+      await showView(pc, 'all', { tap: true });
+      const chip = (await pc.locator('#dest-table tbody tr[data-iso="NZ"] td.td-cdc .chip-n').first().textContent({ timeout: 5000 }).catch(() => '?')).trim();
+      const [dl] = await Promise.all([pc.waitForEvent('download', { timeout: 6000 }), pc.locator('[data-testid="export-csv"]').click()]);
+      const name = dl.suggestedFilename();
+      const file = path.join(SHOTS_DIR, `trip-export-r7-${out.length}.csv`);
+      await dl.saveAs(file);
+      const { rows, col } = readCsv(file);
+      const nz = rows.find((r) => r[col.iso2] === 'NZ');
+      const wide = await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      await ctx.close();
+      const lv = ['cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background'].map((k) => nz[col[k]]).join(',');
+      const csv = `${nz[col.cdc_status]}[${lv}] ${nz[col.cdc_freshness]}/${nz[col.cdc_reason]}`;
+      const fetched = nz[col.cdc_fetched_at];
+      const ok = want === 'current/'
+        ? big === '0' && chip === '0' && csv === 'not_listed[0,0,0,0] current/' && fetched === alertsRec.fetched_at && /-2026-03-02\.csv$/.test(name)
+        : big === '–' && /等級無法判定|Level cannot be determined/.test(cardText) && chip === '–' && csv === `unknown[,,,] ${want}` && /-cdc-unknown\.csv$/.test(name)
+          && !/02-30|T24:/.test(fetched) && (want === 'unknown/fetch_time_unknown' ? fetched === '' : true); // never the rolled-over time
+      if (!ok || wide) bad.push({ label, lang, width, big, chip, csv, fetched, name, card: cardText.slice(0, 160), wide });
+      out.push(`${label}/${lang}@${width}: big ${big}, chip ${chip}, CSV ${csv}, fetched "${fetched}", ${name}`);
+    }
+    assert(!bad.length, JSON.stringify(bad));
+    return out.join(' · ');
+  });
+
   await check('weather section renders 80 city cards with CWA provenance', async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await showView(page, 'weather', { expand: true });

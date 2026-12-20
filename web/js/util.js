@@ -33,11 +33,13 @@ export function debounce(fn, ms) {
 export const reducedMotion = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Parse YYYY-MM-DD as a UTC midnight Date (dates in the data are calendar days). */
+/** Parse YYYY-MM-DD as a UTC midnight Date (dates in the data are calendar days). null for a day the calendar does not
+ *  have (02-30, 11-31, month 13): Date.UTC would roll it over to another, real day (#46 r7). */
 export function parseDay(s) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || '');
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(typeof s === 'string' ? s : '');
   if (!m) return null;
-  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] && +m[1] >= 100 ? d : null;
 }
 
 /** Today's calendar day in Asia/Taipei, as a UTC-midnight Date. */
@@ -204,16 +206,48 @@ export function cdcSourceState(meta, now = Date.now()) {
 }
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** A full ISO 8601 time with an offset (what the pipeline writes); a date alone or a bare local time is not. */
+const ISO_TS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+/**
+ * THE reader of every time in the published data (#46 r7): ms since the epoch of a string that is a REAL moment written
+ * as YYYY-MM-DDTHH:MM[:SS[.fraction]] followed by Z or ±HH:MM, else NaN. Date.parse is not used: it rolls an
+ * impossible date over to a real one (02-30 becomes 03-02, 11-31 becomes 12-01, 24:00 the next day), so a damaged
+ * download time could land on "a moment ago" and vouch for data nobody downloaded. Refused here: a month outside
+ * 01–12, a day that month does not have (02-29 outside a leap year), an hour above 23, a minute or second above 59, an
+ * offset outside −12:00 … +14:00 or written −00:00, the year 0000, anything that is not a string or has other
+ * characters (a space, a newline, full-width digits). The same rule is pipeline/isotime.py and iso_time() in
+ * scripts/mirror/safetravel-sync.sh; tests/fixtures/iso-times.json holds the cases all three must agree on.
+ */
+export function isoTime(v) {
+  const m = typeof v === 'string' ? ISO_TS.exec(v) : null;
+  if (!m) return NaN;
+  const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4], m[5]].map(Number);
+  const s = m[6] ? Number(m[6]) : 0;
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  if (y < 1 || mo < 1 || mo > 12 || d < 1 || d > days || h > 23 || mi > 59 || s > 59) return NaN;
+  let off = 0;
+  if (m[8]) {
+    const [oh, om] = [Number(m[9]), Number(m[10])];
+    off = (m[8] === '-' ? -1 : 1) * (oh * 60 + om);
+    if (om > 59 || off > 14 * 60 || off < -12 * 60 || (off === 0 && m[8] === '-')) return NaN;
+  }
+  const at = new Date(0);
+  at.setUTCFullYear(y, mo - 1, d); // not Date.UTC: it reads the years 0–99 as 1900–1999
+  at.setUTCHours(h, mi, s, m[7] ? Number(`${m[7]}00`.slice(0, 3)) : 0);
+  return at.getTime() - off * 60000;
+}
 /**
  * Is this a valid alerts.json (DATA_CONTRACT.md)? Only then may a country without a row count as "no notice"
  * (level 0). A file that loaded but is malformed or incomplete means the levels are unknown, like a failed download
- * (#41): an object with `generated_at` (a date), `levels` 1–3, and a `countries` map of ISO-2 codes whose entries each
+ * (#41): an object with `generated_at` (a real time, isoTime), `levels` 1–3, and a `countries` map of ISO-2 codes whose entries each
  * have an `alerts` array (every row a level 1–3) and a `max_level` equal to the highest row level (0 or null with no
  * rows). A small or even empty map is valid (a real "no notices"); a cut-off file is caught by `country_count`, the
  * number of countries the pipeline wrote: when present it must be an integer equal to the keys in `countries`.
  */
 export function alertsShapeOk(a) {
-  if (!isObj(a) || typeof a.generated_at !== 'string' || !Number.isFinite(Date.parse(a.generated_at))) return false;
+  if (!isObj(a) || !Number.isFinite(isoTime(a.generated_at))) return false;
   if (!isObj(a.levels) || ![1, 2, 3].every((l) => isObj(a.levels[l]))) return false;
   if (!isObj(a.countries)) return false;
   const entries = Object.entries(a.countries);
@@ -242,13 +276,10 @@ export const CDC_CLOCK_SKEW_MIN = 5;
 const SKEW_MS = CDC_CLOCK_SKEW_MIN * 60_000;
 /** Earliest believable download time: anything earlier (epoch 0, a placeholder) is not a download time. */
 const CDC_TIME_FLOOR = Date.UTC(2016, 0, 1);
-/** A full ISO 8601 time with an offset (what the pipeline writes); a date alone or a bare local time is not. */
-const RECORD_TS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
-/** ms of a download-record time, NaN unless it is a string in the pipeline's format, readable and believable. */
+/** ms of a download-record time, NaN unless it is a real time in the pipeline's format (isoTime) and believable. */
 export function recordTime(v) {
-  if (typeof v !== 'string' || !RECORD_TS.test(v)) return NaN;
-  const t = Date.parse(v);
-  return Number.isFinite(t) && t >= CDC_TIME_FLOOR ? t : NaN;
+  const t = isoTime(v);
+  return t >= CDC_TIME_FLOOR ? t : NaN;
 }
 /**
  * THE check of one Taiwan CDC download record (meta.json sources.alerts / .epidemics, or alerts.json `source`), #41 r5.
@@ -260,18 +291,20 @@ export function recordTime(v) {
  *     ALERTS_STALE_HOURS old;
  *   - `attempted_at`, when present, is a readable time, not later than `now` + the tolerance, and the download did not
  *     end more than the tolerance after the attempt began (fetched_at <= attempted_at + tolerance).
+ * `fits` (#46 r7): false when the record is of a download LATER than the file it is asked about was published
+ * (recordFits): it describes another, newer file, and confirms nothing about this one (never trusted, never recorded).
  * Otherwise `why`: 'future' (a time later than this device's clock), 'old' (a known download 26 h ago or more),
  * 'reused' (the latest update failed, or never succeeded), 'unverified' (the record does not confirm a successful
  * download: ok not true, no / unreadable / inconsistent times). `at` = the download time (NaN when unreadable).
  */
-export function cdcRecordCheck(s, now = Date.now(), listed = false) {
+export function cdcRecordCheck(s, now = Date.now(), listed = false, fits = true) {
   const failed = s?.ok === false;
   const reused = failed || s?.degraded === true || listed === true;
   const at = recordTime(s?.fetched_at);
   const hasAtt = s?.attempted_at != null;
   const attempted = hasAtt ? recordTime(s.attempted_at) : NaN;
   const future = at > now + SKEW_MS || attempted > now + SKEW_MS;
-  const confirmed = s?.ok === true && Number.isFinite(at) && (!hasAtt || Number.isFinite(attempted))
+  const confirmed = fits === true && s?.ok === true && Number.isFinite(at) && (!hasAtt || Number.isFinite(attempted))
     && !(s && 'degraded' in s && typeof s.degraded !== 'boolean') && !(at > attempted + SKEW_MS);
   const ageH = Number.isFinite(at) ? Math.max(0, (now - at) / 3.6e6) : null;
   const old = ageH != null && ageH >= ALERTS_STALE_HOURS;
@@ -279,14 +312,40 @@ export function cdcRecordCheck(s, now = Date.now(), listed = false) {
   // #41 r6: does the record at least show a successful download at `at` (now or earlier), even an old one or one
   // followed by a failed attempt? Only then is a place without a row "none in the data of <time>"; otherwise a
   // missing row is unknown, never 0 (ok not a boolean, unreadable / inconsistent / future times)
-  const recorded = typeof s?.ok === 'boolean' && Number.isFinite(at) && !future && (!hasAtt || Number.isFinite(attempted))
+  const recorded = fits === true && typeof s?.ok === 'boolean' && Number.isFinite(at) && !future && (!hasAtt || Number.isFinite(attempted))
     && !(s && 'degraded' in s && typeof s.degraded !== 'boolean') && !(at > attempted + SKEW_MS);
   return { at, attempted, ageH, failed, reused, future, why, trusted: !why, recorded };
 }
+/** Was the file published at `generated_at` written at or after the download `s` records (within the clock tolerance)?
+ *  A record of a LATER download describes another, newer file. A record without a readable time fits (it is judged
+ *  unverified by cdcRecordCheck); a file without a readable publish time fits no record. */
+function recordFits(s, generatedAt) {
+  const at = recordTime(s?.fetched_at);
+  return !Number.isFinite(at) || at <= recordTime(generatedAt) + SKEW_MS;
+}
+/**
+ * Which download record describes THE alerts.json on screen (#46 r7)? meta.json sources.alerts when that file was
+ * published at or after the download it records; otherwise (an alerts.json older than meta.json's download: a cached
+ * copy, a half-copied mirror, a damaged publish time) the file's own copy of its record (`source`), under the same
+ * condition. When neither fits, the record is still returned (its times explain what is wrong) with `fits` false:
+ * nothing vouches for the file, and a place without a row is unknown, never 0. Without an alerts.json to compare
+ * (`alerts` not an object) meta.json's record is returned as it is. `listed`: meta.json lists the source as degraded
+ * (only meaningful for its own record). Pass `listed` and `fits` on to cdcRecordCheck.
+ */
+export function alertsRecord(meta, alerts) {
+  const m = isObj(meta?.sources?.alerts) ? meta.sources.alerts : null;
+  const own = isObj(alerts?.source) ? alerts.source : null;
+  const listed = !!m && Array.isArray(meta.degraded) && meta.degraded.includes('alerts');
+  if (!isObj(alerts)) return { s: m, listed, fits: true };
+  if (m && recordFits(m, alerts.generated_at)) return { s: m, listed, fits: true };
+  if (own && recordFits(own, alerts.generated_at)) return { s: own, listed: false, fits: true };
+  return { s: m || own, listed: m ? listed : false, fits: false };
+}
 /**
  * How old are the advisory levels on screen (#41, #48), and may an empty answer be trusted (#41 r4, r5)?
- * The download record is meta.json sources.alerts, or — when meta.json could not be read — alerts.json's own copy of it
- * (`source`, written with it by the pipeline), judged by cdcRecordCheck. `at` = the last successful CDC download of the
+ * The download record is the one that describes this alerts.json (alertsRecord: meta.json sources.alerts, or — when
+ * meta.json could not be read or speaks of a later download than this file — alerts.json's own copy, `source`, written
+ * with it by the pipeline), judged by cdcRecordCheck. `at` = the last successful CDC download of the
  * levels (its `fetched_at`), or, with no record at all (an older alerts.json and no meta.json), the time alerts.json was
  * published (generated_at, which is never earlier than the download). `stale`: at least ALERTS_STALE_HOURS old, or no
  * usable time (`unknown`). `failed`: the latest download attempt failed (ok:false). `reused`: the snapshot is not a
@@ -301,10 +360,9 @@ export function cdcRecordCheck(s, now = Date.now(), listed = false) {
  * "cannot be determined", never 0, and a level filter must not drop such a place).
  */
 export function alertsFreshness(meta, alerts, now = Date.now()) {
-  const fromMeta = isObj(meta?.sources?.alerts);
-  const s = fromMeta ? meta.sources.alerts : isObj(alerts?.source) ? alerts.source : null;
+  const { s, listed, fits } = alertsRecord(meta, alerts);
   if (s) {
-    const c = cdcRecordCheck(s, now, fromMeta && Array.isArray(meta.degraded) && meta.degraded.includes('alerts'));
+    const c = cdcRecordCheck(s, now, listed, fits);
     const unknown = !Number.isFinite(c.at);
     return { stale: unknown || c.ageH >= ALERTS_STALE_HOURS, unknown, at: c.at, ageH: c.ageH, failed: c.failed, reused: c.reused,
       future: c.future, basis: unknown ? 'none' : 'fetched', trusted: c.trusted, why: c.why,
@@ -334,10 +392,13 @@ export function alertsUsable(meta, alerts, now = Date.now()) {
  * news for this place"): 'none' (trusted), 'dated' (a past successful download at `at`) or 'unknown' (no record, meta.json
  * missing, or a record that does not show a successful download). `at` = the download time (NaN when unknown).
  */
-export function cdcDatasetAbsence(meta, key, now = Date.now()) {
+export function cdcDatasetAbsence(meta, key, now = Date.now(), doc = undefined) {
   const s = isObj(meta?.sources?.[key]) ? meta.sources[key] : null;
+  // #46 r7: with the dataset's own file at hand, a record of a download later than that file was published describes
+  // a newer file, not this one
   if (!s) return { absence: 'unknown', at: NaN, why: 'unverified' };
-  const c = cdcRecordCheck(s, now, Array.isArray(meta.degraded) && meta.degraded.includes(key));
+  const fits = doc === undefined || (isObj(doc) && recordFits(s, doc.generated_at));
+  const c = cdcRecordCheck(s, now, Array.isArray(meta.degraded) && meta.degraded.includes(key), fits);
   return { absence: c.trusted ? 'none' : c.recorded ? 'dated' : 'unknown', at: c.at, why: c.why };
 }
 
@@ -351,8 +412,9 @@ export function cdcDatasetAbsence(meta, key, now = Date.now()) {
  */
 export function mofaAbsence(warnings, now = Date.now()) {
   const s = isObj(warnings?.sources?.mofa) ? warnings.sources.mofa : null;
+  // the record and the list travel in one file: a download later than the file's own publish time cannot be its source
   if (!s || !isObj(warnings.countries)) return { absence: 'unknown', at: NaN, why: 'unverified' };
-  const c = cdcRecordCheck(s, now);
+  const c = cdcRecordCheck(s, now, false, recordFits(s, warnings.generated_at));
   const empty = Object.keys(warnings.countries).length === 0;
   return { absence: c.trusted ? 'none' : c.recorded && !empty ? 'dated' : 'unknown', at: c.at, why: c.why };
 }

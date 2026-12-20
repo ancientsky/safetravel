@@ -259,7 +259,7 @@ WARNING - SafeTravel mirror: cdc WARNING: Taiwan CDC alerts: reusing the snapsho
 - `sync`：同步失敗超過 30 分鐘 → WARNING、超過 120 分鐘 → CRITICAL（`WARN_AFTER_MIN`／`CRIT_AFTER_MIN`）；從未成功同步 → CRITICAL。最近一次同步失敗時，說明後面加上「last attempt failed: 原因」。
 - `clock`：每次下載 `arrivals.json` 時，比對 GitHub 回應的 `Date` 與本機時鐘；相差超過 5 分鐘（`CLOCK_WARN_SEC`，與 cdc、航班的時鐘容許值相同）→ WARNING。本機時鐘慢了，好的航班檔會被當成「時間在未來」而拒收；快了，所有資料都像過舊。請修正主機的時間同步（NTP），修好後下一次同步自動回到 OK。
 - `data`：資料（`meta.json` 的 `generated_at`）超過 26 小時沒更新（`DATA_WARN_HOURS`）→ WARNING：代表上游（GitHub Actions）的每日更新停了，請通知網站維護者；署內主機本身沒有問題。`generated_at` 沒有時區（意思會隨主機時區而變）或比本機時鐘晚 5 分鐘以上 → 也是 WARNING。
-- `cdc`：`meta.json` 的 `sources.alerts`／`sources.epidemics` 顯示最近一次疾管署更新失敗、沿用舊資料（`ok: false` 或 `degraded: true`）→ WARNING，並寫出沿用的下載時間與錯誤代碼。下載紀錄沒有明確寫出成功（`ok` 不是 true、時間格式不對）、下載時間晚於本機時鐘 5 分鐘以上，或最後一次成功下載超過 `DATA_WARN_HOURS` 小時，也是 WARNING（與網頁採信「沒有」的規則相同，#41）。
+- `cdc`：`meta.json` 的 `sources.alerts`／`sources.epidemics` 顯示最近一次疾管署更新失敗、沿用舊資料（`ok: false` 或 `degraded: true`）→ WARNING，並寫出沿用的下載時間與錯誤代碼。下載紀錄沒有明確寫出成功（`ok` 不是 true、時間格式不對，或時間不是實際存在的時刻，例如 2 月 30 日、24:00——這類時間不會被換算成別的時刻，`data`、`flights` 與 `arrivals` 各行同一規則，#46）、下載時間晚於本機時鐘 5 分鐘以上，或最後一次成功下載超過 `DATA_WARN_HOURS` 小時，也是 WARNING（與網頁採信「沒有」的規則相同，#41）。
 - `flights`：航線雷達用的 TDX 航線資料更新失敗或改用備用資料 → WARNING；下載紀錄（`meta.json` 的 `sources.flights`）沒有明確寫出成功、下載時間晚於本機時鐘 5 分鐘以上，或超過 `DATA_WARN_HOURS` 小時，也是 WARNING（與 `cdc` 同一套規則）。
 - `provenance`：資料來源與授權清單 `data/sources.json`。缺檔或讀不到 → WARNING；清單標示某個來源最近一次更新失敗、沿用舊資料（`degraded`，例如外交部旅遊警示、氣象署天氣，這兩個沒有自己的檢查項）→ WARNING 並列出來源。網頁本身會標示「沿用」，署內主機不需處理，請通知網站維護者。
 - `arrivals`：入境航班 `data/arrivals.json`，另有 `state`（`status.json` 的 `health.sources.arrivals.state`；`--check` 的說明以它開頭），四種之一，都提示改查機場官方航班資訊：

@@ -140,7 +140,10 @@ Rules:
   TPE assigns it before landing for (nearly) every passenger arrival (T1 01–07, T2 01–08); no extra API call.
   The board shows it under the gate (not for cancelled flights). `www.taoyuan-airport.com`'s own flight API is not
   used: it sits behind a Cloudflare challenge that blocks GitHub Actions (see ARCHITECTURE.md).
-- Times: TDX local times + `+08:00`; missing → `null`. `scheduled` is always present.
+- Times: TDX local times + `+08:00`; missing → `null`. `scheduled` is always present. Every time in the file (`generated_at`,
+  `tdx_updated`, `window`, the flight times) is a real moment (DATA_CONTRACT.md Times, #46 r7): 24:00, 02-30 or an
+  offset outside −12:00…+14:00 is refused by validate and by the mirror (INVALID), and the board reads such a time as
+  unknown — never as the next day or another date.
 - Board search (`web/js/arrivals.js`, not part of the file): flight numbers are compared as upper-case letters and digits
   with the number's leading zeros dropped (`JK-202`, `jk 202`, `JK0202` → `JK202`), as a prefix of the flight or any
   codeshare; 2+ characters also match the origin IATA / city. While a query is set the checkpoint filter is ignored and

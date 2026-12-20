@@ -1,7 +1,7 @@
 // trip.html i18n: dictionary lookup plus level / name helpers for both rating systems.
 import zh from '../i18n/trip-zh-Hant.js';
 import en from '../i18n/trip-en.js';
-import { storageGet, storageSet, clean, urlLang, syncUrlLang } from './util.js';
+import { storageGet, storageSet, clean, urlLang, syncUrlLang, isoTime } from './util.js';
 
 const DICTS = { 'zh-Hant': zh, en };
 const LANG_KEY = 'safetravel.lang'; // shared with the main radar page
@@ -47,10 +47,11 @@ export function bindLevels(warnings, alerts) {
   diseases = alerts?.diseases || null;
 }
 
-/** "YYYY-MM-DD HH:mm" in Asia/Taipei for an ISO timestamp; '' when missing/invalid. */
+/** "YYYY-MM-DD HH:mm" in Asia/Taipei for an ISO timestamp; '' when missing or not a real moment (util.js isoTime:
+ *  02-30 or 24:00 is never shown as the date a lenient reader would roll it over to, #46 r7). */
 export function fmtStamp(iso) {
   if (!iso) return '';
-  const d = new Date(iso);
+  const d = new Date(isoTime(iso));
   if (Number.isNaN(+d)) return '';
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',

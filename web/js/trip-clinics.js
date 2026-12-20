@@ -5,7 +5,7 @@
 import { h } from './trip-dom.js';
 import { t, isEn } from './trip-i18n.js';
 import { loadTravelmed, getJSON, telHref, webHref, mapsHref } from './trip-data.js';
-import { clean } from './util.js';
+import { clean, parseDay } from './util.js';
 import { createMore } from './trip-more.js';
 
 // session windows used for "in session now" (CDC gives only 早 / 午 / 夜): 08:00-12:00, 13:30-17:30, 18:00-21:30.
@@ -154,7 +154,7 @@ export function createClinics({ root }) {
     const plain = web.startsWith('http:');   // the data update found no working https address for this hospital's site
     const maps = mapsHref(c.lat, c.lon);
     const since = /^\d{4}-\d{2}-\d{2}$/.test(c.since || '') ? c.since : '';
-    const isNew = since && (Date.now() - Date.parse(since)) < 365 * 864e5;
+    const isNew = !!parseDay(since) && (Date.now() - parseDay(since)) < 365 * 864e5;
     const card = h('li', { class: `cl-card${state.sel === c.id ? ' is-sel' : ''}`, id: `cl-${c.id}`, 'data-id': c.id, 'data-testid': 'cl-card', tabindex: '-1' },
       h('div', { class: 'cl-top' },
         h('div', { class: 'cl-names' },

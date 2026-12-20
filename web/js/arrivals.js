@@ -10,7 +10,7 @@ import {
   t, isEn, countryName, diseaseName, badge, levelShort,
 } from './i18n.js';
 import {
-  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, AUTO_SCROLL_PX_S, CDC_CLOCK_SKEW_MIN,
+  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, AUTO_SCROLL_PX_S, CDC_CLOCK_SKEW_MIN, isoTime,
 } from './util.js';
 import { loadPlaces, airportMatches, placesComplete } from './places.js';
 import { boardOrder } from './disease-routes.js';
@@ -38,7 +38,7 @@ const hm = (ms) => (Number.isFinite(ms) ? HM.format(ms) : '—');
 const MD = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit' });
 /** "07:03", or "11-09 07:03" when that moment is not today (Taipei). */
 export const dayHm = (ms, now) => (!Number.isFinite(ms) ? '—' : MD.format(ms) === MD.format(now) ? hm(ms) : `${MD.format(ms)} ${hm(ms)}`);
-const ts = (s) => (s ? Date.parse(s) : NaN);
+const ts = (s) => isoTime(s); // a real time or NaN: 02-30 or 24:00 is not rolled over to another moment (#46 r7)
 
 function readJSON(key) {
   try { return JSON.parse(storageGet(key) || 'null'); } catch { return null; }

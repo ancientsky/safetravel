@@ -68,6 +68,27 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
   board data line fall back to `alerts.json` `generated_at` ("網站資料 HH:MM" / "Site data HH:MM") only when `meta.json`
   has no `sources.alerts` block at all.
 
+## Times
+
+Every time in the published data is a real moment written as `YYYY-MM-DDTHH:MM[:SS[.fraction]]` followed by `Z` or
+`±HH:MM` (`arrivals.json` flight times have no seconds; the other files always have them). Readers do not use the
+platform's lenient date parsers (`Date.parse`, `datetime.fromisoformat`): those roll an impossible date over to a real
+one — 02-30 becomes 03-02, 11-31 becomes 12-01, 24:00 the next day — so a damaged download time could land on "a moment
+ago" and vouch for data nobody downloaded (#46 r7). One rule, in three places that must agree:
+`web/js/util.js isoTime()`, `pipeline/isotime.py` and `iso_time()` in `scripts/mirror/safetravel-sync.sh`; the cases
+they are checked against are `tests/fixtures/iso-times.json`. Refused (the value is then unknown, never another
+moment): a month outside 01–12, a day the month does not have (02-29 outside a leap year), an hour above 23, a minute
+or second above 59, an offset outside −12:00…+14:00 or written −00:00, the year 0000, anything that is not a string or
+has other characters (a space, a trailing newline, full-width digits). `python -m pipeline validate` reports such a
+time in any file as a violation. Dates without a time (`YYYY-MM-DD`) follow the same calendar rule on the pages
+(`util.parseDay`).
+
+A download record vouches only for a file published at or after the download it records: a page reading `alerts.json`
+with a record whose `fetched_at` is more than 5 min later than that file's `generated_at` (a cached or half-copied older
+file next to a newer `meta.json`, or a damaged publish time) uses the file's own `source` record instead, and trusts
+nothing when that does not fit either (`util.alertsRecord`; the same check for `epidemics-recent.json` /
+`epidemics.json` against `sources.epidemics`, and for `warnings.json` against its own `sources.mofa`).
+
 ## `alerts.json`
 
 ```json
@@ -186,7 +207,8 @@ Rules:
 - `name_en` is the CSV `areaDesc_EN` cleaned (e.g. `Congo,Democratic Republic of the` → `Democratic Republic of the Congo` via `data/manual/country_names.json` override when present).
 - `area_en` for sub-national rows comes from Gemini or `data/manual/areas.json`; fall back to `area_zh`.
 - `diseases` contains every disease name appearing in `alerts.json` **and** `epidemics.json`.
-- Client validity (#41): pages accept the file only when `util.alertsShapeOk()` passes — a parseable `generated_at`,
+- Client validity (#41): pages accept the file only when `util.alertsShapeOk()` passes — a `generated_at` that is a real
+  time ([Times](#times)),
   `levels` 1–3, `countries` with two-letter keys, each with an `alerts` array of levels 1–3 and a `max_level` equal to
   its top level (null or 0 when empty), and, when present, `country_count` equal to the number of keys. There is no
   minimum number of countries: a complete file with few or no countries is a real "no notices". Anything else is treated like a failed
@@ -548,6 +570,14 @@ exported from the Chinese and the English page gives the same bytes. File name `
   that does not show any successful download (`ok` not a boolean, `degraded` not a boolean, inconsistent times:
   `download_unconfirmed`, also when it is old or marked reused), then `refresh_failed`, then `fetch_too_old`. Only
   `current` leaves the file name without a suffix.
+- Times and dates in the file (#46 r7): a download or attempt time that is not a real moment ([Times](#times): 02-30,
+  24:00, an offset outside −12:00…+14:00) is not readable — `cdc_fetched_at` / `cdc_attempted_at` / `mofa_source_checked_at`
+  stay empty and it is never converted into another moment (`fetch_time_unknown`, or `download_unconfirmed` when only the
+  attempt time is odd). The record used is the one that describes the `alerts.json` being exported
+  (`util.alertsRecord`): `meta.json` `sources.alerts` when that file's `generated_at` is not earlier than the record's
+  `fetched_at` (5 min tolerance), else `alerts.json` `source` under the same condition; when neither fits, the status of
+  a place without a row is `unknown` (`download_unconfirmed`, or `fetch_time_future`). Date cells (`cdc_effective`,
+  `mofa_updated`, a MAC `confirmed` day) hold a day the calendar has, or nothing.
 - With no row carrying `global: true` (see `alerts.json`), `cdc_level_global_background` is 0,
   `cdc_diseases_global` and `cdc_global_basis` empty for every listed country. A place that has only an `unlisted`
   item has `cdc_status` `ok`, `cdc_max_scope` `global` and `cdc_global_basis` `cdc_website_worldwide_unlisted`.

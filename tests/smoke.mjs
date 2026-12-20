@@ -3473,12 +3473,16 @@ async function run(browser) {
   const HM8 = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const l1iso = Object.entries(realAlerts.countries).find(([k, v]) => v.max_level === 1 && k !== 'JP' && k !== l2iso)?.[0];
   const freshMeta = () => ({ generated_at: t8(Date.now()), sources: { alerts: { url: 'x', fetched_at: t8(Date.now() - 3600000), ok: true } } });
+  // #46 r7: a download record vouches only for a file published at or after the download it records. The mocks below
+  // serve the repository's alerts.json next to a synthetic meta.json whose record is relative to the test's clock, so
+  // the file gets a publish time of "now" (pubNow) — as one publish would write it — instead of the time on disk.
+  const pubNow = (a) => ({ ...a, generated_at: t8(Date.now()) });
   const r3Alerts = (mode) => {
-    if (mode === 'valid') return realAlerts;
-    if (mode === 'empty') return { ...realAlerts, countries: {}, country_count: 0 };
-    if (mode === 'array') return { ...realAlerts, countries: Object.values(realAlerts.countries) };
-    if (mode === 'bad level') { const a = structuredClone(realAlerts); for (const v of Object.values(a.countries)) for (const r of v.alerts) r.level = `L${r.level}`; return a; }
-    if (mode === 'no countries') { const a = structuredClone(realAlerts); delete a.countries; return a; }
+    if (mode === 'valid') return pubNow(realAlerts);
+    if (mode === 'empty') return pubNow({ ...realAlerts, countries: {}, country_count: 0 });
+    if (mode === 'array') return pubNow({ ...realAlerts, countries: Object.values(realAlerts.countries) });
+    if (mode === 'bad level') { const a = structuredClone(realAlerts); for (const v of Object.values(a.countries)) for (const r of v.alerts) r.level = `L${r.level}`; return pubNow(a); }
+    if (mode === 'no countries') { const a = structuredClone(realAlerts); delete a.countries; return pubNow(a); }
     throw new Error(mode);
   };
   const BAD_MODES = ['500', 'array', 'bad level', 'no countries'];
@@ -3835,6 +3839,11 @@ async function run(browser) {
     alertsB.generated_at = genB;
     alertsB.countries.JP.alerts.unshift({ disease: '測試新疫病', level: 3, effective: today, area_zh: '', area_en: '', iso_sub: '' });
     alertsB.countries.JP.max_level = 3;
+    // #46 r7: each file is published right after the download its record names, with its own copy of that record (as
+    // the pipeline writes it), not with the publish time and record of the file on disk
+    const ownRec = (at) => ({ fetched_at: iso8(at), attempted_at: iso8(at - 4000), ok: true, degraded: false });
+    const alertsA = { ...realAlerts, generated_at: genA, source: ownRec(fetchedA) };
+    alertsB.source = ownRec(fetchedB);
     let gen = genA;
     let metaFail = false;
     let alertsBroken = false;
@@ -3843,7 +3852,7 @@ async function run(browser) {
     const routes = async (p) => {
       await p.route('**/data/meta.json*', (r) => (metaFail ? r.fulfill({ status: 503, body: '' }) : jsonRoute(metaOf())(r)));
       await p.route('**/version.json*', (r) => jsonRoute({ code: 'c1' })(r));
-      await p.route('**/data/alerts.json*', (r) => (alertsBroken ? jsonRoute({ ...realAlerts, countries: [] })(r) : jsonRoute(gen === genA ? realAlerts : alertsB)(r)));
+      await p.route('**/data/alerts.json*', (r) => (alertsBroken ? jsonRoute({ ...realAlerts, countries: [] })(r) : jsonRoute(gen === genA ? alertsA : alertsB)(r)));
     };
     await routes(pm);
     await pm.goto(new URL('m.html?role=officer#/c/JP', BASE_URL).href, { waitUntil: 'load' });
@@ -4224,7 +4233,7 @@ async function run(browser) {
     delete a.countries[r4NoRow];
     for (const g of a.global || []) if (Array.isArray(g.unlisted)) g.unlisted = g.unlisted.filter((i) => i !== r4NoRow);
     a.country_count = Object.keys(a.countries).length;
-    return a;
+    return pubNow(a);
   };
   const R5_KINDS = ['ok-missing', 'ok-null', 'ok-string', 'ok-1', 'future-10m', 'future-2h', 'future-3d', 'attempt-future', 'fetch-after-attempt', 'degraded-string', 'listed', 'date-only'];
 
@@ -4524,7 +4533,7 @@ async function run(browser) {
       const ctx = await page.context().browser().newContext({ viewport: { width, height: width === 320 ? 640 : 844 }, hasTouch: true, isMobile: true });
       let key = 'fresh';
       await ctx.route('**/data/warnings.json*', (r) => {
-        const d = { ...real, sources: { ...real.sources } };
+        const d = { ...real, generated_at: t8(Date.now()), sources: { ...real.sources } }; // published after the record (#46 r7)
         if (RECS[key]) d.sources.mofa = RECS[key]; else delete d.sources.mofa;
         if (key === 'empty-reused') d.countries = {};
         return jsonRoute(d)(r);

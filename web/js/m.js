@@ -298,7 +298,8 @@ function noneText(key) {
  * determined", never "none".
  */
 function newsNone(key) {
-  const { absence, at } = cdcDatasetAbsence(state.data.meta, 'epidemics');
+  // with the news file at hand, the record must be of a download not later than that file was published (#46 r7)
+  const { absence, at } = cdcDatasetAbsence(state.data.meta, 'epidemics', Date.now(), recent && !recent.failed ? recent : undefined);
   if (absence === 'none') return t(key);
   if (absence === 'dated' && Number.isFinite(at)) return t(`${key}_dated`, { time: dayHm(at, Date.now()) });
   return t(`${key}_unknown`);

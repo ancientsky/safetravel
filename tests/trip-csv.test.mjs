@@ -7,7 +7,7 @@ import { csvRows, csvText, csvFileName, CSV_COLUMNS, CSV_SCHEMA, cdcFreshness, i
 const LEVELS = { 1: { zh: '第一級：注意（Watch）', en: 'Level 1: Watch' }, 2: { zh: '第二級：警示（Alert）', en: 'Level 2: Alert' }, 3: { zh: '第三級：警告（Warning）', en: 'Level 3: Warning' } };
 const g = { disease: '新冠併發重症', level: 1, effective: '2023-11-01', area_zh: '', area_en: '', iso_sub: '', global: true };
 const alerts = {
-  generated_at: '2026-12-19T12:00:00+08:00',
+  generated_at: '2026-12-19T16:46:40+08:00',
   levels: LEVELS,
   diseases: { 麻疹: { zh: '麻疹', en: 'Measles' }, 新型A型流感: { zh: '新型A型流感', en: 'Novel influenza A' }, 新冠併發重症: { zh: '新冠併發重症', en: 'Severe COVID-19' } },
   countries: {

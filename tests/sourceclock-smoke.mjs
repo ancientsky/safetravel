@@ -33,6 +33,16 @@ async function open(path, meta, vp) {
   const errs = [];
   pg.on('pageerror', (e) => errs.push(e.message));
   await pg.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+  // #46 r7: a download record vouches only for a file published at or after the download it records, so the
+  // alerts.json served next to the synthetic meta.json is "published" now and carries no record of its own (the pages
+  // would otherwise fall back to the record of the file on disk)
+  await pg.route('**/data/alerts.json*', async (r) => {
+    const res = await r.fetch();
+    const a = await res.json();
+    delete a.source;
+    a.generated_at = new Date().toISOString().replace(/\.\d+Z$/, '+00:00');
+    await r.fulfill({ response: res, json: a });
+  });
   await pg.goto(base + path, { waitUntil: 'load' });
   return { pg, ctx, errs };
 }

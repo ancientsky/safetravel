@@ -349,6 +349,78 @@ expect "…with ARR_AIRPORT empty: OK" "$(ARR_AIRPORT= mcheck)" "0 OK"
 expect "…with ARR_AIRPORT=KHH: OK" "$(ARR_AIRPORT=KHH mcheck)" "0 OK"
 arr 2
 
+echo "== safetravel-sync.sh: a time that is not a real moment is never read as another one (#46 r7)"
+# the cases every reader must agree on (also web/js/util.js isoTime and pipeline/isotime.py)
+sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only
+r=$( ( SAFETRAVEL_CONF=/dev/null BASE=$W/m2; . "$W/sync-lib.sh"; trap - ERR; set +e
+  python3 - "$ROOT/tests/fixtures/iso-times.json" <<'PY'
+import json, os, sys
+exec(os.environ['SAFETRAVEL_ISO_TIME_PY'])
+n = bad = 0
+for v, want in json.load(open(sys.argv[1], encoding='utf-8'))['cases']:
+    got = iso_time(v)
+    got = None if got is None else round(got * 1000)
+    n += 1
+    if got != want:
+        bad += 1
+        print('DIFF', repr(v), got, want)
+print('%s, %d differ' % ('over 100 cases' if n > 100 else '%d cases' % n, bad))
+PY
+) 2>&1 | tail -n 1 )
+expect "iso_time agrees with tests/fixtures/iso-times.json" "$r" "over 100 cases, 0 differ"
+# "yesterday 24:00" is not a time. A lenient reader takes it for today 00:00, so half an hour after midnight a record
+# dated that way looked 30 minutes old and passed for a fresh download. The clock below is today 00:30 (Taipei).
+T0=$(python3 -c 'import datetime
+tz = datetime.timezone(datetime.timedelta(hours=8))
+n = datetime.datetime.now(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+print(int(n.timestamp()), (n - datetime.timedelta(days=1)).date().isoformat())')
+YDAY=${T0#* }; T0=${T0% *}; CN=$((T0 + 1800))
+genat() { # genat <Unix s> [python run on d]: meta.json with every time at that moment
+  python3 - "$M/releases/r1/data/meta.json" "$1" "${2:-}" <<'PY'
+import datetime, json, sys
+path, at, mutate = sys.argv[1:4]
+ts = datetime.datetime.fromtimestamp(int(at), datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec="seconds")
+ok = lambda: {"url": "u", "fetched_at": ts, "attempted_at": ts, "rows": 10, "ok": True, "degraded": False}
+d = {"generated_at": ts, "sources": {"alerts": ok(), "epidemics": ok(), "flights": dict(ok(), date=ts[:10])}, "degraded": []}
+if mutate:
+    exec(mutate)
+json.dump(d, open(path, "w", encoding="utf-8"))
+PY
+}
+arrat() { python3 "$W/arrgen.py" "$ARR" "$CN" 3 "${1:-}"; }
+r7check() { touch -d "@$(( CN - 120 ))" "$M/state/last_success"; SAFETRAVEL_CHECK_NOW=$CN mcheck; }
+rm -f "$M/state/status.json" "$M/state/clock"
+genat $((T0 - 600)); arrat
+expect "r7 start, clock at 00:30: OK" "$(r7check)" "0 OK"
+for case in "alerts|fetched_at|${YDAY}T24:00:00+08:00" "epidemics|fetched_at|${YDAY}T24:00:00+08:00" \
+            "alerts|attempted_at|${YDAY}T24:00:00+08:00" "alerts|fetched_at|${YDAY}T23:50:00+23:59" \
+            "alerts|fetched_at|${YDAY}T15:50:00-00:00" "alerts|fetched_at|2026-02-30T11:00:00+08:00" \
+            "alerts|fetched_at|${YDAY}T23:50:00+08:00 "; do
+  IFS='|' read -r k f v <<<"$case"
+  genat $((T0 - 600)) "d['sources']['$k']['$f'] = '$v'"
+  r=$(r7check)
+  if [ "$r" = "1 WARNING" ] && grep -qE "^  cdc +WARNING .*Taiwan CDC $k: the download record does not confirm a successful download" "$W/log"; then
+    ok "$k.$f '$v': cdc WARNING, not a fresh download"
+  else no "$k.$f '$v'" "$r $(grep '^  cdc' "$W/log")"; fi
+done
+genat $((T0 - 600)) "d['sources']['flights']['fetched_at'] = '${YDAY}T24:00:00+08:00'"
+r=$(r7check); if [ "$r" = "1 WARNING" ] && grep -qE '^  flights +WARNING ' "$W/log"; then ok "flights.fetched_at 'yesterday 24:00': flights WARNING"; else no "flights 24:00" "$r $(grep '^  flights' "$W/log")"; fi
+genat $((T0 - 600)) "d['generated_at'] = '${YDAY}T24:00:00+08:00'"
+r=$(r7check); if [ "$r" = "1 WARNING" ] && grep -qE '^  data +WARNING .*not a real time with a UTC offset' "$W/log"; then ok "meta.json generated_at 'yesterday 24:00': data WARNING (was '0 h old')"; else no "meta 24:00" "$r $(grep '^  data' "$W/log")"; fi
+genat $((T0 - 600))
+arrat "d['generated_at'] = d['tdx_updated'] = '${YDAY}T24:00:00+08:00'"
+r=$(r7check); if [ "$r" = "1 WARNING" ] && [ "$(astate)" = INVALID ] && grep -q "generated_at" "$W/log"; then ok "arrivals.json generated_at 'yesterday 24:00': INVALID (was a 30-minute-old snapshot)"; else no "arrivals 24:00" "$r $(grep '^  arrivals' "$W/log")"; fi
+expect "…and the pipeline's own contract check rejects it too" "$(vcheck "$ARR")" "errors"
+arrat "rows[1]['scheduled'] = '${YDAY}T24:00+08:00'"
+r=$(r7check); if [ "$r" = "1 WARNING" ] && [ "$(astate)" = INVALID ] && grep -q "not ISO with a UTC offset" "$W/log"; then ok "a flight scheduled 'yesterday 24:00': INVALID"; else no "flight 24:00" "$r $(grep '^  arrivals' "$W/log")"; fi
+expect "…and the pipeline's own contract check rejects it too" "$(vcheck "$ARR")" "errors"
+arrat "d['window']['to'] = '2026-02-30T10:00:00+08:00'"
+r=$(r7check); if [ "$r" = "1 WARNING" ] && [ "$(astate)" = INVALID ]; then ok "a window ending on 02-30: INVALID"; else no "window 02-30" "$r $(grep '^  arrivals' "$W/log")"; fi
+arrat; genat $((T0 - 600))
+expect "r7 end, real times again at 00:30: OK" "$(r7check)" "0 OK"
+touch "$M/state/last_success"; gen meta.json 60; arr 2
+expect "…and back on the real clock: OK" "$(mcheck)" "0 OK"
+
 echo "== safetravel-sync.sh: the sync keeps the last good arrivals.json; a step back is refused; recovery clears (#49)"
 sed '/^case "${1:-}" in/,$d' "$ROOT/scripts/mirror/safetravel-sync.sh" > "$W/sync-lib.sh"   # the functions only
 mkdir -p "$W/site/data" "$M/tmp"
@@ -487,7 +559,7 @@ gen meta.json 60 'import datetime; d["generated_at"] = (datetime.datetime.now(da
 r=$(mcheck); if [ "$r" = "1 WARNING" ] && grep -qE "^  data +WARNING .*later than this host's clock" "$W/log"; then ok "meta.json generated_at 3 h ahead: data WARNING (was 'data -3 h old' OK)"; else no "meta future" "$r $(grep '^  data' "$W/log")"; fi
 gen meta.json 60 'd["generated_at"] = d["generated_at"][:19]'
 for tz in UTC Asia/Taipei; do
-  r=$(TZ=$tz mcheck); if [ "$r" = "1 WARNING" ] && grep -qE '^  data +WARNING .*not a time with a UTC offset' "$W/log"; then ok "meta.json generated_at without an offset, host TZ=$tz: data WARNING, the same on every host"; else no "meta naive $tz" "$r $(grep '^  data' "$W/log")"; fi
+  r=$(TZ=$tz mcheck); if [ "$r" = "1 WARNING" ] && grep -qE '^  data +WARNING .*not a real time with a UTC offset' "$W/log"; then ok "meta.json generated_at without an offset, host TZ=$tz: data WARNING, the same on every host"; else no "meta naive $tz" "$r $(grep '^  data' "$W/log")"; fi
 done
 # flights line: the same record rule as cdc (ok true, readable times, not ahead of this host, not over DATA_WARN_HOURS)
 FUT='import datetime; f = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=3)).isoformat(timespec="seconds"); '

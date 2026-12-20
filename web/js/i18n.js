@@ -2,7 +2,7 @@
 import zh from '../i18n/zh-Hant.js';
 import en from '../i18n/en.js';
 import {
-  esc, parseDay, elapsed, clean, levelNum,
+  esc, parseDay, elapsed, clean, levelNum, isoTime,
 } from './util.js';
 
 const DICTS = { 'zh-Hant': zh, en };
@@ -57,8 +57,10 @@ export function fmtDay(dateStr, style = 'medium') {
   return new Intl.DateTimeFormat(locale(), opts).format(d);
 }
 
+// Times of the data are read by util.js isoTime: a time that is not a real moment (02-30, 24:00) shows as "—", never as
+// the other date a lenient reader would roll it over to (#46 r7).
 export function fmtDateTime(iso) {
-  const d = new Date(iso);
+  const d = new Date(isoTime(iso));
   if (Number.isNaN(+d)) return '—';
   return new Intl.DateTimeFormat(locale(), {
     timeZone: 'Asia/Taipei', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -66,7 +68,7 @@ export function fmtDateTime(iso) {
 }
 
 export function fmtRelative(iso, now = Date.now()) {
-  const d = new Date(iso);
+  const d = new Date(isoTime(iso));
   if (Number.isNaN(+d)) return '—';
   const sec = Math.round((+d - now) / 1000);
   const rtf = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });

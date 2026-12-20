@@ -482,20 +482,15 @@ def _mofa_rows(warn: dict, level: int) -> list[dict]:
 STALE_HOURS = 26  # util.js ALERTS_STALE_HOURS
 CLOCK_SKEW_MIN = 5  # util.js CDC_CLOCK_SKEW_MIN: a source time this far after the publish time is still accepted
 _TIME_FLOOR = "2016-01-01T00:00:00+00:00"  # util.js CDC_TIME_FLOOR: an earlier time (epoch 0) is no download time
-_RECORD_TS = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$")
 
 
 def _record_time(v):
-    """datetime of a download-record time (util.js recordTime): a string in the pipeline's format with an offset, not
-    before 2016; else None (a date alone, a number, epoch 0, garbage)."""
-    if not isinstance(v, str) or not _RECORD_TS.match(v):
-        return None
-    try:
-        from .export import _ts
-        t = _ts(v.replace("Z", "+00:00"))
-    except (ValueError, TypeError):
-        return None
-    return t if t >= _ts(_TIME_FLOOR) else None
+    """datetime (Taipei) of a download-record time (util.js recordTime): a REAL time in the pipeline's format with an
+    offset (isotime.parse: 02-30 or 24:00 is not rolled over to another moment, #46 r7), not before 2016; else None (a
+    date alone, a number, epoch 0, a day the calendar does not have, garbage)."""
+    from . import isotime
+    t = isotime.parse(v)
+    return t.astimezone(C.TAIPEI) if t is not None and t >= isotime.parse(_TIME_FLOOR) else None
 
 
 def record_vouches(rec, ref: str | None, max_age_h: float | None = STALE_HOURS) -> bool:

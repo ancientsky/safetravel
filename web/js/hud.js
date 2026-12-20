@@ -7,7 +7,7 @@ import {
   t, fmtNum, fmtDateTime, fmtRelative, fmtDay, levelShort, getLang, wLevelShort,
 } from './i18n.js';
 import {
-  esc, reducedMotion, todayTaipei, parseDay, finiteNum, $, cdcSourceState,
+  esc, reducedMotion, todayTaipei, parseDay, finiteNum, $, cdcSourceState, isoTime,
 } from './util.js';
 
 let clockTimer = 0;
@@ -126,7 +126,9 @@ export function renderFreshness(node) {
   const cdc = cdcSourceState(state.data.meta);
   // the CDC download time when meta.json has it (a re-export of an old snapshot must not look fresh); an older meta.json
   // without the download state: its fetched_at if any, never the publish time (#56)
-  const gen = cdc ? cdc.at : (state.data.meta?.sources?.alerts?.fetched_at || null);
+  // (a time that is not a real moment is no time: util.js isoTime, #46 r7)
+  const raw = cdc ? cdc.at : (state.data.meta?.sources?.alerts?.fetched_at || null);
+  const gen = Number.isFinite(isoTime(raw)) ? raw : null;
   let cls = 'fresh-unknown';
   let text = t('fresh_unknown');
   let title = gen ? fmtDateTime(gen) : '';
@@ -143,7 +145,7 @@ export function renderFreshness(node) {
     text = t('fresh_cdc_failed_short', { time });
     title = t('fresh_cdc_failed', { time });
   } else if (gen) {
-    const ageH = (Date.now() - new Date(gen).getTime()) / 3.6e6;
+    const ageH = (Date.now() - isoTime(gen)) / 3.6e6;
     const ago = fmtRelative(gen);
     if (ageH < 1) { cls = 'fresh-live'; text = t('fresh_ok', { ago }); }
     else if (ageH < 26) { cls = 'fresh-ok'; text = t('fresh_ok', { ago }); }
@@ -299,7 +301,7 @@ export function renderFlightHud(node) {
   const date = all.map((d) => d.date).sort()[0] || f.date; // the oldest one decides "stale"
   const today = todayTaipei();
   const fd = parseDay(date);
-  const stale = (hubs.includes('TPE') && state.data.meta?.sources?.flights?.ok === false) || (fd && today && +fd !== +today);
+  const stale = (hubs.includes('TPE') && state.data.meta?.sources?.flights?.ok === false) || (date && !fd) || (fd && today && +fd !== +today); // an unreadable day is not "today"
   stats.innerHTML = `
     <div><span>${esc(t('flights_dest'))}</span><b class="mono">${fmtNum(dest)}</b></div>
     <div${state.flightDir === 'both' ? '' : ' class="is-off"'}><span>${esc(t('flights_dep'))}</span><b class="mono out">${fmtNum(dep)}</b></div>
