@@ -20,7 +20,7 @@ import {
 } from './places.js';
 import { bindTextSize, TEXT_SIZES } from './textsize.js';
 import {
-  bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm, boardPageHref, officialFlightsUrl,
+  bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm, boardPageHref, officialFlightsUrl, boardDiseases,
 } from './arrivals.js';
 import { autoReload } from './autoreload.js';
 import { poller } from './poll.js';
@@ -327,7 +327,9 @@ function flightStamp(now, extra = '') {
   return `<p class="f-stamp" data-testid="m-flights-stamp" data-state="fresh">${esc(t('m_flights_time', { time: dayHm(s.gen, now), n: s.ageMin }) + failedNote)}${extra}</p>`;
 }
 
-function flightRow(f, now) {
+/** One arriving flight. `dis`: the origin country's diseases as chips, in the order of the arrivals board
+ *  (arrivals.js boardDiseases); off on a country card, which lists them itself. */
+function flightRow(f, now, dis = true) {
   const iso = ISO2.test(f.country || '') ? f.country : '';
   const tm = bestTime(f);
   const st = STATUSES.has(f.status) ? f.status : 'other';
@@ -337,11 +339,13 @@ function flightRow(f, now) {
   const city = (isEn() ? f.from_en : f.from_zh) || f.from_en || f.from || '';
   const gate = String(f.gate || '').trim();
   const belt = st !== 'cancelled' && typeof f.carousel === 'string' && /^[0-9A-Z-]{1,4}$/.test(f.carousel) ? f.carousel : '';
+  const dz = dis && iso && levelsKnown() ? boardDiseases(iso) : [];
   return `<li class="f-row lvl-${iso ? levelOf(iso) : 0} st-${st}${f.id === app.hotFlight ? ' is-hit' : ''}"${iso ? ` data-iso="${esc(iso)}"` : ''} data-fid="${esc(f.id)}" tabindex="0" role="button">
       <span class="f-time"><b class="mono">${esc(hm(tm))}</b><small>${esc(rel)}</small></span>
       <span class="f-main">
         <span class="f-city">${esc(city)}<span class="mono">${esc(f.from || '')}</span></span>
         <span class="f-sub"><span>${esc(iso ? countryName(iso) : '')}</span><span class="mono">${esc(f.flight || '')}</span>${iso && levelOf(iso) ? lvlBadge(iso, 'badge-sm') : ''}</span>
+        ${dz.length ? `<span class="f-dis" data-testid="f-dis">${dz.map((g) => `<span class="f-dz lvl-${levelNum(g.level)}"><i class="dot lvl-${levelNum(g.level)}" aria-hidden="true"></i>${esc(diseaseName(g.disease))}</span>`).join('')}</span>` : ''}
       </span>
       <span class="f-gate"><b class="mono">${esc(gate || t('arr_gate_tbd'))}</b>${f.terminal ? esc(t('arr_terminal', { term: f.terminal })) : ''}${f.checkpoint ? ` · ${esc(f.checkpoint)}` : ''}${
         belt ? `<br>${esc(t('arr_carousel'))} ${esc(belt)}` : ''}<br><span class="f-st st-${st}">${esc(statusText(f))}</span></span>
@@ -623,7 +627,7 @@ function renderCard() {
       const { up, past, cancelled } = windowed(list, now, 0, false);
       const rows = [...up, ...past, ...cancelled].slice(0, 10);
       const stale = arrivalsStale(arrivals, now).stale; // old rows stay as reference, an empty list is never "none" (#42)
-      body = `${flightStamp(now)}${rows.length ? `<ol class="f-list">${rows.map((f) => flightRow(f, now)).join('')}</ol>`
+      body = `${flightStamp(now)}${rows.length ? `<ol class="f-list">${rows.map((f) => flightRow(f, now, false)).join('')}</ol>`
         : `<p class="c-text">${esc(stale ? t('m_flights_stale_none') : t('m_no_flights_from'))}</p>`}`;
     }
     flights = `<div class="c-block"><h3>${esc(t('m_flights_from'))}<small class="f-stamp">${esc(t('arr_window_next_all'))} · ${esc(t('arr_window_past_all'))}</small></h3>${body}</div>`;

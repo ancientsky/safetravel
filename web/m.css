@@ -213,6 +213,13 @@ button { font: inherit; color: inherit; }
 .f-city .mono { font-weight: 400; color: var(--fg-mute); font-size: .85em; margin-left: 4px; }
 .f-sub { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: .86em; color: var(--fg-dim); }
 .f-sub .mono { color: var(--fg); font-weight: 700; }
+/* the origin country's diseases, as on the arrivals board (level colour on the dot and the border) */
+.f-dis { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 5px; }
+.f-dz { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; font-size: .82em; border: 1px solid var(--border-strong); border-radius: 6px; color: var(--fg-dim); overflow-wrap: anywhere; }
+.f-dz .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--lvl0); }
+.f-dz .dot.lvl-1 { background: var(--lvl1); } .f-dz .dot.lvl-2 { background: var(--lvl2); } .f-dz .dot.lvl-3 { background: var(--lvl3); }
+.f-dz.lvl-2 { color: var(--lvl2); border-color: color-mix(in srgb, var(--lvl2) 55%, transparent); }
+.f-dz.lvl-3 { color: var(--lvl3); border-color: color-mix(in srgb, var(--lvl3) 60%, transparent); }
 .f-gate { text-align: right; font-size: .86em; color: var(--fg-dim); }
 .f-gate b { display: block; font-size: 1.25em; color: var(--fg); }
 .f-st { display: inline-block; margin-top: 2px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 6px; font-size: .8em; }

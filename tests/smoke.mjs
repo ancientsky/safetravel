@@ -4561,6 +4561,63 @@ async function run(browser) {
     return out.join(' · ');
   });
 
+  // Quick check, staff flights view: each arriving flight lists its origin country's diseases as chips, by the rule of
+  // the arrivals board (arrivals.js boardDiseases: highest level first, at most 3, no chip for a worldwide notice).
+  // The flight rows on a country card carry none: the card lists the diseases itself.
+  await check('quick check flights: each row lists the origin country\'s diseases like the arrivals board (level order, max 3, none for worldwide-only), translated, none on the country card, no overflow (zh 390 + en 320)', async () => {
+    const mk = (min) => new Date(Date.now() + min * 60000).toISOString();
+    const fl = (id, country, from, zh, en, min) => ({ id, airport: 'TPE', flight: `XX ${id}`, airline: 'XX', codeshares: [], from, from_zh: zh, from_en: en, country, lat: 1, lon: 1, terminal: '1',
+      gate: 'A1', checkpoint: 'A', apron: '', scheduled: mk(min), estimated: mk(min), actual: null, status: 'on_time', status_zh: '準時', status_en: 'ON TIME', aircraft: 'A321' });
+    const g = { disease: '新冠併發重症', level: 1, effective: '2023-11-01', area_zh: '', area_en: '', iso_sub: '', global: true };
+    const row = (disease, level, effective, area = '') => ({ disease, level, effective, area_zh: area, area_en: '', iso_sub: area ? 'XX-1' : '' });
+    const set = { // AA: 5 diseases over 3 levels; BB: only the worldwide notice; CC: one level-1 disease; DD: nothing
+      VN: [row('登革熱', 1, '2026-01-01'), row('麻疹', 2, '2026-02-01'), row('新型A型流感', 3, '2026-03-01', '某省'), row('瘧疾', 1, '2026-04-01'), row('霍亂', 1, '2026-05-01'), g],
+      JP: [g],
+      TH: [row('茲卡病毒感染症', 1, '2026-01-01'), g],
+    };
+    const doc = { generated_at: new Date().toISOString(), now: new Date().toISOString(), airports: { TPE: { ok: true, flights: 4 } }, live: true, source: 'tdx', stale_after_min: 15,
+      flights: [fl('1', 'VN', 'SGN', '胡志明市', 'Ho Chi Minh City', 10), fl('2', 'JP', 'NRT', '東京成田', 'Tokyo Narita', 20), fl('3', 'TH', 'BKK', '曼谷', 'Bangkok', 30), fl('4', 'NZ', 'AKL', '奧克蘭', 'Auckland', 40)] };
+    const out = [];
+    for (const [lang, width] of [['zh-Hant', 390], ['en', 320]]) {
+      const ctx = await page.context().browser().newContext({ viewport: { width, height: width === 320 ? 640 : 844 }, hasTouch: true, isMobile: true });
+      await ctx.route('**/data/arrivals.json*', jsonRoute(doc));
+      await ctx.route('**/data/alerts.json*', async (r) => {
+        const res = await r.fetch();
+        const a = await res.json();
+        for (const [iso, alerts] of Object.entries(set)) a.countries[iso] = { ...a.countries[iso], max_level: Math.max(...alerts.map((x) => x.level)), alerts };
+        delete a.countries.NZ;
+        a.country_count = Object.keys(a.countries).length;
+        await r.fulfill({ response: res, json: a });
+      });
+      const pm = await ctx.newPage();
+      const errs = [];
+      pm.on('pageerror', (e) => errs.push(e.message));
+      await pm.goto(new URL(`m.html?role=officer&lang=${lang}#/flights`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('#view-flights .f-row', { timeout: 15000 });
+      const got = await pm.evaluate(() => ({ rows: Object.fromEntries([...document.querySelectorAll('#view-flights .f-row')].map((r) => [r.dataset.iso, [...r.querySelectorAll('[data-testid="f-dis"] .f-dz')].map((d) => `${d.className.match(/lvl-\d/)[0]}:${d.textContent.trim()}`)])),
+        wide: document.documentElement.scrollWidth > innerWidth + 1,
+        inside: [...document.querySelectorAll('#view-flights .f-dz')].every((d) => { const a = d.getBoundingClientRect(); const b = d.closest('.f-main').getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; }) }));
+      const want = lang === 'en'
+        ? { VN: ['lvl-3:Novel influenza A', 'lvl-2:Measles', /^lvl-1:/], JP: [], TH: ['lvl-1:Zika virus infection'], NZ: [] }
+        : { VN: ['lvl-3:新型A型流感', 'lvl-2:麻疹', /^lvl-1:/], JP: [], TH: ['lvl-1:茲卡病毒感染症'], NZ: [] };
+      for (const [iso, w] of Object.entries(want)) {
+        const have = got.rows[iso];
+        assert(have && have.length === w.length && w.every((x, i) => (x instanceof RegExp ? x.test(have[i]) : x === have[i])), `${lang} ${iso}: ${JSON.stringify(have)}`);
+      }
+      assert(!got.rows.VN.some((x) => /新冠|COVID/.test(x)), `${lang}: the worldwide notice took a chip ${JSON.stringify(got.rows.VN)}`);
+      assert(!got.wide && got.inside, `${lang}@${width}: overflow wide=${got.wide} inside=${got.inside}`);
+      // the country card lists the diseases itself: its flight rows carry no chips
+      await pm.tap('#view-flights .f-row[data-iso="VN"]');
+      await pm.waitForSelector('[data-testid="country-card"][data-iso="VN"] .f-row', { timeout: 8000 });
+      const onCard = await pm.locator('[data-testid="country-card"] .f-row [data-testid="f-dis"]').count();
+      assert(onCard === 0, `${lang}: chips on the country card (${onCard})`);
+      assert(!errs.length, errs[0]);
+      out.push(`${lang}@${width}: VN ${got.rows.VN.join(' ')} · TH ${got.rows.TH.join(' ')} · JP/NZ none`);
+      await ctx.close();
+    }
+    return out.join(' | ');
+  });
+
   // #41 r8 (dashboard): the country panel of index.html follows the same rule as the quick check and the trip page. A
   // place WITHOUT a travel-warning entry reads "MOFA has not issued …" only when warnings.json's own download record is
   // trusted; ok:false → "none in the data of <time>"; ok missing → "cannot be determined". Hong Kong / Macao /

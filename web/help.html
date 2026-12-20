@@ -168,6 +168,7 @@
       </ul>
       <ul>
         <li><b>返回</b>：從搜尋結果進入國家卡後按「返回」或瀏覽器上一頁，會回到原本的查詢字與結果清單；從清單進入則回到原來的位置；直接開啟分享的國家卡，按返回回到快查首頁。查詢字只留在這個分頁的瀏覽紀錄，不會寫進網址。手動切換身分後，網址的 <code>?role=</code> 會移除，重新整理仍是新選的身分。</li>
+        <li><b>航班卡上的疾病</b>：檢疫同仁首頁與「入境航班」分頁的每一班，在國家與航班號下方列出出發國的疾病項目（與入境航班看板同一規則：第三級→第二級→第一級，最多 3 項；幾乎每個國家都有的全球性建議不列）。點航班卡可開出發國卡片看完整清單；國家卡片內的航班列不重複列疾病。</li>
         <li><b>全螢幕看板</b>：入境航班分頁的「全螢幕看板」連結會帶上目前的機場、檢疫站、時段與「只看 L2+」設定。</li>
       </ul>
       <p class="note">也可直接分享連結：<code>m.html?role=officer</code>（同仁）、<code>m.html?role=public</code>（民眾）、<code>m.html#/c/JP</code>（直接開日本）。</p>
@@ -401,6 +402,7 @@
         <li><b>Translation labels</b>: in English, each translated news item is labelled “AI translation · Chinese original prevails” with a “Taiwan CDC original (Chinese)” link; a translation not yet checked is replaced by the Chinese text, labelled “Translation pending · Chinese original shown”. The Chinese view has no such labels.</li>
         <li><b>Keyboard and screen readers</b>: the bottom bar (Search / Arrivals / Outbreak news / Map) is ordinary navigation that announces the current page, and choosing a tab with Enter / Space moves focus to the new view’s heading; while the role chooser is open the page behind cannot be reached, opened from the top right, it returns focus to the role button when closed; choosing a destination moves focus to the card heading; the minute-by-minute flight refresh keeps focus on the control you are using.</li>
         <li><b>Back</b>: after opening a country from search results, Back (the page's or the browser's) returns to the same query and results; from a list it returns to the same place; a shared country link opened directly goes back to the quick-check home. The query stays in this tab's history only, never in the URL. After a manual role change <code>?role=</code> is removed from the address, so a reload keeps the new role.</li>
+        <li><b>Diseases on a flight</b>: on the staff home and the Arrivals tab every flight lists the diseases of its origin country under the country and flight number, by the rule of the arrivals board (level 3 → 2 → 1, at most three; a worldwide notice listed for nearly every country takes no chip). Tap the flight for the country card with the full list; the flight rows inside a country card do not repeat them.</li>
         <li>The Arrivals tab's full-screen board link carries the airport, checkpoints, time window and the “L2+ only” setting.</li>
         <li>While the city / airport list is still loading or unavailable, the search box says “Loading cities and airports…” or “unavailable, retrying shortly (country names still work)” instead of “no results”, and the results fill in by themselves (also on the map page and the trip check). A quick check or arrivals board left open updates in place after the twice-daily advisory update, keeping the open card, tab, scroll position and focus; only new site code reloads the page at an idle moment.</li>
       </ul>

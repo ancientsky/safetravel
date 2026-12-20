@@ -17,6 +17,16 @@ import { boardOrder } from './disease-routes.js';
 import { poller } from './poll.js';
 
 const d3 = window.d3;
+
+/**
+ * The diseases of a flight's origin country for its row (the board, and the quick check's flight rows): level
+ * 3 → 2 → 1, vector-borne / respiratory first within level 2 and 1 (disease-routes.js), at most `n`. A notice listed
+ * for nearly every place (state.js isBackgroundRow) is the same for every flight, so it takes no chip.
+ */
+export function boardDiseases(iso, n = 3) {
+  if (!iso) return [];
+  return boardOrder(groupAlerts(iso).filter((g) => !g.rows.every(isBackgroundRow))).slice(0, n);
+}
 const ON_KEY = 'safetravel.arrivals';
 const CFG_KEY = 'safetravel.arrivals.cfg';
 const POS_KEY = 'safetravel.arrivals.pos';
@@ -523,13 +533,8 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     statusNode.title = quota;
   }
 
-  function diseasesFor(iso) {
-    if (!iso) return [];
-    // level 3 → 2 → 1, vector-borne / respiratory first within level 2 and 1 (disease-routes.js); up to 3 chips,
-    // the third only when it fits on the chips' first line (fitChips). A notice listed for nearly every place
-    // (state.js isBackgroundRow) is the same for every flight, so it takes no chip.
-    return boardOrder(groupAlerts(iso).filter((g) => !g.rows.every(isBackgroundRow))).slice(0, 3);
-  }
+  // up to 3 chips (boardDiseases), the third only when it fits on the chips' first line (fitChips)
+  const diseasesFor = (iso) => boardDiseases(iso);
 
   // a third disease chip shows only when the row has room for it: hide it when it wraps onto a second line
   function fitChips() {
