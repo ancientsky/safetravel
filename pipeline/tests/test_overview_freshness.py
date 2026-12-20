@@ -218,15 +218,6 @@ def test_pending_only_overviews_writes_inputs_and_hashes(loaded, tmp_path, monke
     assert {x["iso"] for x in sent} == set(h) and all("_hash" not in x for x in sent)
 
 
-def test_older_fingerprints_yield_once_a_notice_row_changes(loaded):
-    iso, rs = _country(loaded)
-    trans = db.get_translations(loaded)
-    db.put_overview(loaded, iso, export.overview_fingerprint_v2(rs, trans), "概況", "Overview", len(rs), "m")
-    assert _current(loaded, iso)                     # v2 still matching: no mass regeneration after the upgrade
-    _set(loaded, rs[0]["id"], updated_at="2026-10-09")  # load.py on a later day: the row changed (date, disease...)
-    assert not _current(loaded, iso)
-
-
 def test_export_end_to_end_pending_overview_lists_the_cdc_notices(loaded, tmp_path):
     iso, rs = _country(loaded)
     _stamp(loaded, iso)
@@ -319,6 +310,24 @@ def test_the_same_output_imported_again_on_a_later_day_changes_nothing(loaded, m
     I.import_overviews(loaded, data, "m", hashes)
     assert tuple(loaded.execute("SELECT * FROM overviews WHERE iso=?", (iso,)).fetchone()) == before
     assert before[-1] == "2026-10-08"
+
+
+@pytest.mark.parametrize("form", ["v1", "v2"])
+def test_overviews_with_an_older_fingerprint_are_never_current(loaded, form):
+    """Older fingerprints ("v2:", and the first id + content_hash form) do not record what the model was given (the
+    dates, diseases, Chinese summaries, country names, the count): a summary revised later on the overview's own day,
+    or a translation held back by the fact check, went unnoticed. Such an overview is not shown as current; the
+    country is offered for a new overview."""
+    iso, rs = _country(loaded)
+    trans = db.get_translations(loaded)
+    h = export.overview_hash(rs) if form == "v1" else export.overview_fingerprint_v2(rs, trans)
+    db.put_overview(loaded, iso, h, "舊式概況：累計5例", "Legacy overview: 5 cases", len(rs), "m")
+    # the day of the overview, later: CDC relabels a notice's date (same text) -- the model saw the old date
+    _set(loaded, rs[1]["id"], effective="2026-10-07T08:00:00+08:00", updated_at="2026-10-08")
+    assert not _current(loaded, iso)
+    assert iso in {p["iso"] for p in gemini.overviews_pending(loaded, C.window_start())}
+    ov = _ov(loaded, iso)
+    assert ov["pending"] is True and "Legacy overview" not in ov["en"]
 
 
 def test_translation_held_or_accepted_after_review_follows_what_the_model_read(loaded, monkeypatch):

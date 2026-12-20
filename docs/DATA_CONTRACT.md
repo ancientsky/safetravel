@@ -247,8 +247,8 @@ Rules:
   (`export.overview_fingerprint`). A notice CDC adds, removes or corrects under the same id, a revised Chinese summary
   or a notice ageing out of the window makes the overview pending again (`gemini.overviews_pending`,
   `import_translations.import_overviews`); English translations of the notices, which the model never sees, do not.
-  Older `"v2:"` and `id:content_hash` fingerprints stay current only while they match and no notice row changed or got
-  a translation on a later day than the overview (#55).
+  Older `"v2:"` and `id:content_hash` fingerprints never recorded what the model was given, so such an overview is
+  never current (#55 round 5): the country is pending until a new overview is written.
 - An overview that is not current is never published: the entry is the fallback built from the CDC notices, with
   `"ai": false, "pending": true`, and its text starts with 「AI 概況更新中…請以下方疾管署公告為準」 / "AI overview being
   updated… rely on the CDC notices below". `pending` appears only with `ai: false`. `pipeline pending` writes

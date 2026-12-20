@@ -371,7 +371,8 @@ Kiosk page for airport quarantine-station screens; maintenance guide in `docs/SL
   notices and their `id:content_hash`); a stale overview is published as the CDC fallback with `pending: true`.
   `pending --only overviews` rewrites only the overview inputs and `overviews/hashes.json`; each input carries its
   fingerprint as `"v"`, which the written overview copies back; `import_translations overviews` refuses to import
-  without hashes.json or `v` and skips countries whose `v`, hashes.json entry and current fingerprint differ. Too many notices missing at once are kept until the next successful download
+  without hashes.json or `v` and skips countries whose `v`, hashes.json entry and current fingerprint differ. Pre-"v3:"
+  fingerprints are never current. Too many notices missing at once are kept until the next successful download
   confirms the withdrawal (`load._drop_withdrawn`, `epidemic_missing`). Same-day corrections
   (round 4): `load.load_epidemics` keeps the stored text when only white space changed, picks one of two versions with
   equal `sent` independently of row order, and removes a notice CDC withdrew (`_drop_withdrawn`, guarded against
