@@ -81,7 +81,7 @@ def test_import_overviews_uses_the_same_fingerprint(loaded):
     # without pending's hashes.json nothing can be verified: nothing is imported (#55)
     assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m") == (0, 0, [iso])
     hashes = {iso: {"hash": inp[iso]["_hash"], "at": C.iso_ts()}}
-    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview", "v": hashes[iso]["hash"]}}, "m", hashes)
     assert ok == 1 and skipped == 0 and changed == []
     stored = loaded.execute("SELECT items_hash FROM overviews WHERE iso=?", (iso,)).fetchone()[0]
     assert stored == inp[iso]["_hash"] and stored.startswith("v3:")
@@ -172,18 +172,18 @@ def test_import_overviews_checks_the_pending_fingerprint(loaded, tmp_path):
     db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S",
                        description_en="D", model="m")
     loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T12:30:00+08:00", row["content_hash"]))
-    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview", "v": hashes[iso]["hash"]}}, "m", hashes)
     assert (ok, changed) == (0, [iso]) and _ov(loaded, iso)["ai"] is False
     # `pending --only overviews` after the translation import: written from the current payload, imported
     pend = {p["iso"]: p for p in gemini.overviews_pending(loaded, start)}
     hashes = {k: {"hash": p["_hash"], "at": C.iso_ts()} for k, p in pend.items()}
-    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview", "v": hashes[iso]["hash"]}}, "m", hashes)
     assert (ok, changed) == (1, []) and _ov(loaded, iso)["ai"] is True
     assert loaded.execute("SELECT items_hash FROM overviews WHERE iso=?", (iso,)).fetchone()[0] == hashes[iso]["hash"]
     # 2) a CDC correction after pending: not imported, listed, export falls back to the notices
     loaded.execute("DELETE FROM overviews")
     _correct(loaded, row)
-    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)
+    ok, skipped, changed = I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview", "v": hashes[iso]["hash"]}}, "m", hashes)
     assert (ok, changed) == (0, [iso]) and _ov(loaded, iso)["ai"] is False
 
 
@@ -197,20 +197,17 @@ def test_import_overviews_refuses_a_translation_corrected_after_pending(loaded):
     hashes = {iso: {"hash": p["_hash"], "at": "2026-10-08T12:00:00+08:00"}}
     db.put_translation(loaded, row["content_hash"], headline_en="H", summary_zh="摘要（更正）", summary_en="S2", description_en="D2", model="fix")
     loaded.execute("UPDATE translations SET created_at=? WHERE content_hash=?", ("2026-10-08T12:10:00+08:00", row["content_hash"]))
-    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)[2] == [iso]
+    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview", "v": hashes[iso]["hash"]}}, "m", hashes)[2] == [iso]
 
 
-def test_legacy_overview_fingerprint_still_counts_until_something_changes(loaded):
+def test_legacy_overview_fingerprint_is_not_current(loaded):
+    """#55 round 5: a fingerprint from before "v3:" does not record what the model was given; never published."""
     start = C.window_start()
     rows = export.rows_by_country(export.epidemic_rows(loaded, start))
     iso, rs = next((k, v) for k, v in rows.items() if len(v) >= 2)
     db.put_overview(loaded, iso, export.overview_hash(rs), "舊式概況", "Legacy overview", len(rs), "m")
-    assert _ov(loaded, iso)["ai"] is True                      # no mass regeneration after the upgrade
-    assert iso not in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
-    # a translation made on a later day than the overview: pending
-    db.put_translation(loaded, rs[0]["content_hash"], headline_en="H", summary_zh="摘要", summary_en="S", description_en="D", model="m")
-    loaded.execute("UPDATE translations SET created_at='2026-10-09T08:00:00+08:00' WHERE content_hash=?", (rs[0]["content_hash"],))
-    assert _ov(loaded, iso)["ai"] is False
+    assert _ov(loaded, iso)["ai"] is False and _ov(loaded, iso)["pending"] is True
+    assert iso in {p["iso"] for p in gemini.overviews_pending(loaded, start)}
 
 
 def test_pending_writes_the_overview_fingerprints(root, conn, tmp_path, monkeypatch):

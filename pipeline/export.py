@@ -756,35 +756,15 @@ def overview_text_hash(zh: str, en: str) -> str:
 
 
 def overview_current(o, rows, trans: dict, iso: str, geo: dict | None = None) -> bool:
-    """Whether the stored overview `o` (an overviews row) was made from exactly what the model would receive now.
-    "v3:" fingerprints compare directly. Older ones ("v2:", and the first id + content_hash form) cover the CDC text
-    of every notice but not their dates / diseases / Chinese summaries: they count as current only while they match
-    and no notice row changed (epidemics.updated_at) or got a translation on a later day than the overview."""
+    """Whether the stored overview `o` (an overviews row) was made from exactly what the model would receive now: its
+    "v3:" fingerprint equals the current one. Older fingerprints ("v2:", and the first id + content_hash form,
+    overview_hash / overview_fingerprint_v2) never recorded what the model was given (dates, diseases, Chinese
+    summaries, country names, the count; a change later on the overview's own day went unnoticed), so such an
+    overview is never current: the country is offered for a new overview and the export shows the CDC fallback (#55)."""
     if not o:
         return False
     h = o["items_hash"] or ""
-    if h.startswith("v3:"):
-        return h == overview_fingerprint(rows, trans, iso, geo)
-    if h.startswith("v2:"):
-        if h != overview_fingerprint_v2(rows, trans):
-            return False
-    elif h != overview_hash(rows):
-        return False
-    day = o["updated"] or ""
-    for r in rows:
-        if _day(_row_get(r, "updated_at") or "") > day:
-            return False
-        t = trans.get(r["content_hash"])
-        if t and t.get("created_at") and _day(t["created_at"]) > day:
-            return False
-    return True
-
-
-def _row_get(r, k):
-    try:
-        return r[k]
-    except (KeyError, IndexError):
-        return None
+    return h.startswith("v3:") and h == overview_fingerprint(rows, trans, iso, geo)
 
 
 def rows_by_country(rows) -> dict[str, list]:

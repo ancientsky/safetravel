@@ -4,7 +4,8 @@
 
 Writes:
   DIR/translations/in/chunk_NNN.json   untranslated epidemic digests (hash, id, date, headline, description, ...)
-  DIR/overviews/in/countries_NN.json   countries whose 2-year item set changed since their stored overview
+  DIR/overviews/in/countries_NN.json   countries whose 2-year item set changed since their stored overview (each with
+                                       "v", its input version, which the written overview must copy)
   DIR/overviews/hashes.json            {ISO2: {"hash", "at"}}: the fingerprint of those inputs, read back on import
   DIR/diseases/in/names.json           disease names (zh) with no English name in the dictionary or the DB
   DIR/warnings/in/chunk_NNN.json       MOFA (BOCA) travel-warning summaries / area names with no English yet
@@ -33,8 +34,9 @@ translations/out/chunk_NNN.json : JSON list, one object per input item in the sa
   {"hash": <copied>, "headline_en": str, "description_en": str, "summary_zh": str (<=40 chars, Traditional Chinese),
    "summary_en": str (<=30 words)}
 
-overviews/out/all.json : JSON object {ISO2: {"zh": str (2-3 sentences, <=120 chars), "en": str (2-3 sentences, <=70 words)}}
-  covering every country listed in overviews/in/*.json.
+overviews/out/all.json : JSON object {ISO2: {"zh": str (2-3 sentences, <=120 chars), "en": str (2-3 sentences, <=70 words),
+  "v": <copied unchanged from that country's input>}} covering every country listed in overviews/in/*.json. An overview
+  without "v", or with the "v" of an older input, is not imported.
 
 diseases/out/names.json : JSON object {zh: en} for every name in diseases/in/names.json (standard WHO English name).
 
@@ -94,7 +96,9 @@ def write_overviews(out: Path, ovs: list[dict], batch: int) -> None:
     for f in odir.glob("countries_*.json"):
         f.unlink()
     (out / "overviews" / "out").mkdir(parents=True, exist_ok=True)
-    public = [{k: v for k, v in o.items() if not k.startswith("_")} for o in ovs]
+    # "v": the version (fingerprint) of this input; the overview written from it must carry it back unchanged, so an
+    # overview written from an older input is refused even when a later `pending` rewrote hashes.json (#55)
+    public = [{**{k: v for k, v in o.items() if not k.startswith("_")}, "v": o["_hash"]} for o in ovs]
     for k in range(0, len(public), batch):
         (odir / f"countries_{k // batch:02d}.json").write_text(
             json.dumps(public[k:k + batch], ensure_ascii=False, indent=0), encoding="utf-8")

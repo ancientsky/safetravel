@@ -92,12 +92,14 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    python -m pipeline pending --out /tmp/pend --only overviews
    ```
    c. For each new `/tmp/pend/overviews/in/countries_NN.json`, write the country overviews and merge them into
-   `/tmp/pend/overviews/out/all.json` as `{ISO2: {"zh": ..., "en": ...}}` following the **overview rules** below.
+   `/tmp/pend/overviews/out/all.json` as `{ISO2: {"zh": ..., "en": ..., "v": ...}}` following the **overview rules**
+   below. `v` is copied unchanged from that country's entry in the input file you wrote it from: an overview without
+   it, or with the `v` of an older input, is not imported.
    Delegate to Sonnet sub-agents, one per input file. Skip this if there are no input files.
    ```bash
    # d. import the overviews (checked against /tmp/pend/overviews/hashes.json, found next to out/; --hashes FILE to
    #    name it). Without that file nothing is imported and the run exits 1. A country listed as
-   #    "changed since pending: ISO …" is left for the next run.
+   #    "changed since pending: ISO …" (its input changed, or the overview lacks the input's "v") is left for the next run.
    [ -f /tmp/pend/overviews/out/all.json ] && python pipeline/import_translations.py overviews /tmp/pend/overviews/out/all.json --model claude-sonnet-routine
    # e. export and validate
    python -m pipeline export && python -m pipeline validate
@@ -161,7 +163,8 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
 ## Overview rules
 
 - Input per country: `iso`, `name_zh`, `name_en`, `notice_count`, `notices[]` (date, disease, Chinese one-line summary)
-  — the newest 80 notices of the past two years, exactly what the overview's fingerprint covers.
+  — the newest 80 notices of the past two years, exactly what the overview's fingerprint covers — and `v`, the version
+  of this input: not something to write about, copy it unchanged into the output entry.
 - `zh`: Traditional Chinese, 2–3 sentences, ≤ 120 characters. `en`: 2–3 sentences, ≤ 70 words.
 - Describe which diseases recurred or mattered, rough magnitude/trend when the notices say so, and the most recent
   notable event with month and year. Mention the notice count naturally ("近兩年共 23 則疫情通報" / "23 notices in the past two years").

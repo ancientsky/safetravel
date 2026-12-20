@@ -10,9 +10,10 @@ Usage:
 
 translations: JSON list (or a directory of JSON lists) of
   {"hash": <epidemics.content_hash>, "headline_en", "description_en", "summary_zh", "summary_en"}
-overviews: JSON object {ISO2: {"zh": ..., "en": ...}}; items_hash is export.overview_fingerprint (the exact payload
-  the model was given + the CDC version of each notice in it), read from DIR/overviews/hashes.json written by
-  `pipeline pending` (or --hashes; required): a country whose payload changed since pending is not imported (#55).
+overviews: JSON object {ISO2: {"zh": ..., "en": ..., "v": <copied from the input>}}; items_hash is
+  export.overview_fingerprint (the exact payload the model was given + the CDC version of each notice in it), read
+  from DIR/overviews/hashes.json written by `pipeline pending` (or --hashes; required) and equal to the overview's "v":
+  a country whose payload changed since its input was written is not imported (#55).
   Write overviews from a `pending` run made AFTER importing that run's translations (`pending --only overviews`), or
   the countries whose notices were just translated come back as "changed since pending". The exporter publishes an
   overview only while its fingerprint matches the current payload.
@@ -219,38 +220,50 @@ def import_overviews(conn: sqlite3.Connection, data: dict, model: str,
     """-> (imported, skipped, countries not imported because what the model was given is no longer current).
 
     `hashes` is DIR/overviews/hashes.json written by `python -m pipeline pending` ({ISO2: {"hash", "at"}}): the
-    fingerprint (export.overview_fingerprint) of exactly the payload each overview is written from. An overview is
-    imported only while that fingerprint still equals the current one, and it is stored with that fingerprint, never
-    with whatever is current at import time (#55): a CDC correction, a notice added, removed or aged out of the
-    two-year window, a revised Chinese summary (including a first translation imported after pending) — the country
-    is left out, still pending (export shows the CDC notices) and listed. Without `hashes` nothing can be verified,
-    so nothing is imported (every country is listed)."""
+    fingerprint (export.overview_fingerprint) of exactly the payload each overview is written from. Each overview must
+    carry back the "v" of the input it was written from (DIR/overviews/in/countries_NN.json). It is imported only while
+    that "v", the fingerprint in hashes.json and the current fingerprint are one and the same, and it is stored with
+    that fingerprint, never with whatever is current at import time (#55): a CDC correction, a notice added, removed or
+    aged out of the two-year window, a revised Chinese summary (including a first translation imported after pending),
+    or an overview written from the input of an earlier `pending` run while a later one rewrote hashes.json — the
+    country is left out, still pending (export shows the CDC notices) and listed. Without `hashes`, or without "v",
+    nothing can be verified, so nothing is imported (every such country is listed). The overview is dated with the day
+    of pending's "at" (the data it was written from), so importing the same output again changes nothing."""
     conn.row_factory = sqlite3.Row
     rows_by_iso = X.rows_by_country(X.epidemic_rows(conn, C.window_start()))
     trans = X.published_translations(conn)
     geo = C.load_json(C.web_data() / "countries.json", {}) or {}
-    now = C.today().isoformat()
     ok = skipped = 0
     changed = []
     for iso, ov in data.items():
         rs = rows_by_iso.get(iso)
-        if not rs or not str(ov.get("zh", "")).strip() or not str(ov.get("en", "")).strip():
+        if not isinstance(ov, dict) or not rs or not str(ov.get("zh", "")).strip() or not str(ov.get("en", "")).strip():
             skipped += 1
             continue
         h = (hashes or {}).get(iso)
         seen = h.get("hash") if isinstance(h, dict) else None
-        if not seen or seen != X.overview_fingerprint(rs, trans, iso, geo):
+        if not seen or ov.get("v") != seen or seen != X.overview_fingerprint(rs, trans, iso, geo):
             changed.append(iso)
             continue
         conn.execute(
             "INSERT INTO overviews(iso,items_hash,zh,en,items,model,updated) VALUES(?,?,?,?,?,?,?)"
             " ON CONFLICT(iso) DO UPDATE SET items_hash=excluded.items_hash,zh=excluded.zh,en=excluded.en,"
             " items=excluded.items,model=excluded.model,updated=excluded.updated",
-            (iso, seen, C.nfkc(ov["zh"]), C.nfkc(ov["en"]), len(rs), model, now),
+            (iso, seen, C.nfkc(ov["zh"]), C.nfkc(ov["en"]), len(rs), model, _input_day(h.get("at"))),
         )
         ok += 1
     conn.commit()
     return ok, skipped, changed
+
+
+def _input_day(at) -> str:
+    """Taipei date of pending's "at" (when the overview's input was taken); today when it is missing or unreadable."""
+    from datetime import datetime
+    try:
+        t = datetime.fromisoformat(str(at))
+        return (t if t.tzinfo else t.replace(tzinfo=TPE)).astimezone(TPE).date().isoformat()
+    except (TypeError, ValueError):
+        return C.today().isoformat()
 
 
 def import_diseases(conn: sqlite3.Connection, data: dict, model: str) -> tuple[int, int]:
@@ -353,7 +366,8 @@ def main() -> None:
         ok, skipped, changed = import_overviews(conn, json.loads(Path(a.path).read_text(encoding="utf-8")), a.model, hashes)
         for iso in changed:
             print(f"changed since pending: {iso} (CDC corrected, added, removed or aged out a notice, or its Chinese "
-                  "summary changed, e.g. translated after pending); not imported, still pending")
+                  "summary changed, e.g. translated after pending; or the overview lacks the \"v\" of the input it was "
+                  "written from, or carries that of an older input); not imported, still pending")
         conn = db.connect(a.db)  # creates translation_reviews on databases older than the table
         held = [it for it in held_items(conn) if it["kind"] == "overview" and it["hash"] in data_isos(a.path)]
         for it in held:

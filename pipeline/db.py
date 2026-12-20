@@ -102,6 +102,12 @@ CREATE TABLE IF NOT EXISTS source_state (
   hold_since TEXT, hold_sha256 TEXT, hold_attempts INTEGER, accepted_rollback_at TEXT
 );
 
+-- epidemic notices missing from CDC's file while too many are missing at once to trust it (#55, load._drop_withdrawn):
+-- kept until a later successful download (another source_state.fetched_at) still lacks them
+CREATE TABLE IF NOT EXISTS epidemic_missing (
+  id TEXT PRIMARY KEY, first_fetch TEXT, first_seen TEXT
+);
+
 CREATE TABLE IF NOT EXISTS ai_failures (
   kind TEXT NOT NULL, key TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, last_error TEXT, updated TEXT,
   PRIMARY KEY (kind, key)

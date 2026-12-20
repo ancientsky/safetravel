@@ -170,7 +170,7 @@ def test_update_during_routine_generation_is_not_imported(loaded):
     r = rs[0]
     desc = (r["description"] or "") + "無死亡"
     _set(loaded, r["id"], description=desc, content_hash=C.sha1(r["headline"], desc))   # while being written
-    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes) == (0, 0, [iso])
+    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview", "v": hashes[iso]["hash"]}}, "m", hashes) == (0, 0, [iso])
     assert loaded.execute("SELECT COUNT(*) FROM overviews").fetchone()[0] == 0
 
 
@@ -181,13 +181,13 @@ def test_import_never_stamps_with_the_import_time_version(loaded):
     loaded.execute("DELETE FROM overviews")
     v = _inp(loaded, iso)
     hashes = {iso: {"hash": v["_hash"], "at": C.iso_ts()}}
-    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes)[0] == 1
+    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview", "v": hashes[iso]["hash"]}}, "m", hashes)[0] == 1
     stored = loaded.execute("SELECT items_hash FROM overviews WHERE iso=?", (iso,)).fetchone()[0]
     assert stored == v["_hash"]
     loaded.execute("DELETE FROM overviews")
     db.put_translation(loaded, rs[0]["content_hash"], headline_en="H", summary_zh="新摘要", summary_en="S",
                        description_en="D", model="m")
-    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview"}}, "m", hashes) == (0, 0, [iso])
+    assert I.import_overviews(loaded, {iso: {"zh": "概況", "en": "Overview", "v": hashes[iso]["hash"]}}, "m", hashes) == (0, 0, [iso])
 
 
 def test_import_cli_requires_the_pending_hashes(loaded, root, tmp_path, monkeypatch, capsys):
@@ -218,15 +218,6 @@ def test_pending_only_overviews_writes_inputs_and_hashes(loaded, tmp_path, monke
     assert {x["iso"] for x in sent} == set(h) and all("_hash" not in x for x in sent)
 
 
-def test_older_fingerprints_yield_once_a_notice_row_changes(loaded):
-    iso, rs = _country(loaded)
-    trans = db.get_translations(loaded)
-    db.put_overview(loaded, iso, export.overview_fingerprint_v2(rs, trans), "概況", "Overview", len(rs), "m")
-    assert _current(loaded, iso)                     # v2 still matching: no mass regeneration after the upgrade
-    _set(loaded, rs[0]["id"], updated_at="2026-10-09")  # load.py on a later day: the row changed (date, disease...)
-    assert not _current(loaded, iso)
-
-
 def test_export_end_to_end_pending_overview_lists_the_cdc_notices(loaded, tmp_path):
     iso, rs = _country(loaded)
     _stamp(loaded, iso)
@@ -247,3 +238,136 @@ def test_export_end_to_end_pending_overview_lists_the_cdc_notices(loaded, tmp_pa
     v = validate.V()
     validate.check_epidemics(v, e, json.loads((out / "alerts.json").read_text(encoding="utf-8")))
     assert v.errors == []
+
+
+# ----------------------------------------------------------------------------------------------- round 5 (#55)
+def _pending_dir(loaded, tmp_path, monkeypatch):
+    """`python -m pipeline pending --out DIR --only overviews` -> {iso: input entry as the translator reads it}."""
+    from pipeline import pending
+    monkeypatch.setattr(db, "connect", lambda *a, **k: loaded)
+    assert pending.main(["--out", str(tmp_path), "--only", "overviews"]) == 0
+    return {x["iso"]: x for p in sorted((tmp_path / "overviews" / "in").glob("*.json"))
+            for x in json.loads(p.read_text(encoding="utf-8"))}
+
+
+def _import_cli(loaded, tmp_path, monkeypatch, data, capsys):
+    import sys
+    f = tmp_path / "overviews" / "out" / "all.json"
+    f.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    loaded.commit()
+    monkeypatch.setattr(sys, "argv", ["x", "overviews", str(f), "--db", str(C.ROOT / "data" / "safetravel.db")])
+    I.main()
+    return capsys.readouterr().out
+
+
+def test_stale_output_is_not_stamped_by_a_later_pending_run(loaded, tmp_path, monkeypatch, capsys):
+    """The routine writes overviews from one `pending`, then `pending --only overviews` runs again (the documented
+    rebase retry, or simply a second run) after CDC corrected a notice: hashes.json now holds the CURRENT fingerprint.
+    The overview written from the old input must still be refused: an output carries the version of the input it was
+    written from ("v"), never the version that is current at import time."""
+    iso, rs = _country(loaded)
+    loaded.execute("DELETE FROM overviews")
+    inp = _pending_dir(loaded, tmp_path, monkeypatch)[iso]
+    old = {iso: {"zh": "舊概況：累計5例", "en": "Old overview: 5 cases", "v": inp.get("v")}}
+    r = rs[0]
+    desc = (r["description"] or "") + "（更正：累計12例）"
+    _set(loaded, r["id"], description=desc, content_hash=C.sha1(r["headline"], desc))
+    new_inp = _pending_dir(loaded, tmp_path, monkeypatch)[iso]          # hashes.json rewritten: current again
+    out = _import_cli(loaded, tmp_path, monkeypatch, old, capsys)
+    assert loaded.execute("SELECT COUNT(*) FROM overviews").fetchone()[0] == 0, out
+    assert iso in out and not _current(loaded, iso)
+    # written from the new input (its "v" copied): imported
+    out = _import_cli(loaded, tmp_path, monkeypatch, {iso: {"zh": "新概況", "en": "New overview", "v": new_inp["v"]}},
+                      capsys)
+    assert _current(loaded, iso), out
+    # an output that does not say which input it was written from cannot be verified: refused
+    loaded.execute("DELETE FROM overviews")
+    out = _import_cli(loaded, tmp_path, monkeypatch, {iso: {"zh": "新概況", "en": "New overview"}}, capsys)
+    assert loaded.execute("SELECT COUNT(*) FROM overviews").fetchone()[0] == 0 and iso in out
+
+
+def test_input_files_carry_their_version_and_hashes_agree(loaded, tmp_path, monkeypatch):
+    sent = _pending_dir(loaded, tmp_path, monkeypatch)
+    h = json.loads((tmp_path / "overviews" / "hashes.json").read_text(encoding="utf-8"))
+    assert sent and all(x["v"] == h[iso]["hash"] for iso, x in sent.items())
+    # the version is not part of what the overview is about: the payload / fingerprint are unchanged by it
+    iso = next(iter(sent))
+    assert {k: v for k, v in sent[iso].items() if k != "v"} == {k: v for k, v in _inp(loaded, iso).items()
+                                                                 if not k.startswith("_")}
+
+
+def test_the_same_output_imported_again_on_a_later_day_changes_nothing(loaded, monkeypatch):
+    """Importing the same out/ twice is idempotent: the overview keeps the date of the data it was written from
+    (pending's "at"), not the day of the latest import."""
+    iso, rs = _country(loaded)
+    loaded.execute("DELETE FROM overviews")
+    v = _inp(loaded, iso)
+    hashes = {iso: {"hash": v["_hash"], "at": "2026-10-08T12:00:00+08:00"}}
+    data = {iso: {"zh": "概況", "en": "Overview", "v": v["_hash"]}}
+    assert I.import_overviews(loaded, data, "m", hashes)[0] == 1
+    before = tuple(loaded.execute("SELECT * FROM overviews WHERE iso=?", (iso,)).fetchone())
+    monkeypatch.setenv("SAFETRAVEL_NOW", "2026-10-11T09:00:00+08:00")
+    I.import_overviews(loaded, data, "m", hashes)
+    assert tuple(loaded.execute("SELECT * FROM overviews WHERE iso=?", (iso,)).fetchone()) == before
+    assert before[-1] == "2026-10-08"
+
+
+@pytest.mark.parametrize("form", ["v1", "v2"])
+def test_overviews_with_an_older_fingerprint_are_never_current(loaded, form):
+    """Older fingerprints ("v2:", and the first id + content_hash form) do not record what the model was given (the
+    dates, diseases, Chinese summaries, country names, the count): a summary revised later on the overview's own day,
+    or a translation held back by the fact check, went unnoticed. Such an overview is not shown as current; the
+    country is offered for a new overview."""
+    iso, rs = _country(loaded)
+    trans = db.get_translations(loaded)
+    h = export.overview_hash(rs) if form == "v1" else export.overview_fingerprint_v2(rs, trans)
+    db.put_overview(loaded, iso, h, "舊式概況：累計5例", "Legacy overview: 5 cases", len(rs), "m")
+    # the day of the overview, later: CDC relabels a notice's date (same text) -- the model saw the old date
+    _set(loaded, rs[1]["id"], effective="2026-10-07T08:00:00+08:00", updated_at="2026-10-08")
+    assert not _current(loaded, iso)
+    assert iso in {p["iso"] for p in gemini.overviews_pending(loaded, C.window_start())}
+    ov = _ov(loaded, iso)
+    assert ov["pending"] is True and "Legacy overview" not in ov["en"]
+
+
+def test_translation_held_or_accepted_after_review_follows_what_the_model_read(loaded, monkeypatch):
+    """A translation that becomes held (the overview payload falls back to CDC's own first sentence) changes the
+    input; accepted again after review, the input is again exactly what the model read."""
+    monkeypatch.undo()   # the real fact check (conftest switches it off for placeholder texts)
+    monkeypatch.setenv("SAFETRAVEL_NOW", "2026-10-08T12:00:00+08:00")
+    iso, rs = _country(loaded)
+    h = rs[0]["content_hash"]
+    db.put_translation(loaded, h, headline_en="H", summary_zh="累計999例", summary_en="999 cases", description_en="D",
+                       model="m")
+    t = db.get_translations(loaded)[h]
+    assert h in export.held_translations(loaded)              # 999 is not in the notice
+    db.put_review(loaded, "digest", h, export.translation_text_hash(t), "QA")
+    assert h not in export.held_translations(loaded)
+    _stamp(loaded, iso)                                        # written from the accepted summary
+    assert export.overview_current(loaded.execute("SELECT * FROM overviews WHERE iso=?", (iso,)).fetchone(),
+                                   rs, export.published_translations(loaded), iso)
+    loaded.execute("DELETE FROM translation_reviews")
+    loaded.commit()
+    assert not export.overview_current(loaded.execute("SELECT * FROM overviews WHERE iso=?", (iso,)).fetchone(),
+                                       rs, export.published_translations(loaded), iso)
+    db.put_review(loaded, "digest", h, export.translation_text_hash(t), "QA")
+    assert export.overview_current(loaded.execute("SELECT * FROM overviews WHERE iso=?", (iso,)).fetchone(),
+                                   rs, export.published_translations(loaded), iso)
+
+
+def test_count_beside_a_published_overview_is_the_count_the_model_was_given(loaded, tmp_path):
+    for iso, v in gemini._overview_inputs(loaded, C.window_start()).items():
+        db.put_overview(loaded, iso, v["_hash"], "概況", "Overview", v["notice_count"], "m")
+    iso, rs = _country(loaded)
+    loaded.execute("DELETE FROM epidemics WHERE id=?", (rs[-1]["id"],))     # one notice withdrawn
+    out = tmp_path / "o"
+    out.mkdir()
+    export.export_all(loaded, out)
+    e = json.loads((out / "epidemics.json").read_text(encoding="utf-8"))
+    stored = {r["iso"]: r["items"] for r in loaded.execute("SELECT iso, items FROM overviews")}
+    for k, ov in e["overviews"].items():
+        n = sum(1 for it in e["items"] if k in it["countries"])
+        assert ov["items"] == n
+        if ov["ai"]:
+            assert stored[k] == n, k
+    assert e["overviews"][iso]["ai"] is False and e["overviews"][iso]["items"] == len(rs) - 1
