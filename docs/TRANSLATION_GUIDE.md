@@ -66,10 +66,17 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    (`pipeline/factcheck.py`; CDC forms such as 8萬4,369, 1.6萬, 5成, 去(2025)年 are normalised first):
    - numbers and months; units (14天, 4週, 6個月, 5歲, %, 倍, 劑, 公里, 毫克 — the number must keep its unit);
    - contact details: URLs, e-mail addresses and phone numbers, character by character / digit by digit;
-   - polarity: 陰性/陽性 ↔ negative/positive, 無/未 ↔ no/not/none, 解除 ↔ lifted, increase ↔ decrease;
+   - polarity: 陰性/陽性 ↔ negative/positive, 無/未 ↔ no/not/none, 解除 ↔ lifted, increase ↔ decrease; and
+     meaning flips without a number (round 5): 須/無須, 允許/禁止, 未/已出現, 排除/確診, 不排除 ↔ ruled out,
+     仍/已無 ↔ still/no longer, 高於/低於, 入境前/後 ↔ before/after arrival, 至…為止 ↔ until / 自…起 ↔ from, 並非無 ↔
+     "no possibility" (a purpose clause such as 以減少蜱蟲數量 is not a trend);
    - obligation and prohibition: 必須/應/須/務必/強制/規定 ↔ must / should / required, 禁止/不得/嚴禁/勿/不可/避免 ↔
      prohibited / must not / avoid, and no "must" or "prohibited" in the English that the Chinese does not have;
-   - attribution: a count tied to a different place than in the Chinese;
+   - attribution: a count tied to a different place, area (北部/南部), year or disease than in the Chinese;
+   - places, levels, rates and form: a country dropped from a list in the Chinese, or an English about other
+     countries altogether (another notice's translation); a CDC level number or word (第二級警示 = Level 2 Alert)
+     changed; 每10萬人 ↔ per 100,000; an empty English, an English that is mostly Chinese, HTML entities (decoded
+     before checking);
    - summaries (`summary_zh`, `summary_en`) only for reversals, since a summary may leave things out.
 
    Every flagged item is printed as `blocked: <key> <id or kind> <field>: <English> | <reason>`. Compare it with the
@@ -115,6 +122,11 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    notices (`held: ISO overview: …`) until it is rewritten or accepted with `--accept ISO`. Only a person who has compared the two may run
    `python pipeline/import_translations.py review --accept <key> --reviewer NAME` (repeat `--accept` for several); the
    routine never accepts on its own. An accepted text that is later edited needs a new review.
+   For reviewers without database access, `review --out FILE.html` (or `FILE.csv`, UTF-8 with BOM for Excel) also
+   writes one worksheet: per held item the CDC notice and link, the Chinese and the English side by side with the
+   flagged fragments marked, each reason in Chinese and English, the `--accept` command and a decision line. It
+   opens offline, accepts nothing, and is never written under `web/`. On the site a held overview has its own chip,
+   "AI 概況待人工確認" / "AI overview awaiting review" (spotlight: 待人工確認 / Awaiting review), not "updating".
    The unit responsible for reviewing held translations and overviews is **OASIS** (named by the maintainer,
    2026-12-20); `--reviewer` records the name of the person in that unit who made the comparison.
 7. **Commit and push** — only `data/safetravel.db`, `web/data/` and `data/manual/travelmed_lines_en.json`, staged by

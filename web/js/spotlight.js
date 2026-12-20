@@ -182,7 +182,8 @@ export function createSpotlight({ root, map, panel }) {
         const txt = clean(isEn() ? ov.en || ov.zh : ov.zh || ov.en);
         const isAi = ov.ai === true || (ov.ai !== false && (state.data.meta?.counts?.ai_translated ?? 0) > 0);
         // #55: a withheld overview says it is being updated (the latest CDC notice follows)
-        const chip = ov.pending === true ? `<span class="chip chip-ai-mini chip-pending" data-testid="spot-ov-pending">${esc(t('spot_ov_pending'))}</span>`
+        const chip = ov.pending === true && ov.held === true ? `<span class="chip chip-ai-mini chip-pending" data-testid="spot-ov-held">${esc(t('spot_ov_held'))}</span>` // #53
+          : ov.pending === true ? `<span class="chip chip-ai-mini chip-pending" data-testid="spot-ov-pending">${esc(t('spot_ov_pending'))}</span>`
           : isAi ? '<span class="chip chip-ai-mini">AI</span>' : '';
         ai = `<span class="spot-ai${isAi && ov.pending !== true ? '' : ' is-auto'}">${chip}<span class="spot-text">${esc(truncate(txt, 110))}</span></span>`;
       }

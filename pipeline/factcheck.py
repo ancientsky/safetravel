@@ -4,8 +4,20 @@ an item with a note is not published until the English is fixed or a person acce
 --accept)."""
 from __future__ import annotations
 
+import html
 import re
 import unicodedata
+
+_RX: dict[tuple[str, int], re.Pattern] = {}
+
+
+def _rx(pattern: str, flags: int = 0) -> re.Pattern:
+    """Compiled pattern, cached here: the place and pair rules use more patterns than re's own cache holds."""
+    k = (pattern, flags)
+    if k not in _RX:
+        _RX[k] = re.compile(pattern, flags)
+    return _RX[k]
+
 
 # ---- numbers and months of the Chinese that should reappear in the English (epidemic digests, travel warnings)
 _WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
@@ -103,17 +115,32 @@ def _zh_numbers(zh: str) -> str:
     zh = re.sub(r"(?<![\d.])\d+(?:\.\d+){2,}[a-z]?", "", zh)
     zh = re.sub(r"([今去前])\s*\(\s*(?:\d{4}|1[01]\d)\s*\)\s*年", r"\1年", zh)
     zh = re.sub(r"(?<=\d)\s+(?=[\u4e00-\u9fff%])|(?<=[\u4e00-\u9fff])\s+(?=\d)", "", zh)
-    zh = re.sub(r"(?<=\d)\s+(?=[萬億千百\d])|(?<=[萬億])\s+(?=\d)", "", zh)
-    zh = re.sub(r"(?<![\d.])(1[01]\d)(?=年)", lambda m: str(int(m.group(1)) + 1911), zh)
+    # 10 萬 → 10萬; digits split by a space join (1 000), but not a code's digit and the next number (cVDPV2 1件,
+    # H1N2 1C譜系: #53 round 5)
+    zh = re.sub(r"(?<=\d)\s+(?=[萬億千百])|(?<=[萬億])\s+(?=\d)", "", zh)
+    zh = re.sub(r"(?<![\dA-Za-z])(\d+)\s+(?=\d)", r"\1", zh)
+    # a ROC year (114年 → 2025年), but not a span of years (近100年來, 逾100年, 100年間: #53 round 5)
+    zh = re.sub(r"(?<![\d.])(?<![^趨接]近)(?<!^近)(?<!逾)(?<!約)(?<!超過)(?<!長達)(1[01]\d)(?=年)(?!年(?:來|間|內|以上|以下|之久|歷史))",
+                lambda m: str(int(m.group(1)) + 1911), zh)
+    # 前3月 / 近3月 "the previous / past three months" is a span, not March (今年前3月 "January to March" stays a month)
+    zh = re.sub(r"(?<!年前)(?<!年近)(?<=[前近])(\d{1,2})\s*月(?![\d份]|\s*\d{1,2}\s*日)", r"\1個月", zh)
+    zh = re.sub(r"(?<=過去)(\d{1,2})\s*月(?![\d份])", r"\1個月", zh)
     zh = re.sub(r"(?<![\d.])(\d+)\s*(歲|年|個|天|小時)半", lambda m: f"{m.group(1)}.5{m.group(2)}", zh)  # 4歲半 → 4.5歲
     zh = _years(zh)
+    # 40餘萬 / 2.5餘萬 / 3千多 → 40萬餘 / 2.5萬餘 / 3千多: the magnitude belongs to the digits, 餘 / 多 is a qualifier
+    zh = re.sub(r"(\d+(?:\.\d+)?)\s*([餘多])\s*([萬億千百](?!日咳))", r"\1\3\2", zh)
+    zh = re.sub(r"(\d+(?:\.\d+)?)百萬", lambda m: str(int(round(float(m.group(1)) * 1_000_000))), zh)  # 8百萬 → 8000000
     zh = re.sub(r"(\d+(?:\.\d+)?)億(?:(\d+(?:\.\d+)?)萬)?", lambda m: str(int(round(float(m.group(1)) * 1e8 + float(m.group(2) or 0) * 1e4))), zh)
     zh = re.sub(r"(\d+)(?=\s*[-~～至到]\s*\d+成)", lambda m: f"{int(m.group(1)) * 10}%", zh)
     zh = re.sub(r"(\d+)成", lambda m: f"{int(m.group(1)) * 10}%", zh)
     zh = re.sub(r"(\d+(?:\.\d+)?)千萬", lambda m: str(int(round(float(m.group(1)) * 10_000_000))), zh)
     zh = re.sub(r"(\d+)千(\d)百", lambda m: str(int(m.group(1)) * 1000 + int(m.group(2)) * 100), zh)  # 5千8百 → 5800
     zh = re.sub(r"(\d+)萬(\d)千", lambda m: str(int(m.group(1)) * 10000 + int(m.group(2)) * 1000), zh)
-    zh = re.sub(r"(\d+(?:\.\d+)?)(?=\s*[-~～至到]\s*\d+(?:\.\d+)?([萬千百]))", r"\1\2", zh)  # 2.4-2.8萬
+    def shared(m):  # 2.4-2.8萬 / 4至8千 / 3.6及3.4萬: one magnitude for both numbers; not 137~3千 (137 to 3,000)
+        a, b = float(m.group(1)), float(m.group(3))
+        ok = a <= b if m.group(2) in "-~～至到" else b / 10 <= a <= b * 10
+        return m.group(1) + m.group(4) if ok else m.group(1)
+    zh = re.sub(r"(\d+(?:\.\d+)?)(?=\s*([-~～至到及和與、])\s*(\d+(?:\.\d+)?)([萬千百]))", shared, zh)
 
     def mag(m):
         return str(int(round(float(m.group(1)) * _UNIT[m.group(2)] + (int(m.group(3)) if m.group(3) else 0))))
@@ -206,11 +233,19 @@ _POLARITY = [
      r"(?:無(?!症狀)|未(?![來知明滿])|沒有|尚無|並無)(?:新增|再|出現|發現|傳出|有|報告|通報)*[^,，。;；、]{0,4}?"
      r"(?:病例|個案|確診|死亡|感染|傳播)|(?<![\d.])0例",
      r"\b(?:no|not|none|zero|without|nil|never|neither|nor|absence|free)\b|n't\b|\bun[a-z]+|\bruled out\b|"
-     r"\bnegative\b|\bexclud",
+     r"\bnegative\b|\bexclud|(?<![\d.,])0(?!\d|[.,]\d)",  # 東南亞區0例 → "South-East Asia Region 0"
      r"\b(?:no|zero)\s+(?:(?:new|further|more|additional|confirmed|local|locally acquired|reported|human|imported|"
      r"related|associated|other)\s+)*(?:cases?|deaths?|infections?|transmission)\b|"
      r"\bnot\s+(?:(?:been|yet|be|was|were)\s+)*(?:confirmed|detected|reported|found)\b|\bunconfirmed\b|\bruled out\b",
      r"[無未沒非零否毋勿不]|排除|陰性|0例"),
+    # a negated event without a count (#53 round 5): 未出現症狀 → "developed symptoms", 尚未發現人傳人 → "has been
+    # found"; and an English "did not / has not / never" where the Chinese has no negation at all
+    ("not / never (未, 沒有)",
+     r"(?:未曾|尚未|並未|從未|(?<![來知明滿])未|沒有)(?:再)?(?:出現|發現|出國|旅遊|旅行|接種|檢出|發生|傳出|觀察到|發病|證實|前往|接觸)",
+     r"\b(?:no|not|none|zero|without|nil|never|neither|nor|absence|free|yet)\b|n't\b|\bun[a-z]+|\bruled out\b|"
+     r"\bnegative\b|\bexclud|\bfailed to\b|\bwithheld\b",
+     r"\b(?:did|does|do|has|have|had|was|were|is|are) not\b|\bnever\b|\b(?:didn|hasn|haven|hadn|wasn|weren|doesn|don|isn|aren)'t\b",
+     r"[無未沒非否毋勿不免零]|排除|陰性|0例|待|調查中|釐清"),
     ("lifted (解除)", r"解除|撤銷|撤除",
      r"\b(?:lift|remov|end|cancel|withdr|rescind|downgrad|revok|discontinu|terminat|clos|over\b|no longer|releas|"
      r"complet|discharg|finish|exit)",
@@ -222,6 +257,111 @@ _DOWN_EN = (r"\b(?:decreas\w*|declin\w*|fall\w*|fell|drop\w*|lower\w*|reduc\w*|f
             r"eas(?:e|ed|ing)|slow\w*|down)\b")
 
 
+# opposites without a number (#53 round 5). Each pair: Chinese names of A and B; Chinese and English for A and B that
+# list a reversal (strict), and the broader wording that clears one ("_any": a text that says B in any way is not
+# listed for saying A). Listed only when one text says A and not B and the other says B and not A, so a paraphrase or
+# a mixed sentence passes. "inner" names the side whose phrases contain the other side's words ("not required" holds
+# "required"): the other side is looked for after those phrases are taken out.
+_NOT_OUT_ZH = r"(?:不|無法|未能|不能|尚未|未)(?:完全)?排除"
+_NOT_OUT_EN = (r"\b(?:not|cannot|can't|unable to|could not|couldn't|has not|have not|yet to)\b[^.;]{0,25}?"
+               r"(?:rul(?:ed|e|es|ing) out|exclud\w*)|\bnot (?:be(?:en)? )?(?:ruled out|excluded)\b")
+_ANCHOR_EN = (r"(?:(?:their|your|the|his|her|its)\s+)?(?:arriv\w*|entr(?:y|ies)|enter\w*|return\w*|depart\w*|travel\w*|"
+              r"trip|exposure|(?:symptom )?onset|boarding|leaving|vaccination)\b")
+_TRIP_ZH = r"(?:入境|出發|抵達|返國|回國|登機|出國|旅遊|旅行|暴露|接觸|發病|前往|離境)(?:之)?"
+_PAIRS = [
+    dict(a="required (須)", b="not required (無須)", inner="b",
+         za=r"必須|務必|須(?!知)|需要|需(?!求)|應(?![變用該是對為付])",
+         zb=r"無須|無需|毋須|毋需|不須|不需要?|不必|不用|免除|豁免|免隔離|免檢疫|免檢測",
+         zb_any=r"無須|無需|毋須|毋需|不須|不需要?|不必|不用|免除|豁免|免隔離|免檢疫|免檢測|取消|放寬|停止|解除",
+         ea=r"\b(?:must|required?|requires|has to|have to|mandatory|compulsory|obligatory)\b",
+         ea_any=r"\b(?:must|required?|requires|need\w*|has to|have to|mandatory|compulsory|obligatory|should)\b",
+         eb=r"\b(?:(?:do|does|did|will|would) not|don't|doesn't|didn't|won't|no longer)\s+(?:need\w*|ha(?:ve|s) to|requir\w*)\b|"
+            r"\b(?:not|no longer) (?:be )?(?:required|necessary|mandatory|compulsory|needed)\b|\bno need\b|\bneed not\b|"
+            r"\bneedn't\b|\bexempt\w*|\bwaive\w*|\bwithout (?:the )?need\b|\bno (?:\w+ )?(?:is |are )?required\b"),
+    dict(a="allowed (允許)", b="prohibited (禁止)", inner="b",
+         za=r"允許|准許|開放(?!性)|可(?:自由)?(?:入境|進入|前往|攜帶)|得以|免簽",
+         zb=r"禁止|不得|不准|嚴禁|不允許|不開放|暫停(?:入境|開放)|拒絕入境|不可(?:入境|進入|攜帶)",
+         zb_any=r"禁|不得|不准|不允許|不開放|暫停|拒絕|不可|無法|駁回|移除|限制|管制|不予",
+         ea=r"\b(?:allow\w*|permit\w*|may (?:enter|bring|travel|visit)|can (?:enter|bring|travel|visit)|open(?:s|ed)? to|visa-free)\b",
+         eb=r"\b(?:prohibit\w*|ban(?:s|ned|ning)?|forbid\w*|forbade|not (?:be )?(?:allowed|permitted)|barred|refus\w* entry|"
+            r"denied entry)\b",
+         eb_any=r"\b(?:prohibit\w*|ban(?:s|ned|ning)?|forbid\w*|forbade|not (?:be )?(?:allowed|permitted)|barred|refus\w*|"
+                r"denied|may not|must not|cannot|can't|suspend\w*|restrict\w*|reject\w*|remov\w*|halt\w*|clos\w*)\b"),
+    dict(a="ruled out (排除)", b="confirmed (確診)", inner="a",
+         za=r"(?<![不法能未全])排除(?!名單|在外|於外)|未(?:經)?(?:確診|證實)|未確認感染|(?:無|尚無|沒有|並無)確診|非確診|陰性",
+         zb=r"(?<![未非經無])(?:確診|證實)|確定(?:病例|個案|感染)|確認感染|陽性",
+         ea=r"\brul(?:ed|es|ing) out\b|\bexclud\w*|\bnot (?:been |yet )*confirmed\b|\bunconfirmed\b|\bnegative\b|"
+            r"\bno confirmed\b",
+         eb=r"\bconfirm\w*|\bpositive\b", e_not=_NOT_OUT_EN),  # "not ruled out" is the next pair's
+    dict(a="not ruled out (不排除)", b="ruled out", inner="a",
+         za=_NOT_OUT_ZH, zb=r"(?<![不法能未全])排除(?!名單|在外|於外)",
+         ea=_NOT_OUT_EN, ea_any=_NOT_OUT_EN + r"|\bpossib\w*|\bmay\b|\bmight\b|\bcould\b",
+         eb=r"\brul(?:ed|e|es|ing) out\b|\bexclud\w*"),
+    dict(a="still (仍)", b="no longer (不再/已無)", inner="",
+         za=r"仍|依然|依舊|尚有|還有", zb=r"不再|已無|已不",
+         zb_any=r"不再|已無|已不|取消|放寬|不強制|解除|停止|結束|終止",
+         ea=r"\bstill\b|\bremains?\b|\bpersist\w*", eb=r"\bno longer\b|\bnot any ?more\b|\bceased?\b"),
+    dict(a="higher (高於)", b="lower (低於)", inner="",
+         za=r"高於", zb=r"低於",
+         za_any=r"高於|多於|大於|超過|超出|增|上升|升高", zb_any=r"低於|少於|小於|不及|不到|減|下降|降低",
+         ea=r"\bhigher than\b|\babove\b", eb=r"\blower than\b|\bbelow\b",
+         ea_any=r"\bhigher\b|\babove\b|\bexceed\w*|\bgreater\b|\bmore\b|\bover\b|\bup\b|\bincreas\w*|\bris(?:e|es|ing|en)\b|\brose\b",
+         eb_any=r"\blower\b|\bbelow\b|\bless\b|\bfewer\b|\bunder\b|\bdown\b|\bdecreas\w*|\bdeclin\w*|\bsmaller\b|\bdrop\w*|\bfell\b"),
+    dict(a="before (…前)", b="after (…後)", inner="",
+         za=_TRIP_ZH + r"前", zb=_TRIP_ZH + r"後",
+         ea=r"\b(?:before|prior to|ahead of)\s+" + _ANCHOR_EN + r"|\bpre-(?:travel|departure|exposure)\b|\bin advance\b",
+         eb=r"\b(?:after|following|upon|on)\s+" + _ANCHOR_EN + r"|\bpost-(?:travel|exposure|arrival)\b|"
+            r"\bwithin \d+ \w+ of (?:arrival|entry|return)\b"),
+]
+# a time limit (#53 round 5): 至12月31日為止 "until" read as "from", 自12月1日起 "from" read as "until" (截至 / 至…截止
+# "as of" is neither); the Chinese "from" side is read broadly (自 / 從 / 起) when it decides that nothing is wrong
+_UNTIL_ZH = r"(?<!截)至[^。；;，,]{0,20}?為止|有效期(?:限)?至|效期至|到期|屆滿"
+_FROM_ZH = r"(?:自|從)[^。；;，,]{0,15}?起|起(?:實施|生效|適用|執行|開始|恢復|調整)"
+_FROM_ZH_ANY = r"自|從|起"
+_UNTIL_EN = r"\b(?:until|till|expir\w*|up to and including)\b"
+_FROM_EN = r"\b(?:from|since|starting|beginning|effective|with effect)\b"
+
+
+def _pair_flips(zh: str, other: str, other_zh: bool) -> list[str]:
+    def has(pat, s, minus=None):
+        return bool(_rx(pat, re.I).search(_rx(minus, re.I).sub(" ", s) if minus else s))
+    out = []
+    text = other
+    for p in _PAIRS:
+        other = text
+        za, zb = p["za"], p["zb"]
+        za_any, zb_any = p.get("za_any", za), p.get("zb_any", zb)
+        if other_zh:
+            oa, ob, oa_any, ob_any = za, zb, za_any, zb_any
+        else:
+            oa, ob = p["ea"], p["eb"]
+            oa_any, ob_any = p.get("ea_any", oa), p.get("eb_any", ob)
+            if p.get("e_not"):
+                other = _rx(p["e_not"], re.I).sub(" ", other)
+        mz_a, mz_b = (zb_any if p["inner"] == "b" else None), (za_any if p["inner"] == "a" else None)
+        mo_a, mo_b = (ob_any if p["inner"] == "b" else None), (oa_any if p["inner"] == "a" else None)
+        if has(za, zh, mz_a) and not has(zb_any, zh, mz_b) and has(ob, other, mo_b) and not has(oa_any, other, mo_a):
+            out.append(f"{p['a']} in the Chinese, {p['b']} in the translation")
+        elif has(zb, zh, mz_b) and not has(za_any, zh, mz_a) and has(oa, other, mo_a) and not has(ob_any, other, mo_b):
+            out.append(f"{p['b']} in the Chinese, {p['a']} in the translation")
+    other = text
+    f = lambda pat, s: bool(_rx(pat, re.I).search(s))
+    if other_zh:
+        ou, of_, of_any = f(_UNTIL_ZH, other), f(_FROM_ZH, other), f(_FROM_ZH_ANY, other)
+    else:
+        ou, of_ = f(_UNTIL_EN, other), f(_FROM_EN, other)
+        of_any = of_
+    if f(_UNTIL_ZH, zh) and not f(_FROM_ZH_ANY, zh) and of_ and not ou:
+        out.append("until (至…為止) in the Chinese, from in the translation")
+    elif f(_FROM_ZH, zh) and not f(_UNTIL_ZH, zh) and ou and not of_any:
+        out.append("from (自…起) in the Chinese, until in the translation")
+    return out
+
+
+_PURPOSE_ZH = (r"(?:以|藉以|以期|用以|旨在|為了|以便|有助於?|可以|可(?!能)|(?<!可)能夠|(?<!可)能|協助|致力於?|盡量|儘量|將可|藉此)"
+               r"(?:有效|大幅|進一步|持續)?(?:" + _UP_ZH + "|" + _DOWN_ZH + ")")
+
+
 def _flips(zh: str, other: str, other_zh: bool) -> list[str]:
     """Reversals only (陰性 ↔ positive, 增加 ↔ decrease) between the Chinese and a text that may leave things out
     (a one-line summary): `other` is English, or Chinese when other_zh."""
@@ -230,17 +370,21 @@ def _flips(zh: str, other: str, other_zh: bool) -> list[str]:
         neg, pos, up, down = r"陰性", r"陽性", _UP_ZH, _DOWN_ZH
     else:
         neg, pos, up, down = r"\bnegative\b", r"\bpositive\b", _UP_EN, _DOWN_EN
-    f = lambda pat, s: bool(re.search(pat, s, re.I))
+    f = lambda pat, s: bool(_rx(pat, re.I).search(s))
     if f("陰性", zh) and not f("陽性", zh) and f(pos, other) and not f(neg, other):
         out.append("陰性 (negative) in the Chinese, positive in the translation")
     if f("陽性", zh) and not f("陰性", zh) and f(neg, other) and not f(pos, other):
         out.append("陽性 (positive) in the Chinese, negative in the translation")
-    zu, zd, ou, od = f(_UP_ZH, zh), f(_DOWN_ZH, zh), f(up, other), f(down, other)
+    # a purpose or an ability is not a reported trend: 以減少蜱蟲數量 "to reduce ticks", 疫苗可降低重症 "vaccines can
+    # lower severe illness" (#53 round 5); 病例數減少 / 轉為下降 still count
+    zt = re.sub(_PURPOSE_ZH, " ", zh)
+    ot = re.sub(_PURPOSE_ZH, " ", other) if other_zh else other
+    zu, zd, ou, od = f(_UP_ZH, zt), f(_DOWN_ZH, zt), f(up, ot), f(down, ot)
     if zu and not zd and od and not ou:
         out.append("increase (增加/上升) in the Chinese, decrease in the translation")
     if zd and not zu and ou and not od:
         out.append("decrease (減少/下降) in the Chinese, increase in the translation")
-    return out
+    return out + _pair_flips(zh, other, other_zh)
 
 
 def polarity_notes(zh, en) -> list[str]:
@@ -253,16 +397,21 @@ def polarity_notes(zh, en) -> list[str]:
             out.append(f"{name} in the Chinese, not in the English")
         elif re.search(es, en, re.I) and not re.search(zb, zh):
             out.append(f"{name} in the English, not in the Chinese")
+    # a double negation (並非無 / 不無 "not without": some possibility) read as a plain "no" (#53 round 5)
+    if re.search(r"(?:並非|不是|並不是|並不)(?:無|沒有)|不無|未必不|非不", zh) and \
+            re.search(r"\b(?:no (?:possibility|chance|risk|evidence)|impossible|not possible|no way)\b", en, re.I) and \
+            not re.search(r"\bnot\s+(?:impossible|without|that there is no)\b|\bcannot be ruled out\b", en, re.I):
+        out.append("double negation (並非無 / 不無) in the Chinese, a plain no in the English")
     return out + [n for n in _flips(zh, en, False) if n not in out]
 
 
 # ---- units: a number that survives with another unit ("21天" → "21 weeks", "5成" → "5") is still wrong (#53)
 _UNITS = [
     # name, Chinese unit right after the number, English that must follow the number (within a few words)
-    ("days", r"(?:天|日(?=內|以內|以上|期間))", r"days?|-day|nights?"),
+    ("days", r"(?:天(?![然花氣空主堂使線津候])|日(?=內|以內|以上|期間))", r"days?|-day|nights?"),  # 天花: smallpox
     ("weeks", r"(?:週|周|星期)(?!年|期)", r"weeks?|-week|wk"),
     ("months", r"個月", r"months?|-month|mo\b"),
-    ("years (duration or age)", r"(?:年(?:內|間|來|以上|以下|後|前)|歲)", r"years?|-year|yrs?|-yr|aged|age|-old"),
+    ("years (duration or age)", r"(?:年(?:內|間|來|以上|以下|後|前)|歲|年)", r"years?|-year|yrs?|-yr|aged|age|-old|decades?"),
     ("hours", r"小時", r"hours?|-hour|hrs?|h\b"),
     ("minutes", r"分鐘", r"minutes?|-minute|mins?"),
     ("percent", r"%", r"%|per ?cent"),
@@ -299,12 +448,15 @@ def unit_notes(zh, en) -> list[str]:
     z, e = _zh_numbers(str(zh or "")), _en_numbers(str(en or ""))
     out = []
     for name, zu, eu in _UNITS:
-        for m in re.finditer(r"(?<![月第\d.])" + _NUM + r"\s*(?:[-~～至到]\s*\d+(?:\.\d+)?\s*)?" + zu, z):
+        # (a code's digits are not a quantity: ACAM2000天花疫苗, BoDV-1天然宿主)
+        for m in re.finditer(r"(?<![月第\d.A-Za-z])(?<![A-Za-z]-)" + _NUM + r"\s*(?:[-~～至到]\s*\d+(?:\.\d+)?\s*)?" + zu, z):
             n = m.group(1)
             if re.search(r"第\d+\s*[-~～至到]\s*$", z[:m.start()]):
                 continue  # 第2-5週: week numbers
             if name.startswith("years") and len(n) == 4:
                 continue  # 自2022年來: a calendar year
+            if name.startswith("years") and m.group(0).endswith("年") and (len(n) > 2 or re.match(r"[月度級代初底中份]", z[m.end():])):
+                continue  # 效期為10年 is a duration; 2025年3月 a date
             num = _num_alts(n)
             if not re.search(num, e, re.I):
                 continue
@@ -385,7 +537,7 @@ def obligation_notes(zh, en) -> list[str]:
     """Obligation (必須, 應, 須, 務必, 強制, 規定) and prohibition (禁止, 不得, 嚴禁, 勿, 不可, 避免) wording of the Chinese
     that the English drops, and a strict "must" / "prohibited" the English adds that the Chinese does not say."""
     zh, en = str(zh or ""), str(en or "")
-    f = lambda pat, s: bool(re.search(pat, s, re.I))
+    f = lambda pat, s: bool(_rx(pat, re.I).search(s))
     out = []
     if f(_MUST_NOT_ZH, zh) and not f(_MUST_NOT_EN, en):
         out.append("prohibition (禁止/不得/勿/避免) in the Chinese, not in the English")
@@ -400,14 +552,42 @@ def obligation_notes(zh, en) -> list[str]:
 
 # ---- area / number attribution: a count moved from one place to another with every number intact (#53)
 _PLACE_ALIASES = {
-    "United States": r"United States|U\.?S\.?A?\b|America", "United Kingdom": r"United Kingdom|U\.?K\.?\b|Britain|England",
+    "United States": r"United States|U\.?S\.?A?\b", "Cabo Verde": r"Cabo Verde|Cape Verde", "The Gambia": r"Gambia",
+    "Republic of the Congo": r"(?:Republic of (?:the )?)?Congo(?:-Brazzaville)?", "United Kingdom": r"United Kingdom|U\.?K\.?\b|Britain|England",
     "China": r"China|Chinese mainland|mainland", "Democratic Republic of the Congo": r"Democratic Republic of (?:the )?Congo|DRC|DR Congo",
-    "South Korea": r"Korea", "Republic of Korea": r"Korea", "Russia": r"Russia", "Russian Federation": r"Russia",
-    "Viet Nam": r"Vi[eệ]t ?Nam", "Vietnam": r"Vi[eệ]t ?Nam", "Lao PDR": r"Lao", "Laos": r"Lao",
+    "South Korea": r"Korea", "Republic of Korea": r"Korea", "Russia": r"Russia(?:n Federation)?", "Russian Federation": r"Russia(?:n Federation)?",
+    "Viet Nam": r"Vi[eệ]t ?Nam", "Vietnam": r"Vi[eệ]t ?Nam", "Lao PDR": r"Lao(?:s| PDR)?", "Laos": r"Lao(?:s| PDR)?",
     "Hong Kong": r"Hong Kong|HK", "Macao": r"Maca[ou]", "Macau": r"Maca[ou]", "Taiwan": r"Taiwan",
     "United Arab Emirates": r"United Arab Emirates|UAE", "Côte d'Ivoire": r"C[ôo]te d.Ivoire|Ivory Coast",
-    "Türkiye": r"T[üu]rk(?:iye|ey)", "Turkey": r"T[üu]rk(?:iye|ey)", "Czechia": r"Czech",
+    "Türkiye": r"T[üu]rk(?:iye|ey)", "Turkey": r"T[üu]rk(?:iye|ey)", "Czechia": r"Czech(?:ia| Republic)?",
 }
+# CJK radical forms that NFKC leaves alone but CDC's text sometimes uses for the full character (剛果⺠主共和國)
+_RADICALS = str.maketrans("⺠⻑⻄⻘⻝⻩⻣⻤⻨⻢⻋⻆", "民長西青食黃骨鬼麥馬車角")
+
+
+def _zh_clean(text: str) -> str:
+    """NFKC, radical forms → characters, and disease names taken out (日本腦炎 and 德國麻疹 name no country)."""
+    from . import common as C
+    t = unicodedata.normalize("NFKC", str(text or "")).translate(_RADICALS)
+    if "d" not in _places_cache:
+        names = [C.nfkc(str(k)) for k in (C.load_json(C.manual_dir() / "diseases.json", {}) or {}) if not str(k).startswith("_")]
+        names += ["日本腦炎", "日本血吸蟲", "德國麻疹", "西班牙流感", "香港腳", "中東呼吸症候群", "西尼羅", "巴西紫斑", "剛果出血熱",
+                  "克里米亞-剛果", "裂谷熱", "拉薩熱", "馬堡", "伊波拉", "茲卡", "立百", "漢他", "屈公", "奧羅普切", "委內瑞拉馬腦炎"]
+        _places_cache["d"] = re.compile("|".join(sorted({re.escape(n) for n in names if len(n) >= 2}, key=len, reverse=True)))
+    t = _places_cache["d"].sub(lambda m: "　" * len(m.group(0)), t)
+    t = re.sub(r"沿海地|新墨西哥|海地區|南美洲|中美洲", lambda m: "　" * len(m.group(0)), t)
+    # CDC's descriptions currently drop the character 尼 (泊爾, 茅利塔亞, 印2024年): put it back in country names
+    if "n" not in _places_cache:
+        known = {zh for zh, _r in _countries()}
+        back = {zh.replace("尼", ""): zh for zh in known if "尼" in zh and len(zh.replace("尼", "")) >= 3}
+        back = {k: v for k, v in back.items() if k not in known}
+        back["泊爾"] = "尼泊爾"
+        _places_cache["n"] = (re.compile("|".join(sorted(map(re.escape, back), key=len, reverse=True))), back)
+    rx, back = _places_cache["n"]
+    t = rx.sub(lambda m: back[m.group(0)], t)
+    return re.sub(r"(?<![列影蓋封烙複手刻腳鋼套翻排承])印(?=[\d/、,，(（]|共|今|近|日惹|峇里|於|疫情|衛生|政府|雅加達|爪哇|蘇門|婆羅|"
+                  r"[東西南北中]部|報告|累計|該國|截至|迄今|自|單週|新增)",
+                  "印尼", t)
 _places_cache: dict = {}
 
 
@@ -451,18 +631,56 @@ def _places() -> list[tuple[str, str]]:
     return out
 
 
-def _zh_places(text: str) -> list[tuple[int, int, str, str]]:
-    """Non-overlapping place mentions [(start, end, zh, en regex)] in `text`, longest names first."""
+# what else a count can belong to (#53 round 5): a part of a country, a disease, a year
+_DIRECTIONS = [("東北部", r"north-?east\w*"), ("西北部", r"north-?west\w*"), ("東南部", r"south-?east\w*"),
+               ("西南部", r"south-?west\w*"), ("北部", r"\bnorth(?:ern)?\b"), ("南部", r"\bsouth(?:ern)?\b"),
+               ("東部", r"\beast(?:ern)?\b"), ("西部", r"\bwest(?:ern)?\b"), ("中部", r"\bcentral\b|\bcent(?:re|er)\b|\bmiddle\b")]
+
+
+def _subjects() -> list[tuple[str, str]]:
+    """_places() plus the parts of a country (北部 → north) and CDC's disease names (data/manual/diseases.json:
+    德國麻疹 → Rubella), longest Chinese name first."""
+    if "s" in _places_cache:
+        return _places_cache["s"]
+    from . import common as C
+    out = list(_places()) + _DIRECTIONS
+    for zh, en in (C.load_json(C.manual_dir() / "diseases.json", {}) or {}).items():
+        zh, en = C.nfkc(str(zh)), str(en or "")
+        if len(zh) < 2 or not en or zh.startswith("_"):
+            continue
+        words = [w.strip() for w in re.split(r"[/(),;]", en) if len(w.strip()) >= 4]
+        out.append((zh, "|".join(re.escape(w) for w in words) or re.escape(en)))
+    out.sort(key=lambda p: -len(p[0]))
+    _places_cache["s"] = out
+    return out
+
+
+def _zh_places(text: str, names=None) -> list[tuple[int, int, str, str]]:
+    """Non-overlapping place mentions [(start, end, zh, en regex)] in `text`, longest names first (`names`: another
+    list of (Chinese, English regex), e.g. _subjects())."""
     taken = [False] * len(text)
     out = []
-    for zh, rx in _places():
-        for m in re.finditer(re.escape(zh), text):
-            if any(taken[m.start():m.end()]):
-                continue
-            for i in range(m.start(), m.end()):
-                taken[i] = True
-            out.append((m.start(), m.end(), zh, rx))
+    for zh, rx in (names if names is not None else _places()):
+        i = text.find(zh)
+        while i >= 0:
+            j = i + len(zh)
+            if not any(taken[i:j]):
+                for k in range(i, j):
+                    taken[k] = True
+                out.append((i, j, zh, rx))
+            i = text.find(zh, j)
     return sorted(out)
+
+
+def _kind(name: str) -> str:
+    """What a subject of attribution_notes is: "year", "direction", "disease" or "place"."""
+    if re.fullmatch(r"\d{4}年", name):
+        return "year"
+    if name in dict(_DIRECTIONS):
+        return "direction"
+    if "k" not in _places_cache:
+        _places_cache["k"] = {zh for zh, _rx_ in _places()}
+    return "place" if name in _places_cache["k"] else "disease"
 
 
 def attribution_notes(zh, en) -> list[str]:
@@ -470,7 +688,10 @@ def attribution_notes(zh, en) -> list[str]:
     English puts beside another place of the same text and not beside its own (Italy (61), Bulgaria (29)). Only
     numbers that occur once in each text and are not years are compared, so a paraphrase passes."""
     z, e = _zh_numbers(str(zh or "")), _en_numbers(str(en or ""))
-    pl = _zh_places(z)
+    pl = _zh_places(z, _subjects())
+    taken = {i for p in pl for i in range(p[0], p[1])}
+    pl = sorted(pl + [(m.start(), m.end(), m.group(1) + "年", rf"\b{m.group(1)}\b")  # 2024年120例 → "120 cases in 2024"
+                      for m in re.finditer(r"(?<!\d)((?:19|20)\d{2})年(?!\d{1,2}月)", z) if m.start() not in taken])
     if len({p[2] for p in pl}) < 2:
         return []
     zn = re.findall(_NUM, z)
@@ -500,12 +721,197 @@ def attribution_notes(zh, en) -> list[str]:
             if len(segs) != 1:
                 continue
             seg = segs[0]
-            if re.search(own[3], seg, re.I):
+            if _rx(own[3], re.I).search(seg):
                 continue
-            others = [p[2] for p in pl if p[2] != own[2] and re.search(p[3], seg, re.I) and not re.search(p[3], own[3])]
+            # (only a subject of the same kind: a place for a place, a year for a year, a disease for a disease)
+            others = [p[2] for p in pl if p[2] != own[2] and _kind(p[2]) == _kind(own[2]) and _rx(p[3], re.I).search(seg)
+                      and not _rx(p[3]).search(own[3])]
             if others:
                 out.append(f"{n} is about {own[2]} in the Chinese, about {others[0]} in the English")
     return out
+
+
+# ---- countries dropped or added (#53 round 5): 泰國及越南報告病例 → "Thailand reported cases", or another notice's
+# translation that names another country
+def _countries() -> list[tuple[str, str]]:
+    """[(Chinese, English regex)] of countries and territories only (countries.json, country_names.json and CDC's
+    short forms), longest Chinese name first."""
+    if "c" in _places_cache:
+        return _places_cache["c"]
+    import json
+    from . import common as C
+    pairs: dict[str, str] = {}
+    try:
+        geo = json.loads((C.web_data() / "countries.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        geo = {}
+    for src in (geo, C.load_json(C.manual_dir() / "country_names.json", {}) or {}):
+        for k, v in src.items():
+            if not k.startswith("_") and isinstance(v, dict) and v.get("zh") and v.get("en"):
+                pairs[C.nfkc(v["zh"])] = v["en"]
+    pairs.update({"美國": "United States", "中國": "China", "中國大陸": "China", "英國": "United Kingdom", "南韓": "South Korea",
+                  "韓國": "South Korea", "香港": "Hong Kong", "澳門": "Macao", "剛果民主共和國": "Democratic Republic of the Congo",
+                  "澳大利亞": "Australia", "法屬圭亞那": "French Guiana", "留尼旺": "Réunion", "DRC": "Democratic Republic of the Congo",
+                  "剛果民主共和": "Democratic Republic of the Congo", "俄國": "Russia", "安吉拉": "Anguilla",
+                  "新喀里多尼": "New Caledonia", "瓦利斯和富圖那": "Wallis and Futuna", "波士尼亞": "Bosnia and Herzegovina",
+                  "波赫": "Bosnia and Herzegovina", "剛果": "Republic of the Congo"})
+    out = []
+    for zh, en in pairs.items():
+        if len(zh) < 2 or en == "Taiwan":  # "Taiwan CDC" for 疾管署 is not an added place
+            continue
+        rx = _PLACE_ALIASES.get(en) or re.escape(en)
+        word = re.split(r"[,(]", en)[0].strip()
+        if word != en and len(word) >= 4:
+            rx += "|" + re.escape(word)
+        out.append((zh, rf"\b(?:{rx})\b"))
+    out.sort(key=lambda p: -len(p[0]))
+    _places_cache["c"] = out
+    return out
+
+
+_SHORT = 80  # characters: a headline, an area name, one sentence
+# English names that hold a country's name but are not that country (New Jersey, Papua New Guinea is its own entry)
+# and disease names that hold one (Crimean-Congo haemorrhagic fever, Guinea worm)
+_NOT_COUNTRY_EN = re.compile(r"\bNew (?:Jersey|Mexico)\b|\bGeorgia (?:State|state)\b|\bstate of Georgia\b"
+                             r"|\bCrimean[\s‐-]+Congo\b|\bGuinea[\s-]+worms?\b")
+
+
+_PARENT_ZH = {"法國": "法屬", "英國": "英屬|英國海外", "美國": "美屬", "荷蘭": "荷屬"}
+
+
+def _zh_has(name: str, z: str, rx: str) -> bool:
+    """Whether the Chinese names a country: its name, the name without 尼 (CDC's descriptions currently drop that
+    character: 泊爾 for 尼泊爾, 茅利塔亞), or its English name written in the Chinese (日(Niger))."""
+    if name in z:
+        return True
+    if name in _PARENT_ZH and re.search(_PARENT_ZH[name], z):
+        return True  # Mayotte (France) for 法屬馬約特島
+    short = name.replace("尼", "")
+    return (short != name and len(short) >= 2 and short in z) or bool(_rx(rx, re.I).search(z))
+
+
+def place_notes(zh, en) -> list[str]:
+    """Countries dropped or swapped. Listed: (1) a translation about other countries altogether (the Chinese and the
+    English each name countries and none in common: another notice's translation); (2) a country dropped from a list
+    of countries in the Chinese (泰國及越南報告病例 → "Thailand reported cases", 中國/菲律賓/法屬圭亞那 → two of
+    three). Not listed: a country the English names by a city or a state (美國紐約市 → "New York City"), or by its
+    adjective (墨西哥多個州 → "Several Mexican states"), or a country the English adds (CDC's Chinese sometimes
+    misspells one: 新加玻, 祕魯, and its descriptions currently drop the character 尼: 泊爾 for 尼泊爾)."""
+    zh, en = str(zh or ""), str(en or "")
+    if not zh.strip() or not en.strip():
+        return []
+    cs = _countries()
+    rxs = dict(cs)
+    z = _zh_clean(zh)
+    e = _NOT_COUNTRY_EN.sub(" ", en)
+    places = sorted(_zh_places(z, cs))
+    in_zh = list(dict.fromkeys(p[2] for p in places))
+    spans = [(m.start(), m.end(), name) for name, rx in cs for m in _rx(rx).finditer(e)]
+    spans = [sp for sp in spans if not any(a2 <= sp[0] and sp[1] <= b2 and (b2 - a2) > (sp[1] - sp[0]) for a2, b2, _ in spans)]
+
+    def named(n):  # the English names this Chinese country, or its adjective (Mexican, Ukrainian, Philippine)
+        stem = re.sub(r"\\b|\(\?:|\)|\|.*", "", rxs[n])[:5]
+        return _rx(rxs[n], re.I).search(e) or (len(stem) >= 4 and _rx(rf"\b{re.escape(stem)}", re.I).search(e))
+    dropped = [n for n in in_zh if not named(n)]
+    added = []
+    for a, b, name in spans:
+        same = {n for a2, b2, n in spans if (a2, b2) == (a, b)}
+        if not same & set(in_zh) and not any(_zh_has(n, z, rxs[n]) for n in same) and e[a:b] not in added:
+            added.append(e[a:b])
+    if in_zh and spans and added and len(dropped) == len(in_zh):
+        return [f"place {n} in the Chinese, not in the English" for n in dropped] + \
+               [f"place {n} in the English, not in the Chinese" for n in added]
+    # a list of countries in the Chinese (A、B及C, A/B/C) that the English gives in part
+    listed = {p[2] for i, p in enumerate(places) for q in places[i + 1:i + 2]
+              if re.fullmatch(r"\s*[、/及和與,，]\s*", z[p[1]:q[0]])}
+    listed |= {q[2] for i, p in enumerate(places) for q in places[i + 1:i + 2]
+               if re.fullmatch(r"\s*[、/及和與,，]\s*", z[p[1]:q[0]])}
+    if len(listed) >= 2 and any(named(n) for n in listed):
+        return [f"place {n} in the Chinese, not in the English" for n in dropped if n in listed]
+    return []
+
+
+def added_place_notes(src, text, text_zh: bool = False) -> list[str]:
+    """A summary or overview about other countries than its Chinese source (place_notes (1))."""
+    src, text = str(src or ""), str(text or "")
+    if not text_zh:
+        return [n.replace("not in the Chinese", "not in the Chinese source") for n in place_notes(src, text)
+                if "in the English, not" in n]
+    cs = _countries()
+    rxs = dict(cs)
+    z, t = _zh_clean(src), _zh_clean(text)
+    in_src = {p[2] for p in _zh_places(z, cs)}
+    in_t = {p[2] for p in _zh_places(t, cs)}
+    if in_src and in_t and not {rxs[n] for n in in_src} & {rxs[n] for n in in_t}:  # 南韓 / 韓國: the same country
+        return [f"place {n} in the summary, not in the Chinese source" for n in sorted(in_t) if not _zh_has(n, z, rxs[n])]
+    return []
+
+
+# ---- CDC level words and MOFA colours (#53 round 5): 第二級警示 → "Level 2 Watch"
+_LEVEL_EN = {"watch": 1, "alert": 2, "warning": 3}
+_LEVEL_ZH = {"注意": 1, "警示": 2, "警告": 3}
+_COLOUR_ZH = {"灰色": "grey", "黃色": "yellow", "橙色": "orange", "紅色": "red"}
+_COLOUR_EN = r"\b(gr[ae]y|yellow|orange|red)\b"
+
+
+def level_notes(zh, en) -> list[str]:
+    """A CDC travel notice level whose English name does not match its number or the Chinese (Level 2 is "Alert"),
+    and a MOFA travel-warning colour (灰色 / 黃色 / 橙色 / 紅色) that the English changes."""
+    z, e = _zh_numbers(str(zh or "")), str(en or "")
+    out = []
+    zl = {int(m.group(1)) for m in re.finditer(r"第\s*([1-3])\s*級", z)}
+    zl |= {_LEVEL_ZH[m.group(1)] for m in re.finditer(r"級\s*[:：(（「]?\s*(注意|警示|警告)", z)}
+    # (Taiwan CDC's own levels only: the Chinese names them, the English capitalises them; 啟動三級警戒 → "a Level 3
+    # alert" is another country's alert)
+    cdc = bool(re.search(r"旅遊疫情建議|第\s*[1-3]\s*級\s*[:：(（「]?\s*(?:注意|警示|警告)", z))
+    for m in (re.finditer(r"\b(?:Level|L)\s*([1-3])\s*[:(–—-]?\s*(Watch|Alert|Warning)\b", e) if cdc else ()):
+        n, w = int(m.group(1)), m.group(2).lower()
+        if _LEVEL_EN[w] != n:
+            out.append(f"Level {n} is called {[k for k, v in _LEVEL_EN.items() if v == n][0].title()}, the English says {m.group(2)}")
+    if zl:
+        for m in re.finditer(r"\b(Watch|Alert|Warning)\b(?=\s*(?:level|\(Level|$|[.,;]))", e):
+            if _LEVEL_EN[m.group(1).lower()] not in zl:
+                out.append(f"level {m.group(1)} in the English, level {'/'.join(map(str, sorted(zl)))} in the Chinese")
+    zc = {v for k, v in _COLOUR_ZH.items() if k in z}
+    ec = {m.group(1).lower().replace("gray", "grey") for m in re.finditer(_COLOUR_EN, e, re.I)}
+    if zc and ec and not zc & ec:
+        out.append(f"warning colour {'/'.join(sorted(zc))} in the Chinese, {'/'.join(sorted(ec))} in the English")
+    return list(dict.fromkeys(out))
+
+
+# ---- rates (#53 round 5): 每10萬人5例 is "5 per 100,000", not "5%" or "5 per 1,000"
+_RATE_ZH = r"每\s*(百萬|10萬|十萬|萬|千|1000000|1,000,000|100000|100,000|10000|10,000|1000|1,000)\s*(?:人口|人|名|活產|出生)?"
+_RATE_EN = (r"per\s+(?:every\s+)?(million|1,000,000|1000000|hundred thousand|100,000|100 000|100000|100k|ten thousand|10,000|"
+            r"10000|thousand|1,000|1000)\b|/\s*(100,000|100000|10,000|1,000|1000)\b|(‰)")
+_RATE_CANON = {"百萬": 1_000_000, "10萬": 100_000, "十萬": 100_000, "萬": 10_000, "千": 1000, "million": 1_000_000,
+               "hundred thousand": 100_000, "100k": 100_000, "ten thousand": 10_000, "thousand": 1000, "‰": 1000}
+
+
+def _rate(x: str) -> int:
+    return _RATE_CANON.get(x) or int(re.sub(r"\D", "", x))
+
+
+def rate_notes(zh, en) -> list[str]:
+    """A rate's denominator of the Chinese (每10萬人, 每百萬人口, 每千人) that the English does not give."""
+    zr = {_rate(m.group(1)) for m in re.finditer(_RATE_ZH, unicodedata.normalize("NFKC", str(zh or "")))}
+    er = {_rate(next(g for g in m.groups() if g)) for m in re.finditer(_RATE_EN, str(en or ""), re.I)}
+    return [f"rate per {d:,} in the Chinese, not in the English" for d in sorted(zr - er)]
+
+
+_CJK_RUN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]{2,}")
+
+
+def form_notes(zh, en) -> list[str]:
+    """An English text that is empty, or mostly Chinese (the Chinese copied, or left untranslated). A place name the
+    translator kept in Chinese ("recorded in the source as 喬南區") is not listed here."""
+    zh, en = str(zh or ""), str(en or "")
+    if zh.strip() and not en.strip():
+        return ["the English is empty"]
+    cjk = sum(len(m.group(0)) for m in _CJK_RUN.finditer(en))
+    letters = len(re.findall(r"[A-Za-z\u3400-\u9fff\uf900-\ufaff]", en))
+    if cjk and (cjk * 5 > letters or unicodedata.normalize("NFKC", en).strip() == unicodedata.normalize("NFKC", zh).strip()):
+        return [f"the English is mostly Chinese ({_CJK_RUN.search(en).group(0)[:12]})"]
+    return []
 
 
 # ---- numbers beyond "is each Chinese number somewhere in the English" (#53): a number the other text adds, a decimal
@@ -633,11 +1039,12 @@ def decimal_notes(src, text, text_zh: bool = False) -> list[str]:
 # qualifiers: "more than / at least" (GE) against "up to / nearly / fewer than" (LE)
 _GE_ZH_PRE = r"(?<![不未])(?:逾|超過|超越|多於|高於|大於|至少|不少於|不低於|突破|破)\s*$"
 _LE_ZH_PRE = r"(?:近|將近|接近|不到|未滿|不足|少於|低於|小於|最多|至多|不超過|未達|未超過)\s*$"
-_GE_ZH_POST = r"^\s*(?:[例人名位家起件天日週周個月年歲倍%]|萬|千)?\s*(?:以上|餘|多(?=[例人名位家起件萬千]|$))"
-_LE_ZH_POST = r"^\s*(?:[例人名位家起件天日週周個月年歲倍%]|萬|千)?\s*(?:以下|未滿)"
+_ZH_UNIT_Q = r"(?:個月|小時|星期|分鐘|公里|公斤|[例人名位家起件天日週周個月年歲倍%]|萬|千)?"  # (6個月以上: #53 round 5)
+_GE_ZH_POST = r"^\s*" + _ZH_UNIT_Q + r"\s*(?:以上|餘|多(?=[例人名位家起件萬千]|$))"
+_LE_ZH_POST = r"^\s*" + _ZH_UNIT_Q + r"\s*(?:以下|未滿|以內|之內|內(?![容部陸地政閣科膜]))"  # 14天以內: within
 _GE_EN_PRE = (r"(?:\bover|\bmore than|\babove|\bexceed(?:ing|ed|s)?|\bat least|\bupwards of|\bin excess of|\bno fewer than|"
               r"\bno less than|\bgreater than|\bhigher than|\bbeyond|\btop(?:ped|ping)?|≥|>)\s*$")
-_LE_EN_PRE = (r"(?:\bnearly|\balmost|\bclose to|\bup to|\bat most|\bfewer than|\bless than|\bunder|\bbelow|\bno more than|"
+_LE_EN_PRE = (r"(?:\bnearly|\balmost|\bclose to|\bup to|\bat most|\bfewer than|\bless than|\bunder|\bbelow|\bno more than|\bwithin|"
               r"\bjust under|\bnot exceeding|\bshy of|≤|<)\s*$")
 _GE_EN_POST = r"^\s*(?:\+|(?:\s*\w+)?\s+or (?:more|older|above|over)\b|\s*plus\b)"
 _LE_EN_POST = r"^\s*(?:\w+\s+)?(?:or (?:fewer|less|younger|under|below)\b)"
@@ -901,19 +1308,24 @@ def translation_number_notes(zh, en) -> list[str]:
 
 def risk_notes(zh, en) -> list[str]:
     """Everything that blocks a translation: numbers and months (number_notes), polarity (polarity_notes), units /
-    durations / ratios (unit_notes), contact details (contact_notes), obligation and prohibition (obligation_notes)
-    and area / number attribution (attribution_notes)."""
-    zh, en = str(zh or ""), str(en or "")
-    return list(dict.fromkeys(number_notes(zh, en) + translation_number_notes(zh, en) + polarity_notes(zh, en) + unit_notes(zh, en)
-                              + contact_notes(zh, en) + obligation_notes(zh, en) + attribution_notes(zh, en)))
+    durations / ratios (unit_notes), contact details (contact_notes), obligation and prohibition (obligation_notes),
+    area / number attribution (attribution_notes), countries dropped or added (place_notes), level words and warning
+    colours (level_notes), rate denominators (rate_notes) and an empty or untranslated English (form_notes)."""
+    zh, en = html.unescape(str(zh or "")), html.unescape(str(en or ""))  # &nbsp; / &#49; are the characters they name
+    form = form_notes(zh, en)
+    if form and form[0] == "the English is empty":
+        return form
+    return list(dict.fromkeys(form + number_notes(zh, en) + translation_number_notes(zh, en) + polarity_notes(zh, en)
+                              + unit_notes(zh, en) + contact_notes(zh, en) + obligation_notes(zh, en)
+                              + attribution_notes(zh, en) + place_notes(zh, en) + level_notes(zh, en) + rate_notes(zh, en)))
 
 
 def summary_notes(zh, summary, lang: str) -> list[str]:
     """A summary may leave facts out, but must not reverse or change them (lang "en" or "zh"): reversals (陰性 ↔
     positive, increase ↔ decrease), and every number it gives must be one of CDC's, with the same decimal, qualifier
     and noun (number_change_notes); a death count against CDC's "no deaths" too."""
-    zh, summary = str(zh or ""), str(summary or "")
-    return list(dict.fromkeys(_flips(zh, summary, lang == "zh") + [
+    zh, summary = html.unescape(str(zh or "")), html.unescape(str(summary or ""))
+    return list(dict.fromkeys(_flips(zh, summary, lang == "zh") + added_place_notes(zh, summary, lang == "zh") + [
         n for n in number_change_notes(zh, summary, lang == "zh", rounding=True) if not n.startswith("decimal ")]))
 
 
@@ -944,3 +1356,68 @@ def digest_checks(headline, description, t: dict | None) -> list[tuple[str, list
         if notes:
             out.append((field, notes))
     return out
+
+
+# ---- reasons in plain words for the people who review held items (#53 round 5: review --out worksheet)
+_EXPLAIN = [
+    # (pattern of a note, Chinese, English); {n} etc. come from the pattern's named groups
+    (r"number (?P<n>[\d.]+) not in the English", "中文的數字 {n} 在英文裡找不到", "The number {n} in the Chinese is missing from the English"),
+    (r"number (?P<n>[\d.]+) in the (?P<w>English|summary), not in the Chinese source",
+     "譯文多了中文公告沒有的數字 {n}", "The translation has the number {n}, which the CDC notice does not"),
+    (r"month (?P<n>\d+) \((?P<m>\w+)\) not in the English", "中文的 {n} 月在英文裡找不到", "Month {n} ({m}) is missing from the English"),
+    (r"decimal (?P<n>[\d.]+) not in the (?:English|summary)", "小數 {n} 在譯文裡不同或缺少", "The decimal {n} is changed or missing"),
+    (r"(?P<n>[\d.]+): (?P<a>.+?) in the Chinese, (?P<b>.+?) in the (?:English|summary)",
+     "數字 {n} 的「超過／至少」與「最多／將近」意思相反", "For {n}, the Chinese says \"{a}\" but the translation says \"{b}\""),
+    (r"(?P<n>[\d.]+) counts (?P<a>\w+)s in the Chinese, (?P<b>\w+)s in the (?:English|summary)",
+     "數字 {n} 在中文與譯文中計算的對象不同（病例／死亡）", "{n} counts {a}s in the Chinese but {b}s in the translation"),
+    (r"no deaths in the Chinese, a death count in the English", "中文寫無死亡，英文卻有死亡數", "The Chinese says no deaths; the English gives a death count"),
+    (r"deaths in the Chinese, no deaths in the English", "中文有死亡，英文卻寫無死亡", "The Chinese reports deaths; the English says no deaths"),
+    (r"date (?P<d>.+) not in the English", "日期 {d} 在英文裡不同或缺少", "The date {d} is changed or missing in the English"),
+    (r"number (?P<n>[\d.]+) only as part of a date in the English", "數字 {n} 在英文裡只出現在日期中（原本的數量不見了）",
+     "{n} appears in the English only inside a date (the count itself is missing)"),
+    (r"第(?P<n>\d+) \(the (?P<o>\w+)\) in the Chinese, a count of \d+ in the English", "中文「第{n}」是序數，英文寫成數量",
+     "\"第{n}\" means the {o}; the English makes it a count"),
+    (r"(?P<n>[\d.]+) (?P<u>.+?) in the Chinese, not with that unit in the English", "中文的「{n}」單位（{u}）在英文裡不同",
+     "{n} is in {u} in the Chinese, with another unit in the English"),
+    (r"(?P<k>web address|e-mail|phone / hotline number) (?P<v>.+) not in the English", "聯絡資訊 {v} 在英文裡缺少或不同",
+     "The {k} {v} is missing or different in the English"),
+    (r"(?P<n>[\d.]+) is about (?P<a>.+?) in the Chinese, about (?P<b>.+?) in the English", "數字 {n} 在中文屬於「{a}」，英文寫成「{b}」",
+     "{n} belongs to {a} in the Chinese but to {b} in the English"),
+    (r"place (?P<p>.+) in the Chinese, not in the English", "中文提到的「{p}」在英文裡不見了", "{p} in the Chinese is missing from the English"),
+    (r"place (?P<p>.+) in the (?:English|summary), not in the Chinese(?: source)?", "譯文提到中文公告沒有的「{p}」（可能是別則公告的譯文）",
+     "The translation names {p}, which the CDC notice does not (it may be another notice's translation)"),
+    (r"Level (?P<n>\d) is called (?P<a>\w+), the English says (?P<b>\w+)", "第 {n} 級應為「{a}」，英文寫成「{b}」",
+     "Level {n} is \"{a}\"; the English says \"{b}\""),
+    (r"level (?P<b>\w+) in the English, level (?P<n>[\d/]+) in the Chinese", "英文的等級名稱「{b}」與中文的第 {n} 級不符",
+     "The English level \"{b}\" does not match level {n} in the Chinese"),
+    (r"warning colour (?P<a>\S+) in the Chinese, (?P<b>\S+) in the English", "警示顏色不同：中文 {a}、英文 {b}",
+     "Warning colour differs: {a} in the Chinese, {b} in the English"),
+    (r"rate per (?P<d>[\d,]+) in the Chinese, not in the English", "中文的比率基準「每 {d}」在英文裡不同或缺少",
+     "The rate \"per {d}\" is missing or different in the English"),
+    (r"the English is empty", "英文是空的", "The English is empty"),
+    (r"the English is mostly Chinese.*", "英文大部分仍是中文（未翻譯）", "The English is mostly Chinese (not translated)"),
+    (r"double negation .*", "中文是雙重否定（並非無／不無＝仍有可能），英文寫成單純的「沒有」",
+     "The Chinese is a double negative (still possible); the English says a plain no"),
+    (r"(?P<a>.+?) in the Chinese, (?P<b>.+?) in the translation", "中文為「{a}」，譯文卻是「{b}」（意思相反）",
+     "The Chinese says {a}; the translation says {b} (the opposite)"),
+    (r"(?P<a>.+?) in the Chinese, not in the English", "中文的「{a}」在英文裡不見了", "{a} in the Chinese is missing from the English"),
+    (r"(?P<a>.+?) in the English, not in the Chinese", "英文多了中文沒有的「{a}」", "The English adds {a}, which the Chinese does not say"),
+]
+
+
+def explain_note(note: str) -> tuple[str, str, list[str]]:
+    """(plain Chinese, plain English, fragments to show) for one note of the checks above. A note of an overview
+    starts with "Chinese overview: " / "English overview: ". Unknown notes are returned as they are."""
+    note = str(note or "")
+    pre_zh = pre_en = ""
+    m = re.match(r"(Chinese|English) overview: (.*)", note)
+    if m:
+        pre_zh, pre_en, note = ("中文概況：" if m.group(1) == "Chinese" else "英文概況："), f"{m.group(1)} overview: ", m.group(2)
+    for pat, zh, en in _EXPLAIN:
+        mm = re.fullmatch(pat, note)
+        if mm:
+            g = {k: v for k, v in mm.groupdict().items() if v is not None}
+            frags = [v for k, v in g.items() if k in ("n", "d", "v", "p", "m")]
+            frags += re.findall(r"[\u4e00-\u9fff]+", note)
+            return pre_zh + zh.format(**g), pre_en + en.format(**g), list(dict.fromkeys(f for f in frags if f))
+    return pre_zh + note, pre_en + note, []

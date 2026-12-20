@@ -708,4 +708,7 @@ export default {
   fresh_cdc_future: '疾管署資料時間 {time} 晚於本裝置時鐘，無法確認是否為最新；請檢查裝置時間',
   fresh_cdc_unverified_short: '無法確認下載 · {time}',
   fresh_cdc_unverified: '無法確認疾管署資料是否下載成功（資料時間 {time}）',
+  // #53: an AI overview held for a person's review (not the same as one being regenerated)
+  ov_held_chip: 'AI 概況待人工確認',
+  spot_ov_held: '待人工確認',
 };
