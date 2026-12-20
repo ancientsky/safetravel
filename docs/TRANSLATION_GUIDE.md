@@ -84,7 +84,11 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
      overview's `en`, a travel warning's or prescription line's `en` — a place or disease name kept as
      `Corsico (科爾西科市)` or "recorded in the source as 喬南區" (`Chinese left in the English (…)`); translate it
      again following the place-name rule below;
-   - summaries (`summary_zh`, `summary_en`) only for reversals, since a summary may leave things out.
+   - summaries (`summary_zh`, `summary_en`) and overviews: reversals and numbers not in the notice, since a summary may
+     leave things out; and (round 6) a count given to another place, area, year (今年 / 去年 / 2025年) or disease than
+     the notice gives it: 泰國45例、越南120例 → "Thailand 120 cases, Vietnam 45" or "Vietnam: 45 cases"
+     (`45 belongs to 泰國 in the Chinese source, to 越南 in the summary`; full translations too). Leaving a place out,
+     rounding (about 1,200) and listing the places in another order with their own numbers pass.
 
    Every flagged item is printed as `blocked: <key> <id or kind> <field>: <English> | <reason>`. Compare it with the
    Chinese yourself and fix the English, unless the number is written as a word ("第3劑" → "third dose", "過去1年" →
@@ -183,7 +187,9 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
 - Keep source inconsistencies as written; do not reconcile numbers across items.
 - Summaries may leave numbers out but not change them (#53): every number in `summary_zh` / `summary_en` must be in the
   notice (rounded only towards its 逾 / 近: 逾13萬 for 130,355, never 逾3000 for 2,746), with the same noun (cases stay
-  cases, deaths stay deaths); a total of two or three listed counts is accepted.
+  cases, deaths stay deaths); a total of two or three listed counts is accepted. Each number stays with its own
+  country, area, year and disease: never move a count to another place of the notice (泰國45例、越南120例 is never
+  "Thailand 120, Vietnam 45").
 
 ## Overview rules
 
@@ -196,7 +202,9 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
 - Strictly from the notices: no invented facts, no medical advice. When notices are regional or global roundups that
   merely mention the country, say so instead of attributing figures to it.
 - Every number (count, date, notice count, percentage) must be one the notices give, with the same 逾 / 近 and the same
-  noun; the fact check holds an overview that does not (#53, see step 6).
+  noun, beside the same country, area, year and disease as in the notice it comes from; the fact check holds an
+  overview that does not (#53, see step 6), and `pending` offers a held overview for writing again (its reasons under
+  `held`).
 
 ## Travel-warning rules (MOFA / BOCA)
 

@@ -731,6 +731,194 @@ def attribution_notes(zh, en) -> list[str]:
     return out
 
 
+# ---- counts paired with the wrong place, year or disease in a summary or overview (#53 round 6): 泰國45例、越南120例
+# → "Thailand 120 cases, Vietnam 45" keeps every number and every place, but swaps the pairs
+_REL_YEARS = [("今年", r"\bthis year\b|\bso far this year\b|\bof this year\b"),
+              ("去年", r"\blast year\b|\ba year ago\b"),  # ("the year before" may be 前年: said after 去年)
+              ("前年", r"\btwo years (?:ago|earlier)\b|\bthe year before last\b")]
+# English adjectives that name a country beside its noun (Thai cases, Vietnamese patients): pairing only
+_DEMONYM = {"Thailand": "Thai", "Vi[eệ]t ?Nam": "Vietnamese", "Lao(?:s| PDR)?": "Lao(?:tian)?", "Cambodia": "Cambodian",
+            "Malaysia": "Malaysian", "Indonesia": "Indonesian", "Philippines": "Philippine|Filipino", "Singapore": "Singaporean",
+            "India": "Indian", "Japan": "Japanese(?! [Ee]nceph)", "Canada": "Canadian", "Mexico": "Mexican", "Brazil": "Brazilian",
+            "France": "French(?! Guiana| Polynesia)", "Germany": "German(?! measles)", "Italy": "Italian", "Spain": "Spanish(?! flu)",
+            "Australia": "Australian", "Myanmar": "Burmese", "Bangladesh": "Bangladeshi", "Pakistan": "Pakistani",
+            "Nepal": "Nepali|Nepalese", "Sri Lanka": "Sri Lankan", "Peru": "Peruvian", "Colombia": "Colombian",
+            "Argentina": "Argentine|Argentinian", "Chile": "Chilean", "Egypt": "Egyptian", "Nigeria": "Nigerian", "Kenya": "Kenyan",
+            "Uganda": "Ugandan", "Ethiopia": "Ethiopian", "Russia(?:n Federation)?": "Russian", "Ukraine": "Ukrainian",
+            "Poland": "Polish", "Romania": "Romanian", "Saudi Arabia": "Saudi"}
+# one-character country names a Chinese summary may use right before a number (美45例): pairing only
+_ZH_SHORT = {"美": "美國", "英": "英國", "法": "法國", "德": "德國", "日": "日本", "韓": "南韓", "泰": "泰國", "越": "越南",
+             "菲": "菲律賓", "星": "新加坡", "馬": "馬來西亞", "港": "香港", "加": "加拿大", "俄": "俄羅斯", "寮": "寮國",
+             "柬": "柬埔寨", "緬": "緬甸"}
+_PAIR_SEP = r"\s*(?:[、/及和與,，]|以及)\s*"
+
+
+def _pair_subjects() -> list[tuple[str, str]]:
+    """_subjects() plus relative years (今年 / 去年 / 前年 → this year / last year), longest Chinese name first."""
+    if "ps" not in _places_cache:
+        _places_cache["ps"] = sorted(list(_subjects()) + _REL_YEARS, key=lambda p: -len(p[0]))
+    return _places_cache["ps"]
+
+
+def _pair_kind(name: str) -> str:
+    return "year" if name in dict(_REL_YEARS) else _kind(name)
+
+
+def _pair_text(text: str, zh: bool) -> str:
+    """Normalised text (numbers as digits, codes out) without its dates, a date's year included (2025/12/24-2026/1/30,
+    24 December 2025, May 2024): the day of a month is no count, and a date's year is no period a count belongs to."""
+    t = _norm(text, zh)
+    if zh:
+        y, d = r"(?:(?:19|20)\d{2}\s*年)?", r"\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?"  # (3月120例: March, then 120)
+        t = re.sub(rf"{y}{d}(?:\s*[-–‒—~～至到]\s*{y}(?:\d{{1,2}}\s*月)?(?:\s*\d{{1,2}}(?!\d|\.\d)\s*日?(?![例人名件起國]))?)?",
+                   " ", t)
+        return re.sub(r"(?<![\d.])\d{1,2}\s*日(?!內|以內|以上|前|後|間|期間|起|齡)", " ", t)
+    day, to = r"(?:[12]?\d|3[01])(?:st|nd|rd|th)?(?!\d|\.\d)", r"\s*(?:–|-|‒|—|~|to|and|until|through)\s*"
+    span = r"\s*(?:–|-|‒|—|~|to|until|through)\s*"
+    d = rf"(?:{day}\s+(?:of\s+)?(?:{_MON_RX})|(?:{_MON_RX})(?:\s+{day}(?:{span}{day}(?!\s+(?:{_MON_RX})))?)?)"
+    t = re.sub(rf"\b{d}(?:,?\s+(?:19|20)\d{{2}})?\b", "\0", t)
+    t = re.sub(rf"(?<![\d.]){day}{to}(?=\0)", "", t)  # 3–9 September, between 5 and 12 December
+    return t.replace("\0", " ")
+
+
+def _year_bound(t: str, a: int, b: int) -> bool:
+    """Whether the year at t[a:b] bounds a span (自2024年, 2024年起, 至2025年, 2024年以來 / since 2024, from 2024)."""
+    return bool(re.search(r"(?:自|從|至|到|截至|迄|迄今|起|since|from|between|until|till|through|to|by|before|after)\s*$",
+                          t[max(0, a - 8):a], re.I)
+                or re.match(r"\s*(?:年)?\s*(?:起|以來|迄今|至|到|後|前|[-–~～]|onwards?)", t[b:b + 8], re.I))
+
+
+def _zh_pairs(text: str) -> list[tuple[str, dict[str, tuple[str, str]]]]:
+    """[(number, {kind: (Chinese subject, English regex)})] for every number of a Chinese text, in order. A number
+    belongs to the nearest place (year, disease, part of a country) of each kind written before it in the same clause
+    with at most a few words between (泰國今年累計45例: 泰國 and 今年); not when the subject is one of a list
+    (泰國及越南共165例, 德國、丹麥…30%) or the words between share it out (各, 共, 分別, 等)."""
+    t = _pair_text(text, True)
+    names = _pair_subjects()
+    pl = _zh_places(t, names)
+    taken = {i for p in pl for i in range(p[0], p[1])}
+    known = {zh: rx for zh, rx in names}
+    for m in re.finditer(r"(?:^|(?<=[、,，;；:：\s/及和與]))([%s])(?=\s*[\d(（:：])" % "".join(_ZH_SHORT), t):
+        full = _ZH_SHORT[m.group(1)]
+        if m.start(1) not in taken and full in known:  # 美45例 (a one-character name only right before its number)
+            pl.append((m.start(1), m.end(1), full, known[full]))
+    pl += [(m.start(), m.end(), m.group(1) + "年", rf"\b{m.group(1)}\b")
+           for m in re.finditer(r"(?<!\d)((?:19|20)\d{2})年", t) if m.start() not in taken]
+    pl.sort()
+    kinds = [_pair_kind(p[2]) for p in pl]
+
+    def listed(i):  # a subject joined to another of its kind by 、 / 及 / 和 with nothing else between
+        k = kinds[i]
+        prev = next((j for j in range(i - 1, -1, -1) if kinds[j] == k), None)
+        nxt = next((j for j in range(i + 1, len(pl)) if kinds[j] == k), None)
+        return (prev is not None and re.fullmatch(_PAIR_SEP, t[pl[prev][1]:pl[i][0]])) or \
+               (nxt is not None and re.fullmatch(_PAIR_SEP, t[pl[i][1]:pl[nxt][0]]))
+    out = []
+    for cm in re.finditer(r"[^。；;，,\n]+", t):
+        a, b = cm.start(), cm.end()
+        idx = [i for i, p in enumerate(pl) if a <= p[0] < b]
+        for m in re.finditer(_NUM, t[a:b]):
+            pos = a + m.start()
+            own = {}
+            for k in set(kinds[i] for i in idx):
+                before = [i for i in idx if kinds[i] == k and pl[i][1] <= pos]
+                if not before:
+                    continue
+                i = before[-1]
+                gap = t[pl[i][1]:pos]
+                for j in idx:  # other subjects between do not part a count from its place (泰國今年45例)
+                    if pl[i][1] <= pl[j][0] and pl[j][1] <= pos:
+                        gap = gap.replace(pl[j][2], "", 1)
+                if listed(i) or not re.fullmatch(r"\s*[(（:：]?\s*[\u4e00-\u9fff]{0,6}?\s*", gap) \
+                        or re.search(r"各|共|合計|總計|分別|等|均|皆|都", gap) or re.match(r"[省州市縣邦區]", gap):
+                    continue
+                if k == "year" and (sum(kinds[j] == "year" for j in idx) > 1 or _year_bound(t, pl[i][0], pl[i][1])):
+                    continue  # a span of years (2024年至2026年, 自2024年起, 1975年以來): the count is the span's
+                own[k] = (pl[i][2], pl[i][3])
+            out.append((_canon(m.group(1)), own))
+    return out
+
+
+def _en_pairs(text: str, subjects: list[tuple[str, str]]) -> list[tuple[str, dict[str, tuple[str, str]]]]:
+    """The same for an English text, with the subjects of its Chinese source: a number belongs to the one subject of
+    each kind named in its part of the sentence (split at commas, semicolons, "and", "while", "but", "compared with").
+    A sentence that lists subjects of a kind together (Thailand and Vietnam reported 45 and 120) or says
+    "respectively" pairs nothing of that kind."""
+    t = _pair_text(text, False)
+    out = []
+    for sent in re.split(r"(?<=[.;!?])\s+|\n", t):
+        resp = bool(re.search(r"\brespective(?:ly)?\b", sent, re.I))
+        found = []  # (start, end, kind, zh, rx)
+        for zh, rx in subjects:
+            k = _pair_kind(zh)
+            alt = rx
+            if k == "place":
+                dem = next((d for r_, d in _DEMONYM.items() if r_ == rx or rx.startswith(r_ + "|")), None)
+                alt = rf"(?:{rx}){'|' + dem if dem else ''}"
+            for m in _rx(rf"\b(?:{alt})\b" if k == "place" else alt, re.I).finditer(sent):
+                if k == "place" and not m.group(0)[:1].isupper():
+                    continue  # a place is written with a capital (US, not "us"; Viet Nam / Vietnam)
+                found.append((m.start(), m.end(), k, zh, rx))
+        found.sort()
+        lists = set()
+        for x, y in zip(found, found[1:]):
+            if x[2] == y[2] and x[4] != y[4] and re.fullmatch(r"\s*(?:,|and|&|/|or|as well as|plus)(?:\s*(?:and|or))?\s*",
+                                                           sent[x[1]:y[0]], re.I):
+                lists.add(x[2])
+        segs = [(m.start(), m.end()) for m in re.finditer(
+            r"(?:(?!,\s|;|\s(?:and|while|whereas|but|compared (?:with|to)|versus|vs\.?|against)\s).)+", sent, re.I)]
+        for m in re.finditer(_NUM, sent):
+            seg = next(((a, b) for a, b in segs if a <= m.start() < b), None)
+            own = {}
+            if seg and not resp:
+                for k in {f[2] for f in found} - lists:
+                    inseg = [f for f in found if f[2] == k and seg[0] <= f[0] < seg[1]]
+                    if k == "year" and (len({f[4] for f in inseg}) > 1 or any(_year_bound(sent, f[0], f[1]) for f in inseg)):
+                        continue  # a span of years in the sentence (since 2024, 2024-2026, from 2024 to 2025)
+                    rxs = {f[4]: f[3] for f in inseg}
+                    if len(rxs) == 1:
+                        rx, zh = next(iter(rxs.items()))
+                        own[k] = (zh, rx)
+            out.append((_canon(m.group(1)), own))
+    return out
+
+
+def pairing_notes(src, text, text_zh: bool = False) -> list[str]:
+    """A count that the summary / overview `text` gives to another place, year, disease or part of a country than its
+    Chinese source does (泰國45例、越南120例 → "Thailand 120 cases, Vietnam 45", 越南45例 for Thailand's 45). Checked
+    only where the source is clear: every mention of that number in the source belongs to one and the same subject of
+    that kind, and the text names another subject of the source (of the same kind) beside it and never its own. A
+    text that leaves things out, rounds (about 1,200), reorders the places with their own numbers or shares one count
+    out over a list passes."""
+    src, text = str(src or ""), str(text or "")
+    sp = _zh_pairs(src)
+    subjects = list({zh: rx for _n, own in sp for zh, rx in own.values()}.items())
+    if not subjects:
+        return []
+    names_src = {rx for _zh, rx in subjects}
+    tp = _zh_pairs(text) if text_zh else _en_pairs(text, subjects)
+    out = []
+    for n, own in tp:
+        if _YEAR.fullmatch(n) or float(n) < 2:
+            continue
+        occ = [o for m, o in sp if m == n]
+        for k, (zh, rx) in own.items():
+            if not occ or any(k not in o for o in occ):
+                continue  # a number of the source without a subject of that kind: nothing to compare
+            src_own = {o[k][1]: o[k][0] for o in occ}
+            if len(src_own) != 1 or rx in src_own or rx not in names_src:
+                continue
+            right_rx, right = next(iter(src_own.items()))
+            if k == "year" and (right in dict(_REL_YEARS)) != (zh in dict(_REL_YEARS)):
+                continue  # 今年 against 2025: the same year written two ways (the notice's year is not known here)
+            if any(n == m2 and o2.get(k, ("", ""))[1] == right_rx for m2, o2 in tp):
+                continue  # the text also gives the number to its own subject
+            note = f"{n} belongs to {right} in the Chinese source, to {zh} in the {'summary' if text_zh else 'English'}"
+            if note not in out:
+                out.append(note)
+    return out
+
+
 # ---- countries dropped or added (#53 round 5): 泰國及越南報告病例 → "Thailand reported cases", or another notice's
 # translation that names another country
 def _countries() -> list[tuple[str, str]]:
@@ -1328,17 +1516,20 @@ def risk_notes(zh, en) -> list[str]:
         return form
     return list(dict.fromkeys(form + number_notes(zh, en) + translation_number_notes(zh, en) + polarity_notes(zh, en)
                               + unit_notes(zh, en) + contact_notes(zh, en) + obligation_notes(zh, en)
-                              + attribution_notes(zh, en) + place_notes(zh, en) + level_notes(zh, en) + rate_notes(zh, en)))
+                              + attribution_notes(zh, en) + pairing_notes(zh, en) + place_notes(zh, en) + level_notes(zh, en)
+                              + rate_notes(zh, en)))
 
 
 def summary_notes(zh, summary, lang: str) -> list[str]:
     """A summary may leave facts out, but must not reverse or change them (lang "en" or "zh"): reversals (陰性 ↔
     positive, increase ↔ decrease), and every number it gives must be one of CDC's, with the same decimal, qualifier
-    and noun (number_change_notes); a death count against CDC's "no deaths" too."""
+    and noun (number_change_notes); a death count against CDC's "no deaths" too; and every count beside the place,
+    year and disease CDC gives it (pairing_notes, #53 round 6: 泰國45例、越南120例 is never "Thailand 120, Vietnam 45")."""
     zh, summary = html.unescape(str(zh or "")), html.unescape(str(summary or ""))
     left = leftover_chinese_notes(summary) if lang == "en" else []  # an English summary carries no Chinese either
     return list(dict.fromkeys(left + _flips(zh, summary, lang == "zh") + added_place_notes(zh, summary, lang == "zh") + [
-        n for n in number_change_notes(zh, summary, lang == "zh", rounding=True) if not n.startswith("decimal ")]))
+        n for n in number_change_notes(zh, summary, lang == "zh", rounding=True) if not n.startswith("decimal ")]
+        + pairing_notes(zh, summary, lang == "zh")))
 
 
 def overview_notes(source, zh, en) -> list[str]:
@@ -1354,7 +1545,8 @@ def overview_notes(source, zh, en) -> list[str]:
 
 def digest_checks(headline, description, t: dict | None) -> list[tuple[str, list[str]]]:
     """[(field, notes)] for a stored or proposed translation `t` of a CDC epidemic digest: headline_en and
-    description_en get every rule (risk_notes), the summaries reversals only (a summary may leave facts out).
+    description_en get every rule (risk_notes), the summaries summary_notes (a summary may leave facts out, but not
+    reverse, change or re-pair them).
     Used by the importer, the Gemini job and the exporter, so all three judge the same way."""
     if not t:
         return []
@@ -1395,6 +1587,10 @@ _EXPLAIN = [
      "The {k} {v} is missing or different in the English"),
     (r"(?P<n>[\d.]+) is about (?P<a>.+?) in the Chinese, about (?P<b>.+?) in the English", "數字 {n} 在中文屬於「{a}」，英文寫成「{b}」",
      "{n} belongs to {a} in the Chinese but to {b} in the English"),
+    (r"(?P<n>[\d.]+) belongs to (?P<a>.+?) in the Chinese source, to (?P<b>.+?) in the (?:summary|English)",
+     "公告中數字 {n} 屬於「{a}」，摘要／譯文卻寫成「{b}」的（數字與國家、地區、年份或疾病配錯）",
+     "In the CDC notice {n} belongs to {a}; the summary or translation gives it to {b} (numbers and places, years or "
+     "diseases mismatched)"),
     (r"place (?P<p>.+) in the Chinese, not in the English", "中文提到的「{p}」在英文裡不見了", "{p} in the Chinese is missing from the English"),
     (r"place (?P<p>.+) in the (?:English|summary), not in the Chinese(?: source)?", "譯文提到中文公告沒有的「{p}」（可能是別則公告的譯文）",
      "The translation names {p}, which the CDC notice does not (it may be another notice's translation)"),

@@ -181,13 +181,13 @@ The input is a JSON array of notices written in Traditional Chinese. Return a JS
 - description_en: faithful, complete English translation of the description. Keep every number, date, unit and place name; do not add, drop or interpret anything. Use the plain register of WHO / CDC / ECDC situation reports. If the description is empty, return an empty string.
 - summary_zh: ONE sentence in Traditional Chinese (Taiwan usage), at most 40 characters, giving the key fact a traveller needs (where, what, how many).
 - summary_en: ONE sentence in English, at most 30 words, same content as summary_zh.
-Rules: keep place names consistent with their conventional English names (e.g. 美國 = United States, 中國大陸 = mainland China, 剛果民主共和國 = Democratic Republic of the Congo). No Chinese characters in headline_en, description_en or summary_en, not even in brackets: write a place or disease name with its standard English (or romanised official) name, and describe a place you cannot identify without the name ("another district of the city") instead of leaving it in Chinese or guessing a name. Never invent facts that are not in the input. Output JSON only."""
+Rules: keep each number with its own place, year and disease exactly as the notice pairs them (never move a count to another country). Keep place names consistent with their conventional English names (e.g. 美國 = United States, 中國大陸 = mainland China, 剛果民主共和國 = Democratic Republic of the Congo). No Chinese characters in headline_en, description_en or summary_en, not even in brackets: write a place or disease name with its standard English (or romanised official) name, and describe a place you cannot identify without the name ("another district of the city") instead of leaving it in Chinese or guessing a name. Never invent facts that are not in the input. Output JSON only."""
 
 SYS_OVERVIEW = """You write short country briefings for travellers on a Taiwan travel-health dashboard.
 For each country you receive its epidemic notices from the past two years (date, disease, one-line summary). Return a JSON array with one object per country: iso (verbatim), zh, en.
 - zh: Traditional Chinese (Taiwan usage), at most 3 sentences.
 - en: English, at most 3 sentences, same content, with no Chinese characters.
-Describe the main diseases, whether activity looks recent, rising, declining or persistent, and the most notable recent events, using ONLY the listed notices. Do not give medical advice beyond what the notices say and never invent numbers, dates or diseases. Output JSON only."""
+Describe the main diseases, whether activity looks recent, rising, declining or persistent, and the most notable recent events, using ONLY the listed notices. Do not give medical advice beyond what the notices say and never invent numbers, dates or diseases; keep each number with the place, year and disease its notice gives it. Output JSON only."""
 
 SYS_NAMES = """You translate Traditional Chinese names used by Taiwan CDC into standard English. Return a JSON array of {zh, en}, one object per input item, with zh copied verbatim.
 For diseases use the standard WHO / ECDC English disease name (title case only for proper nouns, e.g. "Hepatitis A", "Listeriosis"). For administrative areas use the usual English name of the province/state/municipality (e.g. 北京市 = Beijing, 內布拉斯加州 = Nebraska). Output JSON only."""
@@ -315,8 +315,14 @@ def _overview_inputs(conn, start: date) -> dict[str, dict]:
 def overviews_pending(conn, start: date) -> list[dict]:
     have = {r["iso"]: r for r in conn.execute("SELECT * FROM overviews")}
     inp = _overview_inputs(conn, start)
-    pend = [v for iso, v in inp.items() if not X.overview_current(have.get(iso), v["_rows"], v["_trans"], iso, v["_geo"])
+    # an overview held back by the fact check (#53: e.g. counts given to the wrong country) is written again, as a held
+    # translation is: the site shows the CDC notices meanwhile and nothing is accepted on the routine's behalf
+    held = X.held_overviews(conn, {iso: v["_rows"] for iso, v in inp.items()}, next(iter(inp.values()))["_trans"],
+                            next(iter(inp.values()))["_geo"]) if inp else {}
+    pend = [v for iso, v in inp.items()
+            if (iso in held or not X.overview_current(have.get(iso), v["_rows"], v["_trans"], iso, v["_geo"]))
             and db.ai_failure_count(conn, "overview", iso) < MAX_FAILURES_PER_KEY]
+    pend = [{**v, "held": held[v["iso"]]} if v["iso"] in held else v for v in pend]  # the reasons, as for translations
     pend.sort(key=lambda v: v["_latest"], reverse=True)
     return pend
 
