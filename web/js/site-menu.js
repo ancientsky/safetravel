@@ -3,6 +3,9 @@
 // their state. The settings press the page's own header buttons ([data-testid="lang-toggle" | "textsize-toggle" |
 // "theme-toggle"]), so each page keeps its own storage keys and handlers; on phones those header buttons may be
 // hidden (the page's stylesheet) because they live here.
+// A page with two views for two kinds of visitor (the quick check: <html data-role="public|officer">, js/m.js) also gets
+// a "Role" section: choosing one sends the page a `safetravel:role` event; the page changes its own state and
+// attribute, which this menu follows. Any button marked data-site-menu-open="role" opens the menu on that section.
 //
 // Markup: <button data-site-menu data-page="m|trip|malaria|arrivals|help" data-testid="menu-toggle"> with an icon and
 // <span class="sm-label">. Everything else is built here with DOM calls (no HTML strings).
@@ -29,9 +32,14 @@ const PAGES = [
 ];
 const TEXT = {
   zh: { label: '選單', title: '功能與頁面', close: '關閉選單', pages: '其他頁面', here: '顯示設定', lang: '語言', langTo: 'English', size: '文字大小',
-    theme: '外觀', light: '淺色', dark: '深色', s: '小', m: '標準', l: '大', xl: '特大' },
+    theme: '外觀', light: '淺色', dark: '深色', s: '小', m: '標準', l: '大', xl: '特大',
+    role: '身分', public: '一般民眾', officer: '檢疫同仁',
+    publicNote: '一般民眾：出國前查目的地的疫情建議、旅遊警示與近期疫情。', officerNote: '檢疫同仁：入境航班、出發地疫情等級與重點疾病。' },
   en: { label: 'Menu', title: 'Pages and settings', close: 'Close menu', pages: 'Other pages', here: 'Display', lang: 'Language', langTo: '中文', size: 'Text size',
-    theme: 'Appearance', light: 'Light', dark: 'Dark', s: 'Small', m: 'Standard', l: 'Large', xl: 'Extra large' },
+    theme: 'Appearance', light: 'Light', dark: 'Dark', s: 'Small', m: 'Standard', l: 'Large', xl: 'Extra large',
+    role: 'Role', public: 'Traveller', officer: 'Quarantine staff',
+    publicNote: 'Traveller: health notices, travel warnings and recent outbreaks for your destination.',
+    officerNote: 'Quarantine staff: inbound flights, origin notice levels and key diseases.' },
 };
 
 // The country this page shows, read from its address (m.html#/c/JP, trip.html#JP): the links to the other pages with a
@@ -73,6 +81,7 @@ function icon(name) {
 const own = (id) => document.querySelector(`[data-testid="${id}"]`);
 const curSize = () => (SIZES.includes(root.dataset.ts) ? root.dataset.ts : 'xl'); // js/textsize.js `current`
 const curTheme = () => (root.dataset.theme === 'light' ? 'light' : 'dark');
+const curRole = () => (root.dataset.role === 'officer' || root.dataset.role === 'public' ? root.dataset.role : '');
 
 function init(btn) {
   const page = btn.dataset.page || '';
@@ -165,12 +174,35 @@ function init(btn) {
     if (theme) rows.push(seg('theme', 'theme', ['light', 'dark'], curTheme(), (v) => { if (curTheme() !== v) theme.click(); }));
 
     sheet.replaceChildren(head, el('h3', 'sm-sec', tx('pages')), list);
+    const role = curRole();
+    if (role) {
+      const name = el('h3', 'sm-sec', tx('role'));
+      name.id = 'sm-role';
+      const group = el('div', 'sm-seg sm-seg-wide');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-labelledby', name.id);
+      group.dataset.testid = 'sm-role';
+      for (const o of ['public', 'officer']) {
+        const b = el('button', '', tx(o));
+        b.type = 'button';
+        b.dataset.value = o;
+        b.setAttribute('aria-pressed', String(o === role));
+        // the page changes <html data-role>: the observer below re-renders and keeps the focus
+        b.addEventListener('click', () => { if (curRole() !== o) window.dispatchEvent(new CustomEvent('safetravel:role', { detail: o })); });
+        group.append(b);
+      }
+      const note = el('p', 'sm-note', tx(`${role}Note`));
+      note.dataset.testid = 'sm-role-note';
+      sheet.append(name, group, note);
+    }
     if (rows.length) sheet.append(el('h3', 'sm-sec', tx('here')), ...rows);
   }
 
-  function open(v) {
+  let opener = btn; // what opened the menu: the focus returns there
+  function open(v, { from = btn, focus = '' } = {}) {
     if (v === !dlg.hidden) return;
     if (v) {
+      opener = from;
       render();
       // wide screens: the panel hangs under the button (site-menu.css reads --sm-top)
       dlg.style.setProperty('--sm-top', `${Math.max(8, Math.round(btn.getBoundingClientRect().bottom) + 6)}px`);
@@ -178,11 +210,19 @@ function init(btn) {
     dlg.hidden = !v;
     btn.setAttribute('aria-expanded', String(v));
     root.classList.toggle('sm-open', v);
-    if (v) sheet.querySelector('.sm-item')?.focus();
-    else btn.focus();
+    if (v) {
+      const first = (focus && sheet.querySelector(focus)) || sheet.querySelector('.sm-item');
+      first?.focus();
+      if (focus) first?.scrollIntoView({ block: 'nearest' });
+    } else (opener?.isConnected && !opener.hidden ? opener : btn).focus();
   }
 
   btn.addEventListener('click', () => open(dlg.hidden));
+  // <button data-site-menu-open="role">: the menu opens on that section, on its current choice
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('[data-site-menu-open]');
+    if (b) open(true, { from: b, focus: `[data-testid="sm-${b.dataset.siteMenuOpen}"] [aria-pressed="true"]` });
+  });
   dlg.addEventListener('click', (e) => { if (e.target === dlg) open(false); }); // a tap outside the sheet
   // aria-modal: Tab stays inside the open menu
   dlg.addEventListener('keydown', (e) => {
@@ -197,7 +237,7 @@ function init(btn) {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !dlg.hidden) { e.stopPropagation(); open(false); } }, true);
   // following a link leaves the page; coming back from the back-forward cache must not show the menu still open
   window.addEventListener('pageshow', (e) => { if (e.persisted) open(false); });
-  // the page changed its language, theme or text size (its own buttons, or this menu pressing them)
+  // the page changed its language, theme, text size or role (its own buttons, or this menu asking)
   new MutationObserver(() => {
     if (dlg.hidden) {
       const label = btn.querySelector('.sm-label');
@@ -211,7 +251,7 @@ function init(btn) {
       : at.dataset.page ? `.sm-item[data-page="${at.dataset.page}"]` : `[data-testid="${at.dataset.testid}"]`) : '';
     render();
     if (key) sheet.querySelector(key)?.focus();
-  }).observe(root, { attributes: true, attributeFilter: ['lang', 'data-theme', 'data-ts'] });
+  }).observe(root, { attributes: true, attributeFilter: ['lang', 'data-theme', 'data-ts', 'data-role'] });
   render();
 }
 

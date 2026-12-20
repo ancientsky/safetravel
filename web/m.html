@@ -28,7 +28,8 @@
       <h1 class="m-h1"><span class="t-long" data-i18n="m_title">旅遊疫情快查</span><span class="t-short" data-i18n="m_title_short">旅遊疫情快查</span></h1>
     </a>
     <div class="m-tools">
-      <button type="button" class="m-btn m-role" data-testid="role-toggle" aria-haspopup="dialog"><span class="role-name"></span><span class="caret" aria-hidden="true"></span></button>
+      <!-- shown in the staff view only: says which view this is and opens the Menu on its role row (js/site-menu.js) -->
+      <button type="button" class="m-role-tag" data-site-menu-open="role" data-testid="role-tag" aria-haspopup="dialog" data-i18n-attr="aria-label:m_role_tag_label;title:m_role_tag_label" hidden><span data-i18n="m_role_tag">檢疫</span></button>
       <button type="button" class="m-btn" data-testid="lang-toggle"><span data-i18n="lang_toggle">EN</span><span class="sr-only" data-i18n="lang_toggle_sr"> — 切換語言為英文</span></button>
       <button type="button" class="m-btn ts-toggle m-hide-sm" data-testid="textsize-toggle"><span aria-hidden="true">A<small>A</small></span><span class="ts-val sr-only">標準</span></button>
       <button type="button" class="m-btn m-hide-sm" data-testid="theme-toggle">
@@ -78,14 +79,6 @@
     </a>
   </nav>
 
-  <dialog id="role-dialog" class="m-dialog" aria-labelledby="role-title">
-    <div class="m-dialog-card">
-      <h2 id="role-title" data-i18n="m_role_title">您是哪一種使用者？</h2>
-      <p data-i18n="m_role_lede">畫面會依身分調整，隨時可在右上角切換。</p>
-      <button type="button" class="role-opt" data-role="officer" data-testid="role-officer"><b data-i18n="m_role_officer">檢疫同仁</b><span data-i18n="m_role_officer_d">入境航班、出發地疫情等級與重點疾病</span></button>
-      <button type="button" class="role-opt" data-role="public" data-testid="role-public"><b data-i18n="m_role_public">一般民眾</b><span data-i18n="m_role_public_d">出國前查目的地的疫情建議、旅遊警示與近期疫情</span></button>
-    </div>
-  </dialog>
   <noscript><div class="noscript" data-testid="noscript"><p>本頁需要啟用 JavaScript。This page needs JavaScript.</p>
     <iframe class="noscript-brief" src="data/static-brief.html" title="旅遊疫情基本警示與資料日期（不需 JavaScript） Basic travel health warnings and data date, no JavaScript needed" width="100%" height="380"></iframe>
     <p><a href="data/static.html">精簡版：等級與警示清單（不需 JavaScript）Basic page: levels and warnings, no JavaScript needed</a><br><a href="https://www.cdc.gov.tw/">疾管署網站 Taiwan CDC: www.cdc.gov.tw</a></p></div></noscript>

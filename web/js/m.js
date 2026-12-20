@@ -1,5 +1,6 @@
 // m.html — 旅遊疫情快查: the personal / phone version. Search first, one country card at a time, no map.
-// Two roles (localStorage 'safetravel.role', ?role=officer|public; a first visit without either is a traveller, #68):
+// Two roles (localStorage 'safetravel.role', ?role=officer|public; a first visit without either is a traveller, #68;
+// switched in the Menu's role row, js/site-menu.js, or by the staff entry on the traveller home):
 //   officer  airport quarantine staff: inbound flights tab, flights from the country on its card, flight-number search
 //   public   travellers: popular destinations, MOFA / MAC travel warning summary, link to the full trip check
 // Data: alerts.json + countries.json at start; warnings.json, epidemics-recent.json, arrivals.json and the place
@@ -848,11 +849,9 @@ function setRole(role, { save = true, manual = false } = {}) {
   if (save) storageSet(ROLE_KEY, app.role);
   if (manual) dropRoleParam(); // a reload keeps the role just chosen, not the one in the link (#69)
   document.documentElement.dataset.role = app.role;
-  $('.m-role .role-name').textContent = t(`m_role_${app.role}`);
-  $('[data-testid="role-toggle"]').setAttribute('aria-label', t('m_role_switch', { role: t(`m_role_${app.role}`) }));
+  $('[data-testid="role-tag"]').hidden = app.role !== 'officer'; // the Menu's role row follows <html data-role>
   $('[data-tab="flights"]').hidden = app.role !== 'officer';
   $('#m-q').placeholder = t(app.role === 'officer' ? 'm_search_ph_officer' : 'm_search_ph_public');
-  document.querySelectorAll('.role-opt').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.role === app.role)));
   if (app.role !== 'officer' && location.hash === '#/flights') { try { history.replaceState(history.state, '', '#/'); } catch { /* ignore */ } }
   route();
 }
@@ -865,28 +864,14 @@ function dropRoleParam() {
     history.replaceState(history.state, '', u.pathname + u.search + u.hash);
   } catch { /* ignore */ }
 }
-// a native modal <dialog>, opened from the role button in the header (no longer on the first visit, #68): the page
-// behind it is inert, and closing it returns the focus to the button.
-let roleOpener = null;
-function openRoleDialog() {
-  const d = $('#role-dialog');
-  if (d.open) return;
-  roleOpener = $('[data-testid="role-toggle"]');
-  d.showModal();
-  (d.querySelector('[aria-pressed="true"]') || d.querySelector('.role-opt')).focus();
-}
-function bindRoleDialog() {
-  const d = $('#role-dialog');
-  d.addEventListener('close', () => {
-    const to = roleOpener?.isConnected ? roleOpener : $('#m-q');
-    roleOpener = null;
-    to.focus({ preventScroll: true });
-  });
-  d.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-role]');
-    if (b) { setRole(b.dataset.role, { manual: true }); d.close(); return; }
-    if (e.target === d) d.close(); // the backdrop
-  });
+/** A kiosk screen (js/osk.js: ?osk=1 or ?reset=N, kept for the browser session): its start address is its home and
+ * is compared as written, so it keeps its ?role=. */
+function kioskSession() {
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.get('osk') === '1' || Number(q.get('reset')) > 0) return true;
+    return sessionStorage.getItem('safetravel.osk') === '1' || Number(sessionStorage.getItem('safetravel.kiosk.reset')) > 0;
+  } catch { return false; }
 }
 
 // ---------------------------------------------------------------- search
@@ -1043,15 +1028,16 @@ async function main() {
   state.data.meta = meta; // CDC download time of the levels: an old snapshot is marked (#41, #48)
   dstat.checkedAt = Date.now();
 
-  bindRoleDialog();
   // ?role= from a link sets the role (and is remembered); a reload or Back / Forward keeps the role stored since,
   // so a role changed by hand is not undone by an old address (#69). No role at all: traveller, no chooser (#68).
+  // Once applied and stored, ?role= leaves the address: a link copied from here does not change the role on the
+  // phone that opens it (kiosk screens keep their start address).
   const qRole = new URLSearchParams(location.search).get('role');
   const stored = storageGet(ROLE_KEY);
   const storedOk = stored === 'officer' || stored === 'public';
   const navType = performance.getEntriesByType?.('navigation')?.[0]?.type;
   const revisit = navType === 'reload' || navType === 'back_forward';
-  if ((qRole === 'officer' || qRole === 'public') && !(revisit && storedOk)) setRole(qRole);
+  if ((qRole === 'officer' || qRole === 'public') && !(revisit && storedOk)) { setRole(qRole); if (!kioskSession()) dropRoleParam(); }
   else if (storedOk) setRole(stored, { save: false, manual: !!qRole && qRole !== stored });
   else setRole('public', { save: false });
   { // reloaded on a step that was left for a chosen result: the query comes back too
@@ -1061,7 +1047,11 @@ async function main() {
   }
 
   window.addEventListener('hashchange', onHistory);
-  $('[data-testid="role-toggle"]').addEventListener('click', openRoleDialog);
+  // the Menu's role row (js/site-menu.js) asks for a role with this event
+  window.addEventListener('safetravel:role', (e) => {
+    const r = e.detail;
+    if ((r === 'officer' || r === 'public') && r !== app.role) setRole(r, { manual: true });
+  });
   // Enter / Space on a tab (a keyboard "click" has detail 0) moves the focus to the new view's heading; a tap leaves
   // it where it is (#43)
   document.querySelectorAll('.m-tab[data-tab]').forEach((b) => b.addEventListener('click', (e) => {

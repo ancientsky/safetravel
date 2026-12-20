@@ -264,8 +264,10 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   health picks clear on destination change, card close, 「清除勾選」 and the `safetravel:kiosk-reset` event that
   `osk.js` dispatches on its idle reset (#59). slide.js re-checks poster dates every 60 s (`DATE_CHECK_MS`) and at
   Asia/Taipei midnight, playing or paused, also when slides.json cannot be fetched (#63).
-- **m.html accessibility**: the bottom nav is a plain `<nav>` with `aria-current="page"`; the role chooser is a native
-  `<dialog>` (`showModal()`; the first-visit one cannot be cancelled; focus returns to the opener). `rerender()` restores
+- **m.html accessibility**: the bottom nav is a plain `<nav>` with `aria-current="page"`; the role is switched in the shared
+  menu's "Role" section (`site-menu.js`: shown when `<html data-role>` is set; a choice dispatches `safetravel:role`,
+  `m.js` calls `setRole` and the menu follows the attribute, keeping the focus); the staff view shows
+  `[data-testid="role-tag"]` in the header, which opens the menu on that section (`data-site-menu-open="role"`). `rerender()` restores
   focus by the focused control's data key after the minute-by-minute rebuild; choosing a destination focuses the card
   heading; a keyboard tab change focuses the view's `h2.m-view-h` (`focusViewHeading`, #43). `places.loadPlaces()` keeps the shards that loaded and re-requests a failed one at most every 4 s.
 - **Language across pages** (`util.langHref`): importing `util.js` installs one capture-phase link handler on `window`
@@ -286,8 +288,10 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   and m.html).
 - **m.html routing**: each in-page step is a `history.pushState` entry `{ d: depth, y: scrollY, mq: { q, i, kb } }`
   (`history.scrollRestoration = 'manual'`); Back restores the query, results and scroll. Role precedence: a fresh
-  `?role=` link > stored role > traveller (not stored on a first visit); on reload / back-forward the stored role wins
-  and a manual change removes `?role=` with `replaceState`. The officer home follows `safetravel.m.flights.airport` /
+  `?role=` link > stored role > traveller (not stored on a first visit); on reload / back-forward the stored role wins.
+  `?role=` is removed with `replaceState` once a link's role is applied and stored (a copied link carries no role) and
+  after a manual change; kiosk sessions (`?osk=1`, `?reset=N`, or their sessionStorage flags) keep it, because
+  `osk.js` compares the address with the kiosk's start address. The officer home follows `safetravel.m.flights.airport` /
   `.cps`.
 - **Boot guard** (`js/boot-guard.js`): re-downloading a broken page's code has an 8 s overall deadline; on timeout, after
   two recovery reloads or with session storage blocked it shows a bilingual notice linking the Taiwan CDC site and

@@ -44,6 +44,10 @@
 .sm { --sm-on: var(--accent); --sm-on-fg: #03140a; }
 :root[data-theme="light"] .sm { --sm-on: #0f7a4c; --sm-on-fg: #fff; }
 .sm-seg button[aria-pressed="true"] { background: var(--sm-on); color: var(--sm-on-fg); font-weight: 700; }
+/* the role section: two equal halves across the sheet, and a line saying what the chosen view shows */
+.sm-seg-wide { display: flex; }
+.sm-seg-wide button { flex: 1 1 0; }
+.sm-note { margin: 6px 2px 0; font-size: calc(13px * var(--ts, 1)); color: var(--fg-dim); }
 @media (min-width: 761px) {
   .sm { align-items: flex-start; justify-content: flex-end; background: rgba(0, 0, 0, .3); }
   .sm-sheet { width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - var(--sm-top, 64px) - 16px); margin: var(--sm-top, 64px) 12px 0 0; border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow, 0 8px 30px rgba(0, 0, 0, .35)); }

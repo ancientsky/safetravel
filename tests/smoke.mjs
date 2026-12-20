@@ -1456,7 +1456,7 @@ async function run(browser) {
     await pm.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }));
     await pm.goto(new URL('m.html', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
-    const first = await pm.evaluate(() => ({ dialog: document.querySelector('#role-dialog').open, role: document.documentElement.dataset.role, stored: localStorage.getItem('safetravel.role') }));
+    const first = await pm.evaluate(() => ({ dialog: !!document.querySelector('dialog[open], #site-menu:not([hidden])'), role: document.documentElement.dataset.role, stored: localStorage.getItem('safetravel.role') }));
     assert(!first.dialog && first.role === 'public' && first.stored === null, `first visit ${JSON.stringify(first)}`);
     const pubFlightsHidden = await pm.locator('[data-testid="tab-flights"]').isHidden();
     await pm.fill('#m-q', '泰國');
@@ -1483,46 +1483,122 @@ async function run(browser) {
     return 'traveller: 泰國 card; officer: flights tab, BR384 → Vietnam card with the flight highlighted';
   });
 
-  await check('m.html role chooser (#45, #43, #68): opened from the header only, native modal, focus returns to the role button; nav marks the page with aria-current', async () => {
+  await check('m.html role (#45, #43, #68): no chooser on the first visit, no role button for travellers; the role is switched in the Menu (kept open, focus kept, remembered); the staff view shows a tag that opens the Menu on the role row; nav marks the page with aria-current (zh 390, en 320)', async () => {
+    const out = [];
+    let nav = '';
+    for (const [lang, width] of [['zh', 390], ['en', 320]]) {
+      const tag = `${lang}@${width}`;
+      const ctx = await page.context().browser().newContext({ viewport: { width, height: 700 }, hasTouch: true, isMobile: true });
+      const pm = await ctx.newPage();
+      const errs = [];
+      pm.on('pageerror', (e) => errs.push(e.message));
+      await pm.goto(new URL(`m.html?lang=${lang}`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+      const head = () => pm.evaluate(() => {
+        const h = document.querySelector('.m-h1');
+        const tg = document.querySelector('[data-testid="role-tag"]');
+        const r = tg.getBoundingClientRect();
+        return { role: document.documentElement.dataset.role, tag: !tg.hidden && r.width > 0, tagText: tg.textContent.trim(), tagName: tg.getAttribute('aria-label') || '', tagW: Math.round(r.width), tagH: Math.round(r.height),
+          cut: h.scrollWidth - h.clientWidth, old: !!document.querySelector('[data-testid="role-toggle"], #role-dialog'),
+          open: !!document.querySelector('dialog[open], #site-menu:not([hidden])'), over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          flights: !document.querySelector('[data-tab="flights"]').hidden, staff: !!document.querySelector('[data-testid="staff-entry"]') };
+      });
+      const first = await head();
+      assert(first.role === 'public' && !first.tag && !first.old && !first.open && first.cut <= 0 && first.over <= 1 && !first.flights && first.staff, `${tag} first visit ${JSON.stringify(first)}`);
+      // the Menu: a role section between the pages and the display settings; the traveller view is the pressed one
+      await pm.focus('[data-testid="menu-toggle"]');
+      await pm.keyboard.press('Enter');
+      await pm.waitForSelector('#site-menu:not([hidden])', { timeout: 3000 });
+      const row = () => pm.evaluate(() => {
+        const g = document.querySelector('[data-testid="sm-role"]');
+        const bs = [...g.querySelectorAll('button')];
+        const sheet = document.querySelector('.sm-sheet').getBoundingClientRect();
+        return { name: document.getElementById(g.getAttribute('aria-labelledby'))?.textContent || '', opts: bs.map((x) => `${x.dataset.value}:${x.getAttribute('aria-pressed')}`).join(),
+          labels: bs.map((x) => x.textContent).join('|'), h: Math.min(...bs.map((x) => Math.round(x.getBoundingClientRect().height))),
+          inside: bs.every((x) => { const r = x.getBoundingClientRect(); return r.left >= sheet.left && r.right <= sheet.right + 1; }),
+          note: document.querySelector('[data-testid="sm-role-note"]')?.textContent || '', focus: document.activeElement?.dataset.value || document.activeElement?.dataset.page || document.activeElement?.tagName,
+          afterPages: !!(document.querySelector('[data-testid="sm-pages"]').compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING),
+          beforeDisplay: !!(g.compareDocumentPosition(document.querySelector('[data-testid="sm-size"]')) & Node.DOCUMENT_POSITION_FOLLOWING) };
+      });
+      const r0 = await row();
+      assert(r0.name === (lang === 'en' ? 'Role' : '身分') && r0.opts === 'public:true,officer:false' && r0.labels === (lang === 'en' ? 'Traveller|Quarantine staff' : '一般民眾|檢疫同仁'), `${tag} role row ${JSON.stringify(r0)}`);
+      assert(r0.h >= 40 && r0.inside && r0.afterPages && r0.beforeDisplay && r0.note.length > 10, `${tag} role row layout ${JSON.stringify(r0)}`);
+      // choose staff with the keyboard: the menu stays open on the same button, the page behind is the staff view
+      await pm.focus('[data-testid="sm-role"] [data-value="officer"]');
+      await pm.keyboard.press('Enter');
+      await pm.waitForFunction(() => document.documentElement.dataset.role === 'officer', null, { timeout: 3000 });
+      const r1 = await row();
+      const stored = await pm.evaluate(() => localStorage.getItem('safetravel.role'));
+      assert(r1.opts === 'public:false,officer:true' && r1.focus === 'officer' && r1.note !== r0.note && stored === 'officer', `${tag} after choosing staff ${JSON.stringify(r1)} stored ${stored}`);
+      await pm.keyboard.press('Escape');
+      await pm.waitForSelector('#site-menu', { state: 'hidden', timeout: 3000 });
+      const afterEsc = await pm.evaluate(() => document.activeElement.dataset.testid || document.activeElement.tagName);
+      const staff = await head();
+      assert(afterEsc === 'menu-toggle', `${tag} Esc returned focus to ${afterEsc}`);
+      assert(staff.role === 'officer' && staff.tag && staff.tagText === (lang === 'en' ? 'Staff' : '檢疫') && staff.tagName.length > 8 && staff.tagH >= 38 && staff.tagW >= 38 && staff.flights && !staff.staff && staff.over <= 1,
+        `${tag} staff view ${JSON.stringify(staff)}`);
+      assert(staff.cut <= 0, `${tag} staff view: the title is cut by ${staff.cut}px`);
+      if (width <= 320) { // the other language at the narrowest width
+        await pm.evaluate(() => document.querySelector('[data-testid="lang-toggle"]').click());
+        const other = await head();
+        await pm.evaluate(() => document.querySelector('[data-testid="lang-toggle"]').click());
+        assert(other.cut <= 0 && other.over <= 1 && other.tag, `${tag} staff view in the other language ${JSON.stringify(other)}`);
+      }
+      // the tag opens the Menu on the role row; choosing traveller there, Esc returns to the menu button (the tag is gone)
+      await pm.tap('[data-testid="role-tag"]');
+      await pm.waitForSelector('#site-menu:not([hidden])', { timeout: 3000 });
+      const r2 = await row();
+      const seen = await pm.evaluate(() => { const b = document.querySelector('[data-testid="sm-role"] [aria-pressed="true"]').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; });
+      assert(r2.focus === 'officer' && seen, `${tag} tag opened the menu with focus on ${r2.focus}, role row on screen ${seen}`);
+      await pm.keyboard.press('Escape');
+      const backToTag = await pm.evaluate(() => document.activeElement.dataset.testid || document.activeElement.tagName);
+      assert(backToTag === 'role-tag', `${tag} Esc after the tag returned focus to ${backToTag}`);
+      await pm.tap('[data-testid="role-tag"]');
+      await pm.waitForSelector('#site-menu:not([hidden])', { timeout: 3000 });
+      await pm.tap('[data-testid="sm-role"] [data-value="public"]');
+      await pm.waitForFunction(() => document.documentElement.dataset.role === 'public', null, { timeout: 3000 });
+      await pm.keyboard.press('Escape');
+      const end = await pm.evaluate(() => ({ el: document.activeElement.dataset.testid || document.activeElement.tagName, stored: localStorage.getItem('safetravel.role'), tag: !document.querySelector('[data-testid="role-tag"]').hidden }));
+      assert(end.el === 'menu-toggle' && end.stored === 'public' && !end.tag, `${tag} back to traveller ${JSON.stringify(end)}`);
+      if (!nav) {
+        const nav0 = await pm.evaluate(() => ({ roles: document.querySelectorAll('.m-tabs [role="tab"], .m-tabs[role="tablist"]').length,
+          cur: [...document.querySelectorAll('.m-tabs [aria-current="page"]')].map((b) => b.dataset.tab).join() }));
+        await pm.tap('[data-testid="tab-news"]');
+        await pm.waitForSelector('#view-news:not([hidden])', { timeout: 3000 });
+        const nav1 = await pm.evaluate(() => [...document.querySelectorAll('.m-tabs [aria-current="page"]')].map((b) => b.dataset.tab).join());
+        assert(nav0.roles === 0 && nav0.cur === 'home' && nav1 === 'news', `nav ${JSON.stringify(nav0)} → ${nav1}`);
+        nav = `${nav0.cur} → ${nav1}`;
+      }
+      assert(!errs.length, `${tag}: ${errs[0]}`);
+      await ctx.close();
+      out.push(`${tag} tag ${staff.tagW}×${staff.tagH}`);
+    }
+    // the other pages have no role section
     const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 } });
-    const pm = await ctx.newPage();
-    const errs = [];
-    pm.on('pageerror', (e) => errs.push(e.message));
-    await pm.goto(new URL('m.html', BASE_URL).href, { waitUntil: 'load' });
-    await pm.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
-    const firstOpen = await pm.evaluate(() => document.querySelector('#role-dialog').open);
-    await pm.focus('[data-testid="role-toggle"]');
-    await pm.keyboard.press('Enter');
-    await pm.waitForSelector('#role-dialog[open]', { timeout: 3000 });
-    const modal = await pm.evaluate(() => document.querySelector('#role-dialog').matches(':modal'));
-    const inert = await pm.evaluate(() => {
-      document.querySelector('#m-q').focus(); // the page behind a modal dialog is inert
-      return !!document.activeElement.closest('#role-dialog');
-    });
-    const reopenFocus = await pm.evaluate(() => document.activeElement.dataset.role || document.activeElement.tagName);
-    await pm.keyboard.press('Escape');
-    await pm.waitForFunction(() => !document.querySelector('#role-dialog').open, null, { timeout: 3000 });
-    const afterEsc = await pm.evaluate(() => document.activeElement.dataset.testid || document.activeElement.tagName);
-    await pm.click('[data-testid="role-toggle"]');
-    await pm.waitForSelector('#role-dialog[open]', { timeout: 3000 });
-    await pm.focus('[data-testid="role-officer"]');
-    await pm.keyboard.press('Enter');
-    await pm.waitForFunction(() => !document.querySelector('#role-dialog').open, null, { timeout: 3000 });
-    const afterPick = await pm.evaluate(() => ({ el: document.activeElement.dataset.testid || document.activeElement.tagName, role: localStorage.getItem('safetravel.role') }));
-    const nav0 = await pm.evaluate(() => ({ roles: document.querySelectorAll('.m-tabs [role="tab"], .m-tabs[role="tablist"]').length,
-      cur: [...document.querySelectorAll('.m-tabs [aria-current="page"]')].map((b) => b.dataset.tab).join() }));
-    await pm.click('[data-testid="tab-news"]');
-    await pm.waitForSelector('#view-news:not([hidden])', { timeout: 3000 });
-    const nav1 = await pm.evaluate(() => [...document.querySelectorAll('.m-tabs [aria-current="page"]')].map((b) => b.dataset.tab).join());
+    const pt = await ctx.newPage();
+    await pt.goto(new URL('help.html', BASE_URL).href, { waitUntil: 'load' });
+    await pt.click('[data-testid="menu-toggle"]');
+    await pt.waitForSelector('#site-menu:not([hidden])', { timeout: 3000 });
+    const none = await pt.evaluate(() => !document.querySelector('[data-testid="sm-role"]'));
     await ctx.close();
-    assert(!firstOpen, 'the chooser opened by itself on the first visit');
-    assert(modal && inert, `modal ${modal}, background inert ${inert}`);
-    assert(reopenFocus === 'public', `opened dialog focus ${reopenFocus}`);
-    assert(afterEsc === 'role-toggle', `Esc returned focus to ${afterEsc}`);
-    assert(afterPick.el === 'role-toggle' && afterPick.role === 'officer', `after a new choice ${JSON.stringify(afterPick)}`);
-    assert(nav0.roles === 0 && nav0.cur === 'home' && nav1 === 'news', `nav ${JSON.stringify(nav0)} → ${nav1}`);
-    assert(!errs.length, errs[0]);
-    return 'no chooser on the first visit; header button opens a modal (background inert), Esc and a choice return focus to it; aria-current home → news';
+    // a link's ?role= is applied, stored and taken out of the address, so a copied link does not carry the role;
+    // a kiosk screen (?osk=1 / ?reset=N) keeps its start address as written
+    const ctx2 = await page.context().browser().newContext({ viewport: { width: 390, height: 844 } });
+    const pl = await ctx2.newPage();
+    await pl.goto(new URL('m.html?role=officer#/c/JP', BASE_URL).href, { waitUntil: 'load' });
+    await pl.waitForSelector('[data-testid="country-card"][data-iso="JP"]', { timeout: 10000 });
+    const link = await pl.evaluate(() => ({ url: location.pathname.split('/').pop() + location.search + location.hash, role: document.documentElement.dataset.role, stored: localStorage.getItem('safetravel.role') }));
+    await ctx2.close();
+    const ctx3 = await page.context().browser().newContext({ viewport: { width: 390, height: 844 } });
+    const pk = await ctx3.newPage();
+    await pk.goto(new URL('m.html?role=officer&reset=5', BASE_URL).href, { waitUntil: 'load' });
+    await pk.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
+    const kiosk = await pk.evaluate(() => ({ search: location.search, role: document.documentElement.dataset.role }));
+    await ctx3.close();
+    assert(none, 'help.html: the menu has a role section');
+    assert(link.url === 'm.html#/c/JP' && link.role === 'officer' && link.stored === 'officer', `link with ?role= ${JSON.stringify(link)}`);
+    assert(kiosk.search === '?role=officer&reset=5' && kiosk.role === 'officer', `kiosk start address ${JSON.stringify(kiosk)}`);
+    return `${out.join(' · ')}; no chooser, role in the Menu, tag opens it; aria-current ${nav}`;
   });
 
   await check('m.html keyboard focus (#54): a chosen destination focuses the card heading; a flights refresh keeps the focused control', async () => {
@@ -2350,7 +2426,7 @@ async function run(browser) {
         const home = await pm.evaluate(() => {
           const vis = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.bottom <= innerHeight && r.top >= 0; };
           return {
-            dialog: document.querySelector('#role-dialog').open, search: vis('#m-q'), staff: vis('[data-testid="staff-entry"]'),
+            dialog: !!document.querySelector('dialog[open], #site-menu:not([hidden])'), search: vis('#m-q'), staff: vis('[data-testid="staff-entry"]'),
             chips: document.querySelectorAll('[data-testid="popular"] .m-chip[data-iso]').length, more: !!document.querySelector('[data-testid="popular-more"]'),
             levelsHidden: document.querySelector('#m-levels')?.hidden, settings: vis('[data-testid="menu-toggle"]'),
             over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -2480,13 +2556,15 @@ async function run(browser) {
     await p2.tap('#view-card [data-back]');
     await p2.waitForSelector('#view-home:not([hidden])', { timeout: 5000 });
     const shared = await p2.evaluate(() => ({ path: location.pathname, hash: location.hash, q: document.querySelector('#m-q').value }));
-    // role: a link sets it; changed by hand, the address loses ?role= and a reload keeps the new role
+    // role: a link sets it and ?role= leaves the address; changed by hand, a reload keeps the new role
     await p2.goto(new URL('m.html?role=officer&lang=zh-Hant', BASE_URL).href, { waitUntil: 'load' });
     await p2.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
     const r0 = await p2.evaluate(() => document.documentElement.dataset.role);
-    await p2.click('[data-testid="role-toggle"]');
-    await p2.waitForSelector('#role-dialog[open]', { timeout: 3000 });
-    await p2.click('[data-testid="role-public"]');
+    const r0s = await p2.evaluate(() => location.search); // applied and stored: the address no longer carries it
+    await p2.click('[data-testid="menu-toggle"]');
+    await p2.waitForSelector('#site-menu:not([hidden])', { timeout: 3000 });
+    await p2.click('[data-testid="sm-role"] [data-value="public"]');
+    await p2.keyboard.press('Escape');
     const r1 = await p2.evaluate(() => ({ role: document.documentElement.dataset.role, search: location.search }));
     await p2.reload({ waitUntil: 'load' });
     await p2.waitForSelector('body[data-ready="1"]', { timeout: 10000 });
@@ -2508,7 +2586,7 @@ async function run(browser) {
     assert(y0 > 200 && Math.abs(y1.y - y0) <= 4 && y1.open && y1.q === '', `list position ${y0} → ${JSON.stringify(y1)}`);
     assert(filt === 'true', `news filter after Back ${filt}`);
     assert(shared.path.endsWith('/m.html') && (shared.hash === '#/' || shared.hash === '') && shared.q === '', `shared card back ${JSON.stringify(shared)}`);
-    assert(r0 === 'officer' && r1.role === 'public' && r1.search === '?lang=zh-Hant' && r2 === 'public', `role ${r0} → ${JSON.stringify(r1)} → reload ${r2}`);
+    assert(r0 === 'officer' && r0s === '?lang=zh-Hant' && r1.role === 'public' && r1.search === '?lang=zh-Hant' && r2 === 'public', `role ${r0} (${r0s}) → ${JSON.stringify(r1)} → reload ${r2}`);
     assert(r3 === 'officer' && r4.role === 'public' && !r4.search.includes('role='), `link ${r3}, reload after a change elsewhere ${JSON.stringify(r4)}`);
     assert(!errs.length, errs[0]);
     return `東京 → airport #${i1} → JP → back: query + results (#${back1.sel}); browser back same; list y ${y0}→${y1.y}; news filter kept; shared card → home; role kept on reload`;
