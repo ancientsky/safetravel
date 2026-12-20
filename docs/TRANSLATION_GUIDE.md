@@ -55,6 +55,9 @@ If `translations`, `overviews`, `diseases`, `warnings` and `travelmed` are all 0
    Sonnet sub-agent (medical text: accuracy first); it is usually a handful of lines.
 5. **Validate** every output: parses as JSON, same count and hash order as the input, no empty field,
    `summary_zh` ≤ 40 chars, `summary_en` ≤ 30 words, no Kangxi-radical characters (U+2F00–U+2FD5, U+2E80–U+2EF3);
+   no Chinese characters (U+2E80–U+2FDF, U+3400–U+9FFF, U+F900–U+FAFF) in `headline_en`, `description_en`,
+   `summary_en`, an overview's `en`, a disease name's English or a prescription line's `en`, not even in brackets
+   (translate such an item again following the place-name rule below: the importer would hold it);
    travel-warning `en` has no Chinese characters and `zh` is byte-identical to the input (the importer re-hashes it).
    Then run the fact checks (they write nothing):
    ```bash
