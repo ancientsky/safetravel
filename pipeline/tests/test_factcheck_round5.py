@@ -336,7 +336,7 @@ def test_overview_paths_hold_a_flip(conn, bad):
     gemini._overview_batch(conn, Model(), [v], stats)
     assert stats["overviews"] == 0 and stats["blocked"] == 1
     # imported by hand: stored, exported as held (its own label, not "updating"), until a person accepts it
-    assert I.import_overviews(conn, {"JP": bad}, "m", {"JP": {"hash": v["_hash"]}})[0] == 1
+    assert I.import_overviews(conn, {"JP": dict(bad, v=v["_hash"])}, "m", {"JP": {"hash": v["_hash"]}})[0] == 1  # "v": #55
     ov = export.build_epidemics(conn, "x", export.Names(conn))["overviews"]["JP"]
     assert ov["ai"] is False and ov["pending"] is True and ov["held"] is True
     Model.reply = OV_GOOD
