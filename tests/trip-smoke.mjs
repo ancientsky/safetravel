@@ -549,18 +549,21 @@ async function run(page, context) {
       await dl.saveAs(file);
       const { rows, col } = readCsv(file);
       const nz = rows.find((r) => r[col.iso2] === 'NZ');
+      // the "needs extra care" preset keeps a place whose CDC level cannot be determined (unknown is not "no need")
+      await pc.locator('[data-testid="preset-attention"]').click();
+      const kept = await pc.locator('#dest-table tbody tr[data-iso="NZ"]:not([hidden])').count() > 0;
       const wide = await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
       await ctx.close();
       const lv = ['cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background'].map((k) => nz[col[k]]).join(',');
       const csv = `${nz[col.cdc_status]}[${lv}]`;
       const ok = {
-        unknown: big === '–' && /等級無法判定|Level cannot be determined/.test(cardText) && !/未列出此地|lists no travel health notice|does not list/.test(cardText) && chip === '–' && csv === 'unknown[,,,]',
-        dated: big === '0' && /舊資料中無建議/.test(cardText) && /的資料，疾管署未列出此地/.test(cardText) && chip === '0' && csv === 'not_listed[0,0,0,0]',
-        none: big === '0' && /does not list a travel health notice/.test(cardText) && chip === '0' && csv === 'not_listed[0,0,0,0]',
-        failed: big === '–' && chip === '–' && csv === 'unavailable[,,,]',
+        unknown: big === '–' && /等級無法判定|Level cannot be determined/.test(cardText) && !/未列出此地|lists no travel health notice|does not list/.test(cardText) && chip === '–' && csv === 'unknown[,,,]' && kept,
+        dated: big === '0' && /舊資料中無建議/.test(cardText) && /的資料，疾管署未列出此地/.test(cardText) && chip === '0' && csv === 'not_listed[0,0,0,0]' && !kept,
+        none: big === '0' && /does not list a travel health notice/.test(cardText) && chip === '0' && csv === 'not_listed[0,0,0,0]' && !kept,
+        failed: big === '–' && chip === '–' && csv === 'unavailable[,,,]' && kept,
       }[want];
-      if (!ok || wide) bad.push({ label, lang, width, big, chip, csv, card: cardText.slice(0, 200), wide });
-      out.push(`${label}/${lang}@${width}: big ${big}, chip ${chip}, CSV ${csv}`);
+      if (!ok || wide) bad.push({ label, lang, width, big, chip, csv, kept, card: cardText.slice(0, 200), wide });
+      out.push(`${label}/${lang}@${width}: big ${big}, chip ${chip}, CSV ${csv}, care preset ${kept ? 'keeps' : 'drops'} NZ`);
     }
     assert(!bad.length, JSON.stringify(bad));
     return out.join(' · ');

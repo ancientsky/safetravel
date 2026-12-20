@@ -169,7 +169,7 @@ export default {
   f_cdc: 'CDC level',
   f_none: 'Not listed',
   f_attention: 'Needs extra care',
-  f_attention_title: 'MOFA level 3+ (incl. areas) or Taiwan CDC level 2+',
+  f_attention_title: 'MOFA level 3+ (incl. areas) or Taiwan CDC level 2+ (places whose CDC level cannot be determined are listed too)',
   f_reset: 'Clear filters',
   f_count: ({ n, total }) => `Showing ${n} of ${total} destinations`,
   export_csv: 'Export CSV',

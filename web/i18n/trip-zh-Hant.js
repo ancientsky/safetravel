@@ -169,7 +169,7 @@ export default {
   f_cdc: '疾管署等級',
   f_none: '未列入',
   f_attention: '需特別注意',
-  f_attention_title: '外交部（含部分地區）第三級以上，或疾管署第二級以上',
+  f_attention_title: '外交部（含部分地區）第三級以上，或疾管署第二級以上（疾管署等級無法判定的也會列出）',
   f_reset: '清除篩選',
   f_count: ({ n, total }) => `顯示 ${n} / ${total} 個目的地`,
   export_csv: '匯出 CSV',

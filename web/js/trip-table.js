@@ -15,7 +15,8 @@ const WIDE_FIRST = 40; // … and on wider screens
 
 const mofaBucket = (d) => (d.w ? String(d.mofa ?? 0) : 'n');
 const mofaRank = (d) => (d.w ? (d.mofa ?? 0) : -1);
-const needsCare = (d) => (d.mofaMax ?? -1) >= 3 || d.cdc >= 2;
+// a CDC level that cannot be determined is not "no need for care": such a place stays in the preset (#41 r6)
+const needsCare = (d) => (d.mofaMax ?? -1) >= 3 || d.cdc == null || d.cdc >= 2;
 
 export function createTable({ root, onOpen, onPrint }) {
   const st = {
