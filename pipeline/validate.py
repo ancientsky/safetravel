@@ -568,6 +568,9 @@ def _ts(v, where=None):
         return None
 
 
+ARR_REFRESH_MAX = 180  # minutes; web/js/arrivals.js REFRESH_MAX_MIN, scripts/mirror/safetravel-sync.sh ARR_REFRESH_MAX
+
+
 def check_arrivals(v: V, a):
     w = "arrivals.json"
     top = ["generated_at", "source", "endpoint", "tdx_updated", "window", "refresh_minutes", "quota", "airports", "flights"]
@@ -587,8 +590,10 @@ def check_arrivals(v: V, a):
             v.err(w, "window.from must be before window.to")
     if v.keys(w + ".refresh_minutes", a["refresh_minutes"], ["day", "night"], ["night_until"]):
         for k in ("day", "night"):
-            if k in a["refresh_minutes"] and v.typ(w, a["refresh_minutes"][k], int, f"refresh_minutes.{k}") and a["refresh_minutes"][k] <= 0:
-                v.err(w, f"refresh_minutes.{k} must be positive")
+            if (k in a["refresh_minutes"] and v.typ(w, a["refresh_minutes"][k], int, f"refresh_minutes.{k}")
+                    and not 1 <= a["refresh_minutes"][k] <= ARR_REFRESH_MAX):
+                # a larger interval would keep an old snapshot "fresh" on the board for days (#49)
+                v.err(w, f"refresh_minutes.{k} must be 1-{ARR_REFRESH_MAX} minutes")
         nu = a["refresh_minutes"].get("night_until", 5)  # Taipei hour the night cadence ends (#42)
         if v.typ(w, nu, int, "refresh_minutes.night_until") and not 0 <= nu <= 23:
             v.err(w, "refresh_minutes.night_until must be an hour 0-23")

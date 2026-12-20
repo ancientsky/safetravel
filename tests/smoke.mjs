@@ -2197,6 +2197,48 @@ async function run(browser) {
     return 'missing / unparsable time → stale + "time unknown" on home, flights tab and board';
   });
 
+  await check('m.html + board: a 3-hour-old flight snapshot that claims an absurd update interval is still out of date (#49)', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const pm = await ctx.newPage();
+    const errs = [];
+    pm.on('pageerror', (e) => errs.push(e.message));
+    const old = new Date(Date.now() - 180 * 60000).toISOString();
+    const out = {};
+    for (const [name, rm] of [['huge', { day: 99999, night: 99999 }], ['zero', { day: 0, night: 0 }], ['text', { day: '99999', night: '99999' }], ['fraction', { day: 9999.5, night: 9999.5 }]]) {
+      const doc = mDoc({ flights: [] });
+      doc.tdx_updated = old;
+      doc.generated_at = old;
+      doc.refresh_minutes = rm;
+      await pm.unroute('**/data/arrivals.json*');
+      await pm.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }));
+      await pm.goto(new URL('m.html?role=officer#/', BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('#view-home [data-testid="m-flights-stale"]', { timeout: 10000 });
+      const home = await pm.locator('#view-home').textContent();
+      await pm.goto(new URL('arrivals.html?l2=1&lang=en', BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForSelector('[data-testid="arrivals-stale"]:not([hidden])', { timeout: 15000 });
+      const rule = await pm.evaluate(async (d) => {
+        const m = await import('./js/arrivals.js');
+        return { every: m.refreshEvery(d), stale: m.arrivalsStale(d), max: m.REFRESH_MAX_MIN };
+      }, doc);
+      out[name] = { home, rule };
+    }
+    // the real schedule is believed as it is: 30 min at night, 10 by day, up to the limit
+    const real = await pm.evaluate(async () => {
+      const m = await import('./js/arrivals.js');
+      const at = (h) => Date.parse(`2026-12-20T${h}:00:00+08:00`);
+      return [m.refreshEvery({ refresh_minutes: { day: 10, night: 30, night_until: 5 } }, at('03')), m.refreshEvery({ refresh_minutes: { day: 10, night: 30, night_until: 5 } }, at('14')),
+        m.refreshEvery({ refresh_minutes: { day: 180, night: 180 } }, at('14')), m.refreshEvery({ refresh_minutes: { day: 181, night: 181 } }, at('14'))];
+    });
+    await ctx.close();
+    for (const [name, o] of Object.entries(out)) {
+      assert(o.rule.every === 10 && o.rule.stale.stale === true && o.rule.stale.limit === 25 && o.rule.max === 180, `${name}: rule ${JSON.stringify(o.rule)}`);
+      assert(/已逾期/.test(o.home) && !/未來 60 分鐘沒有/.test(o.home), `${name}: home ${o.home.slice(0, 200)}`);
+    }
+    assert(JSON.stringify(real) === '[30,10,180,10]', `real schedule ${JSON.stringify(real)}`);
+    assert(!errs.length, errs[0]);
+    return 'interval 99999 / 0 / text / fraction → 10 min rule, 3 h old snapshot stale on home and board; 30 / 10 / 180 believed, 181 not';
+  });
+
   await check('airport routes: Taoyuan by default; menu switches add 松山/高雄 (stored, at least one stays), ?hubs= pins, the board follows', async () => {
     const ctx = await page.context().browser().newContext({ viewport: { width: 1440, height: 900 } });
     const ph = await ctx.newPage();

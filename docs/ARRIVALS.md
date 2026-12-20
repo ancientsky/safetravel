@@ -120,6 +120,11 @@ Rules:
 - `generated_at` = run time; `window` = `generated_at − 2 h … + 4 h` (the browser shows now ± 60 min, so a board
   that missed a few refreshes still has data). A flight is in the window when its best time
   (`actual` ‖ `estimated` ‖ `scheduled`; cancelled flights: `scheduled`) is inside it.
+- `refresh_minutes`: how often this file is rebuilt (`day`, `night` in whole minutes; `night_until` = the Taipei hour
+  the night cadence ends). The board calls the snapshot out of date after twice that interval + 5 min. Each interval
+  must be 1–180 (`validate.ARR_REFRESH_MAX`, `arrivals.js REFRESH_MAX_MIN`, the mirror's `ARR_REFRESH_MAX`): the
+  validator refuses anything else, and the board falls back to 10 min rather than believe it, so a file that claims
+  "every 99999 minutes" cannot keep an old snapshot looking current (#49).
 - Only passenger flights from **outside Taiwan** (origin country ≠ `TW`; HK/MO/CN count as outside). Origin country
   from `web/data/airports.json`, else the TDX airport list in SQLite (`airports_tdx`), else `""` (kept).
 - `lat` / `lon`: origin airport coordinates from `airports.json` (4 decimals), `null` when unknown — the map draws

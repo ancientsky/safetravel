@@ -92,12 +92,15 @@ export const isCancelled = (f) => f?.status === 'cancelled';
  * Freshness rule for arrivals.json, shared by the board (map page and arrivals.html) and every m.html view (#42):
  * out of date once older than STALE_FACTOR × the refresh interval + STALE_GRACE_MIN. The interval comes from the file
  * itself (refresh_minutes.day / .night, written by pipeline/arrivals.py from the same REFRESH it is scheduled with); the
- * night interval applies before refresh_minutes.night_until o'clock Taipei (NIGHT_UNTIL_DEFAULT when absent).
+ * night interval applies before refresh_minutes.night_until o'clock Taipei (NIGHT_UNTIL_DEFAULT when absent). An interval
+ * that is not a whole number of minutes from 1 to REFRESH_MAX_MIN is not believed (REFRESH_DEFAULT_MIN is used), so a
+ * file that claims "updated every 99999 minutes" cannot keep an old snapshot looking current (#49).
  */
 export const STALE_FACTOR = 2;
 export const STALE_GRACE_MIN = 5;
 export const REFRESH_DEFAULT_MIN = 10;
 export const NIGHT_UNTIL_DEFAULT = 5;
+export const REFRESH_MAX_MIN = 180; // pipeline/validate.py ARR_REFRESH_MAX, the mirror's ARR_REFRESH_MAX
 /** Minutes between two arrivals.json updates at this moment (Taipei day / night), from the file's refresh_minutes. */
 export function refreshEvery(data, now = Date.now()) {
   const rm = data?.refresh_minutes;
@@ -105,7 +108,7 @@ export function refreshEvery(data, now = Date.now()) {
   const nightUntil = Number.isInteger(nu) && nu >= 0 && nu <= 23 ? nu : NIGHT_UNTIL_DEFAULT;
   const hour = Number(hm(now).slice(0, 2));
   const v = Number(hour < nightUntil ? rm?.night : rm?.day);
-  return Number.isFinite(v) && v > 0 ? v : REFRESH_DEFAULT_MIN;
+  return Number.isInteger(v) && v >= 1 && v <= REFRESH_MAX_MIN ? v : REFRESH_DEFAULT_MIN;
 }
 /**
  * Is arrivals.json out of date (rule above)? Data time = tdx_updated, else generated_at; when neither parses the age is

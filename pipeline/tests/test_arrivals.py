@@ -147,6 +147,28 @@ def test_latest_fixture_has_carousels():
     assert len(with_c) >= 0.9 * len(doc["flights"])          # TPE assigns a carousel to (nearly) every arrival
 
 
+def test_validator_refuses_an_absurd_refresh_interval():
+    """#49: the board calls a snapshot out of date after 2 x refresh_minutes + 5 min, so an interval the schedule never
+    uses (99999, 0, a negative number, a string) must not be publishable; the real schedule passes."""
+    doc = parse([row()])
+    for k in ("day", "night"):
+        for bad in (99999, 181, 0, -10, "10", 10.5, True):
+            d = json.loads(json.dumps(doc))
+            d["refresh_minutes"][k] = bad
+            v = validate.V()
+            validate.check_arrivals(v, d)
+            assert any(f"refresh_minutes.{k}" in str(e) for e in v.errors), (k, bad, v.errors)
+        for good in (1, 10, 30, 180):
+            d = json.loads(json.dumps(doc))
+            d["refresh_minutes"][k] = good
+            v = validate.V()
+            validate.check_arrivals(v, d)
+            assert v.errors == [], (k, good, v.errors)
+    assert validate.ARR_REFRESH_MAX == 180 and max(A.REFRESH["day"], A.REFRESH["night"]) <= validate.ARR_REFRESH_MAX
+    js = (REPO / "web/js/arrivals.js").read_text(encoding="utf-8")
+    assert "export const REFRESH_MAX_MIN = 180;" in js  # the board's own limit is the same number
+
+
 def test_validator_carousel_optional_and_checked():
     doc = parse([row(BaggageClaim="03")])
     v = validate.V()
