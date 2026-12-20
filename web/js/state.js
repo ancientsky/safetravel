@@ -143,7 +143,17 @@ export function noneKey(key, now = Date.now()) {
   if (f.trusted) return key;
   if (f.why === 'future') return 'levels_none_future';
   if (f.unknown) return 'levels_none_unknown';
+  if (f.absence === 'unknown') return 'levels_none_unconfirmed'; // #41 r6: no successful download on record → unknown
   return f.why === 'old' ? `${key}_stale` : `${key}_unsure`;
+}
+/**
+ * May the levels on screen drop a place (an "only level 2+" filter, a count of risky flights) or call a missing row
+ * level 0 (#41 r6)? Only when they are known AND the download record shows a successful download (util.js
+ * alertsFreshness `absence` is not 'unknown'). Otherwise a filter is paused, like for unknown levels: a flight from a
+ * place without a row must not disappear as "level 0".
+ */
+export function levelsFilterable(now = Date.now()) {
+  return levelsKnown(now) && alertsFreshness(state.data.meta, state.data.alerts, now).absence !== 'unknown';
 }
 /** Data time of the levels on screen (ms, NaN when unknown) and whether it comes from the CDC download or the publish. */
 export function levelsTime(now = Date.now()) {

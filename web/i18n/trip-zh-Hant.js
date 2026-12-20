@@ -476,4 +476,16 @@ export default {
   stamp_cdc_unverified: ({ time }) => `無法確認疾管署資料是否下載成功（資料時間 ${time}）`,
   csv_rs_fetch_time_future: '下載時間晚於匯出時的裝置時鐘，無法確認是否為最新',
   csv_rs_download_unconfirmed: '下載紀錄未確認成功，無法確認是否為最新',
+  // #41 r6: a CDC level is unknown (no data, or no row in data whose successful download is not on record): never 0;
+  // a "none" from data that is not current is dated; outbreak items follow the epidemics download record; CSV status
+  cdc_unknown: '無法判定',
+  card_cdc_unconfirmed: '等級無法判定（無法確認資料下載成功）',
+  card_cdc_unconfirmed_note: '目前的疾管署資料沒有此地，但無法確認這份資料下載成功，不代表沒有建議；請以疾管署網站為準。',
+  card_cdc_dated_big: '舊資料中無建議',
+  card_cdc_none_dated: ({ time }) => `依 ${time} 的資料，疾管署未列出此地的旅遊疫情建議；資料不是最新，可能已變動，請以疾管署網站為準。`,
+  card_epi_none_dated: ({ time }) => `依 ${time} 的疫情資料，近 6 個月疾管署無此地的國際疫情摘要；資料不是最新，可能已變動。`,
+  card_epi_none_unknown: '無法判定近 6 個月是否有此地的疫情摘要（無法確認疫情資料下載成功，不代表沒有）；請以疾管署網站為準。',
+  changes_cdc_unknown: '無法判定（無法確認疾管署資料下載成功，不代表沒有變動）。',
+  changes_cdc_empty_dated: '依目前保留的舊資料，最近 60 天沒有變動（資料不是最新）。',
+  csv_st_unknown: '無法判定（資料中沒有此地，但無法確認下載成功）',
 };

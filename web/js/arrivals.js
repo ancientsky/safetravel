@@ -4,12 +4,13 @@
 // Data: data/arrivals.json (docs/ARRIVALS.md), published every 10 min (30 min at night) outside git.
 import {
   state, emit, levelOf, groupAlerts, isBackgroundRow, levelsKnown, levelsState, levelsTime, CDC_LEVELS_URL, noneKey, levelsUnvouched, unvouchedKey,
+  levelsFilterable,
 } from './state.js';
 import {
   t, isEn, countryName, diseaseName, badge, levelShort,
 } from './i18n.js';
 import {
-  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, AUTO_SCROLL_PX_S,
+  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, AUTO_SCROLL_PX_S, CDC_CLOCK_SKEW_MIN,
 } from './util.js';
 import { loadPlaces, airportMatches, placesComplete } from './places.js';
 import { boardOrder } from './disease-routes.js';
@@ -121,6 +122,9 @@ export function arrivalsStale(data, now = Date.now()) {
   const gen = Number.isFinite(a) ? a : ts(data?.generated_at);
   const limit = refreshEvery(data, now) * STALE_FACTOR + STALE_GRACE_MIN;
   if (!Number.isFinite(gen)) return { stale: true, unknown: true, ageMin: null, gen: NaN, limit };
+  // a data time later than this device's clock (beyond util.js CDC_CLOCK_SKEW_MIN, the mirror's 5 min, #49) has no
+  // age: it is never "fresh", so an empty list cannot read as "no flights" / "0 risky flights" (#41 r6)
+  if (gen > now + CDC_CLOCK_SKEW_MIN * 60000) return { stale: true, unknown: true, future: true, ageMin: null, gen, limit };
   const ageMin = Math.max(0, Math.round((now - gen) / 60000));
   return { stale: ageMin > limit, unknown: false, ageMin, gen, limit };
 }
@@ -197,7 +201,8 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     const show = st === 'failed' || st === 'stale';
     const { at: at0, why } = levelsTime();
     const at = show ? at0 : NaN;
-    const key = show ? `${st}|${why}|${levelsUnvouched()}|${isEn() ? 'en' : 'zh'}|${at}` : '';
+    const paused = known && !levelsFilterable(); // levels shown, but no successful download on record (#41 r6)
+    const key = show ? `${st}|${why}|${levelsUnvouched()}|${paused}|${isEn() ? 'en' : 'zh'}|${at}` : '';
     if (levelsBar.dataset.key === key) return; // rebuilt only when it appears, goes or changes language / time
     levelsBar.dataset.key = key;
     levelsBar.dataset.state = st;
@@ -213,7 +218,12 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     // … reused after a failed update, or without a download record, says so (#41 r4)
     // … or one whose time is later than this device's clock (#41 r5): never blamed on Taiwan CDC
     const kind = why === 'reused' || why === 'unverified' || why === 'future' ? why : 'stale';
-    const msg = st === 'stale' ? t(`arr_levels_${kind}`, { time: Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown') }) : t(levelsUnvouched() ? unvouchedKey('arr_levels_unvouched') : 'arr_levels_failed');
+    // … and with no successful download on record the L2+ filter is paused: a flight from a place without a row is not
+    // "level 0" (#41 r6)
+    const time = Number.isFinite(at) ? dayHm(at, Date.now()) : t('m_time_unknown');
+    const msg = st === 'stale' ? t(paused ? `arr_levels_paused_${why === 'future' ? 'future' : 'unverified'}` : `arr_levels_${kind}`, { time })
+      : t(levelsUnvouched() ? unvouchedKey('arr_levels_unvouched') : 'arr_levels_failed');
+    levelsBar.dataset.paused = paused ? '1' : '';
     levelsBar.append(`${msg} `, a);
   }
   function renderL2(n) {
@@ -222,7 +232,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     if (n == null) return;
     const on = !!cfg.risk;
     l2Btn.setAttribute('aria-pressed', String(on));
-    l2Btn.classList.toggle('is-zero', !n);
+    l2Btn.classList.toggle('is-zero', !n || n === '—');
     l2Text.textContent = t('arr_l2');
     l2Num.textContent = String(n);
     const label = t('arr_l2_title', { n, on });
@@ -407,7 +417,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     const past = [];
     const cancelled = [];
     const searching = !!query.trim();
-    const risk = cfg.risk && levelsKnown(); // unknown levels: the filter is paused, not "nothing is risky"
+    const risk = cfg.risk && levelsFilterable(); // unknown levels (or unconfirmed, #41 r6): the filter is paused, not "nothing is risky"
     for (const f of data?.flights || []) {
       // a search looks at every checkpoint and the whole published window (2 h back … 4 h ahead), not just ±60 min
       if (f.airport !== cfg.airport || (searching ? !matchesQuery(f) : !matchesCp(f))) continue;
@@ -492,12 +502,12 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     if (!data) staleBar.hidden = true;
     if (status === 'loading' && !data) { statusNode.textContent = t('arr_loading'); statusNode.className = 'arr-status'; return; }
     if (!data) { statusNode.textContent = ''; return; }
-    const { stale, unknown, ageMin: mins, gen } = arrivalsStale(data, now);
+    const { stale, unknown, future, ageMin: mins, gen } = arrivalsStale(data, now);
     const ago = t('arr_ago', { n: mins ?? NaN });
     statusNode.className = `arr-status${stale ? ' is-stale' : ''}`;
     root.classList.toggle('is-stale', stale);
-    statusNode.textContent = unknown ? t('arr_time_unknown') : stale ? t('arr_stale', { ago }) : t('arr_updated', { time: hm(gen), ago });
-    const barText = unknown ? t('arr_time_unknown_bar') : stale ? t('arr_stale_bar', { time: dayHm(gen, now), ago }) : '';
+    statusNode.textContent = future ? t('arr_time_future') : unknown ? t('arr_time_unknown') : stale ? t('arr_stale', { ago }) : t('arr_updated', { time: hm(gen), ago });
+    const barText = future ? t('arr_time_future_bar', { time: dayHm(gen, now) }) : unknown ? t('arr_time_unknown_bar') : stale ? t('arr_stale_bar', { time: dayHm(gen, now), ago }) : '';
     const barKey = `${barText}|${cfg.airport}`;
     staleBar.hidden = !stale;
     if (staleBar.dataset.key !== barKey) { // the official flight page to check instead (#42)
@@ -604,14 +614,15 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
       </section>` : '';
     body.innerHTML = `${q ? `<p class="arr-found mono">${esc(t('arr_find_count', { q, n: up.length + past.length + cancelled.length }))}</p>` : ''}<p class="arr-summary"><span>${esc(t('arr_count', { up: up.length, past: past.length }))}</span></p>${
       empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : arrivalsStale(data, now).stale ? t('m_flights_stale_none') // old or undated snapshot: never "none" (#42)
-        : cfg.risk && levelsKnown() ? t(noneKey('arr_empty_risk', now), { time: Number.isFinite(levelsTime(now).at) ? dayHm(levelsTime(now).at, now) : t('m_time_unknown') }) : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
+        : cfg.risk && levelsFilterable() ? t(noneKey('arr_empty_risk', now), { time: Number.isFinite(levelsTime(now).at) ? dayHm(levelsTime(now).at, now) : t('m_time_unknown') }) : cfg.cps.length ? t('arr_empty_cp') : t('arr_empty'))}</p>${widen}` : ''}${
       empty ? '' : section('upcoming', 'next', up) + section('arrived', 'past', past) + cancelledSec}`;
     fitChips();
     if (inBody && !body.contains(document.activeElement)) {
       const back = (focusRow && body.querySelector(`.arr-row[data-id="${CSS.escape(focusRow)}"] .arr-hit:not([disabled])`)) || body.querySelector('[data-widen]') || body;
       back.focus({ preventScroll: true });
     }
-    renderL2(levelsKnown() ? risky : null);
+    // no count of risky flights from unconfirmed levels, and no "0" from an old / undated / future flight snapshot (#41 r6)
+    renderL2(levelsFilterable() ? (!risky && arrivalsStale(data, now).stale ? '—' : risky) : null);
     layer.update([...up, ...past, ...cancelled]);
   }
 

@@ -1,6 +1,7 @@
 // SVG world map: advisory-level (or MOFA travel-warning) choropleth, hover/selection effects, zoom & fly-to.
 import {
   state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, activeHubs, hubData, levelsKnown, levelsState,
+  levelsFilterable,
 } from './state.js';
 import {
   t, countryName, countryAltName, levelShort, badge, fmtNum, wLevelShort, wbadge,
@@ -9,7 +10,8 @@ import { showTip, moveTip, hideTip } from './tooltip.js';
 import { esc, clamp, reducedMotion } from './util.js';
 
 /** Short CDC level text for level 0: "none" only when the levels are trusted (state.js levelsState 'ok', #41 r5). */
-const zeroShort = () => t(levelsState() === 'ok' ? 'level_short_0' : 'm_no_level_unsure');
+// … and "level unknown" when no successful download is on record (#41 r6): a missing row is not a dated zero
+const zeroShort = () => t(levelsState() === 'ok' ? 'level_short_0' : levelsFilterable() ? 'm_no_level_unsure' : 'm_level_unknown');
 
 const d3 = window.d3;
 const topojson = window.topojson;

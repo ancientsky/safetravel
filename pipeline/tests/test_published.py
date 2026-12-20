@@ -414,6 +414,25 @@ def test_zero_state_needs_a_confirmed_non_future_record(case):
         assert at and published._record_time(rec["fetched_at"]) <= published._record_time(_at(GEN, minutes=5)), (case, at)
 
 
+# #41 r6: a POPULATED list missing a level (e.g. no level 3 place) is "none in the data of <time>" only when the record
+# at least shows a successful download (ok a boolean, readable consistent times); otherwise "cannot be determined".
+# The old code dated the "none" for every unconfirmed record with a readable fetched_at.
+@pytest.mark.parametrize("case", ["ok missing", "ok null", "ok 'true'", "ok 1", "degraded 'false'", "attempted_at unparsable",
+                                  "fetched_at 2 h after attempted_at", "attempted_at +2 h"])
+def test_zero_state_populated_list_unknown_without_a_recorded_download(case):
+    assert published.zero_state(True, UNCONFIRMED[case], False, GEN) == ("unknown", ""), case
+
+
+@pytest.mark.parametrize("rec", [
+    {**GOOD, "ok": False, "degraded": True},                                                      # reused after a failure
+    {**GOOD, "degraded": True},                                                                   # listed as reused
+    {**GOOD, "fetched_at": _at(GEN, hours=-30), "attempted_at": _at(GEN, hours=-30)},             # old
+], ids=["reused", "degraded", "old"])
+def test_zero_state_populated_list_dated_with_a_recorded_download(rec):
+    state, at = published.zero_state(True, rec, False, GEN)
+    assert state == "dated" and at
+
+
 def test_zero_state_confirmed_record_and_clock_tolerance():
     assert published.zero_state(True, GOOD, True, GEN) == ("ok", "")
     assert published.zero_state(True, {k: v for k, v in GOOD.items() if k != "attempted_at"}, True, GEN) == ("ok", "")

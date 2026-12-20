@@ -501,6 +501,71 @@ async function run(page, context) {
     return out.join(' · ');
   });
 
+  // #41 r6 (with #46): a full alerts.json whose download record shows no successful download (ok missing, a time later
+  // than the device clock) is no evidence that a place WITHOUT a row (NZ removed here) has no notice: the destination
+  // card says "cannot be determined", the table / search chip reads "–", the CSV writes status "unknown" with empty
+  // level cells (never 0). A record that shows a past successful download (ok:false) dates the zero; a confirmed one
+  // is a real 0. alerts.json failing → every CDC chip "–", never "0 no notice".
+  await check('#41 r6 destination check + table + CSV: unconfirmed record + full file → NZ (no row) "cannot be determined", chip "–", CSV status unknown / empty levels; ok:false → dated 0; confirmed → 0; alerts.json 500 → chips "–"', async () => {
+    const real = JSON.parse(readFileSync(new URL('../web/data/meta.json', import.meta.url), 'utf8'));
+    const T = Date.parse('2026-12-20T12:00:00+08:00');
+    const t8 = (ms) => `${new Date(ms + 8 * 3600e3).toISOString().slice(0, 19)}+08:00`;
+    const rec = (patch = {}) => ({ url: real.sources.alerts.url, rows: 1, fetched_at: t8(T - 3600e3), attempted_at: t8(T - 3600e3 - 4000), ok: true, degraded: false, ...patch });
+    const noOk = () => { const r = rec(); delete r.ok; return r; };
+    const CASES = [
+      ['ok missing', 'zh', 390, noOk(), 'unknown'],
+      ['future +2 h', 'en', 320, rec({ fetched_at: t8(T + 2 * 3600e3), attempted_at: t8(T + 2 * 3600e3) }), 'unknown'],
+      ['ok false (dated)', 'zh', 390, rec({ ok: false, degraded: true, fetched_at: t8(T - 5 * 3600e3) }), 'dated'],
+      ['confirmed', 'en', 390, rec(), 'none'],
+      ['alerts.json 500', 'zh', 390, rec(), 'failed'],
+    ];
+    const out = [];
+    const bad = [];
+    for (const [label, lang, width, alertsRec, want] of CASES) {
+      const ctx = await context.browser().newContext({ ...PHONE, viewport: { width, height: width === 320 ? 640 : 844 }, timezoneId: 'Asia/Taipei', acceptDownloads: true });
+      const pc = await ctx.newPage();
+      await pc.clock.install({ time: new Date(T) });
+      const meta = { ...real, generated_at: t8(T - 30 * 60e3), degraded: [], sources: { ...real.sources, alerts: alertsRec, epidemics: rec() } };
+      await pc.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+      await pc.route('**/data/alerts.json*', async (r) => {
+        if (want === 'failed') { await r.fulfill({ status: 500, body: 'down' }); return; }
+        const res = await r.fetch();
+        const a = await res.json();
+        delete a.source;
+        delete a.countries.NZ;
+        a.country_count = Object.keys(a.countries).length;
+        await r.fulfill({ response: res, json: a });
+      });
+      await pc.goto(`${PAGE_URL.split('#')[0].split('?')[0]}?lang=${lang}#NZ`, { waitUntil: 'load' });
+      await pc.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 15000 });
+      await pc.waitForSelector('.rate-cdc', { timeout: 10000 });
+      const cardText = (await pc.locator('.rate-cdc').first().textContent()).replace(/\s+/g, ' ');
+      const big = (await pc.locator('.rate-cdc .big-n').first().textContent()).trim();
+      await pc.keyboard.press('Escape').catch(() => {});
+      await showView(pc, 'all', { tap: true });
+      const chip = (await pc.locator('#dest-table tbody tr[data-iso="NZ"] td.td-cdc .chip-n').first().textContent({ timeout: 5000 }).catch(() => '?')).trim();
+      const [dl] = await Promise.all([pc.waitForEvent('download', { timeout: 6000 }), pc.locator('[data-testid="export-csv"]').click()]);
+      const file = path.join(SHOTS_DIR, `trip-export-r6-${out.length}.csv`);
+      await dl.saveAs(file);
+      const { rows, col } = readCsv(file);
+      const nz = rows.find((r) => r[col.iso2] === 'NZ');
+      const wide = await pc.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      await ctx.close();
+      const lv = ['cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background'].map((k) => nz[col[k]]).join(',');
+      const csv = `${nz[col.cdc_status]}[${lv}]`;
+      const ok = {
+        unknown: big === '–' && /等級無法判定|Level cannot be determined/.test(cardText) && !/未列出此地|lists no travel health notice|does not list/.test(cardText) && chip === '–' && csv === 'unknown[,,,]',
+        dated: big === '0' && /舊資料中無建議/.test(cardText) && /的資料，疾管署未列出此地/.test(cardText) && chip === '0' && csv === 'not_listed[0,0,0,0]',
+        none: big === '0' && /does not list a travel health notice/.test(cardText) && chip === '0' && csv === 'not_listed[0,0,0,0]',
+        failed: big === '–' && chip === '–' && csv === 'unavailable[,,,]',
+      }[want];
+      if (!ok || wide) bad.push({ label, lang, width, big, chip, csv, card: cardText.slice(0, 200), wide });
+      out.push(`${label}/${lang}@${width}: big ${big}, chip ${chip}, CSV ${csv}`);
+    }
+    assert(!bad.length, JSON.stringify(bad));
+    return out.join(' · ');
+  });
+
   await check('weather section renders 80 city cards with CWA provenance', async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await showView(page, 'weather', { expand: true });

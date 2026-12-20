@@ -160,12 +160,14 @@ function r5Pages(patch, mode) {
   return out;
 }
 const R5 = [
-  ['ok missing', (r) => { delete r.ok; }, 'dated'],
-  ['ok "true"', (r) => { r.ok = 'true'; }, 'dated'],
-  ['ok null', (r) => { r.ok = null; }, 'dated'],
+  // #41 r6: a record that does not show any successful download dates nothing: "cannot be determined"
+  ['ok missing', (r) => { delete r.ok; }, 'unknown'],
+  ['ok "true"', (r) => { r.ok = 'true'; }, 'unknown'],
+  ['ok null', (r) => { r.ok = null; }, 'unknown'],
   ['fetched_at +2 h after the build', (r) => { r.fetched_at = '2026-12-20T14:00:00+08:00'; r.attempted_at = '2026-12-20T14:00:00+08:00'; }, 'unknown'],
-  ['attempted_at +3 days after the build', (r) => { r.attempted_at = '2026-12-23T12:00:00+08:00'; }, 'dated'],
-  ['degraded "false"', (r) => { r.degraded = 'false'; }, 'dated'],
+  ['attempted_at +3 days after the build', (r) => { r.attempted_at = '2026-12-23T12:00:00+08:00'; }, 'unknown'],
+  ['degraded "false"', (r) => { r.degraded = 'false'; }, 'unknown'],
+  ['ok false, last success 1 h before the build (control)', (r) => { r.ok = false; r.degraded = true; }, 'dated'],
   ['fetched_at a date only', (r) => { r.fetched_at = '2026-12-20'; }, 'unknown'],
 ];
 for (const [label, patch, partial] of R5) {

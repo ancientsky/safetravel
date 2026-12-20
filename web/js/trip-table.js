@@ -134,7 +134,7 @@ export function createTable({ root, onOpen, onPrint }) {
   function matches(d) {
     if (st.region && d.region !== st.region) return false;
     if (!st.mofa.has(mofaBucket(d))) return false;
-    if (!st.cdc.has(String(d.cdc))) return false;
+    if (d.cdc != null && !st.cdc.has(String(d.cdc))) return false; // an unknown level is never filtered out as 0 (#41 r6)
     if (st.attention && !needsCare(d)) return false;
     if (st.q) {
       const q = normKey(st.q);
@@ -150,7 +150,7 @@ export function createTable({ root, onOpen, onPrint }) {
       name: byName,
       region: (a, b) => REGIONS.indexOf(a.region) - REGIONS.indexOf(b.region),
       mofa: (a, b) => mofaRank(a) - mofaRank(b) || (a.mofaMax ?? -1) - (b.mofaMax ?? -1),
-      cdc: (a, b) => a.cdc - b.cdc || a.diseases.length - b.diseases.length,
+      cdc: (a, b) => (a.cdc ?? -1) - (b.cdc ?? -1) || a.diseases.length - b.diseases.length,
       date: (a, b) => String(a.w?.date || '').localeCompare(String(b.w?.date || '')),
     }[st.sort];
     return [...model.list].sort((a, b) => st.dir * cmp(a, b) || byName(a, b));
@@ -179,9 +179,10 @@ export function createTable({ root, onOpen, onPrint }) {
     // judged now, at the click: a page left open for hours does not export its old CDC data as current (#46, #56)
     const now = Date.now();
     const text = csvText(csvRows(shown, { warnings: model.warnings, alerts: model.alerts, meta: model.meta, state: model.state, now }));
+    const name = csvFileName(t('csv_file'), model.meta, now, model.alerts);
     const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const a = h('a', { href: url, download: csvFileName(t('csv_file'), model.meta, now), hidden: true });
+    const a = h('a', { href: url, download: name, hidden: true });
     document.body.append(a);
     a.click();
     a.remove();

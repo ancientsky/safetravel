@@ -1,7 +1,7 @@
 // Country detail panel: advisories, MOFA/MAC travel warning, AI overview (typewriter), epidemic timeline.
 import {
   state, emit, levelOf, alertsOf, routesTo, groupAlerts, warningOf, warnLevel, warnPartial, mofaMode, levelsKnown, CDC_LEVELS_URL,
-  levelsState, levelsTime, noneKey,
+  levelsState, levelsTime, noneKey, levelsFilterable,
 } from './state.js';
 import {
   t, isEn, countryName, countryAltName, diseaseName, levelFull, levelShort, levelInstruction,
@@ -184,7 +184,7 @@ export function createPanel({ root, map }) {
   };
   /** CDC level badge; "level unknown" (never "none") while alerts.json is missing or incomplete (#41); a level 0 from
    *  data that is not trusted reads "no notice (to be confirmed)" (#41 r5). */
-  const cdcBadge = (lvl, cls) => (levelsKnown() ? badge(lvl, lvl ? levelShort(lvl) : t(levelsState() === 'ok' ? 'level_short_0' : 'm_no_level_unsure'), cls)
+  const cdcBadge = (lvl, cls) => (levelsKnown() ? badge(lvl, lvl ? levelShort(lvl) : t(levelsState() === 'ok' ? 'level_short_0' : levelsFilterable() ? 'm_no_level_unsure' : 'm_level_unknown'), cls) // #41 r6
     : `<span class="badge lvl-unknown ${esc(cls)}" data-testid="panel-level-unknown">${esc(t('m_level_unknown'))}</span>`);
   const levelsFailedNote = (cls) => `<p class="${esc(cls)} levels-failed" role="status" data-testid="panel-levels-failed">${esc(t('m_levels_failed'))} <a href="${
     esc(CDC_LEVELS_URL)}" target="_blank" rel="noopener noreferrer">${esc(t('m_cdc_official'))} ↗</a></p>`;

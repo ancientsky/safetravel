@@ -97,11 +97,12 @@ export function mofaShort(lv) {
 
 // ---- Taiwan CDC levels (0..3) ----
 export function cdcFull(lv) {
+  if (lv == null) return t('cdc_unknown'); // level unknown (#41 r6): never "no notice"
   if (!lv) return t('cdc_full_0');
   const L = cdcLevels?.[lv];
   return (L && (lang === 'en' ? L.en : L.zh)) || t(`cdc_full_${lv}`);
 }
-export const cdcShort = (lv) => t(`cdc_short_${lv || 0}`);
+export const cdcShort = (lv) => (lv == null ? t('cdc_unknown') : t(`cdc_short_${lv || 0}`));
 export function cdcInstruction(lv) {
   if (!lv) return '';
   const L = cdcLevels?.[lv];

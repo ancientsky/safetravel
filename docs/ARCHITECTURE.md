@@ -219,8 +219,18 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   false, `state.levelsUnvouched()` for the wording); a populated untrusted file is `levelsState()` 'stale' with
   `levelsWhy()` 'old' | 'reused' | 'unverified' | 'future' (#41 r5: a time later than the device clock; the wording
   says so and never blames Taiwan CDC), and every zero goes through `state.noneKey()` (`_stale` / `_unsure`
-  / `levels_none_unknown` / `levels_none_future`); `state.unvouchedKey()` picks the wording for an empty unvouched file. trip.js uses `alertsUsable` too; `pipeline/published.py` `zero_state()` applies the same
-  rule to static.html and static-brief.html (`data-none` / `data-dated` / `data-unknown`, checked by validate). `places.placesState()` /
+  / `levels_none_unknown` / `levels_none_future` / `levels_none_unconfirmed`); `state.unvouchedKey()` picks the wording for an empty unvouched file.
+  A place WITHOUT a row (#41 r6) follows `alertsFreshness().absence`: `'none'` (trusted: 0), `'dated'` (the record
+  still shows a past successful download, `cdcRecordCheck().recorded`: `ok` a boolean, readable consistent times, not
+  in the future — "none in the data of …") or `'unknown'` (anything else: "level unknown" / "cannot be determined",
+  never 0). `state.levelsFilterable()` (levels known AND absence not unknown) gates every L2+ filter and risky-flight
+  count (board, m.html officer home / flights / news); otherwise the filter is paused. trip-data `buildModel` gives a
+  place without a row `cdc: null` then (chips "–", never filtered out), and trip-csv writes `cdc_status` `unknown` with
+  empty level cells. "No outbreak news" follows `util.cdcDatasetAbsence(meta, 'epidemics')` the same way (m.html card
+  and home, trip card). `arrivalsStale` treats a flight data time more than 5 min later than the device clock as
+  `{stale, unknown, future}` (never "no flights"; the L2+ count reads "—"). trip.js uses `alertsUsable` too; `pipeline/published.py` `zero_state()` applies the same
+  rule to static.html and static-brief.html (`data-none` / `data-dated` / `data-unknown`, checked by validate; `dated`
+  only with `record_shows_download`, #41 r6). `places.placesState()` /
   `followPlaces()` let search boxes say "loading" / "failed" instead of "no results" (#47). The trip card's
   health picks clear on destination change, card close, 「清除勾選」 and the `safetravel:kiosk-reset` event that
   `osk.js` dispatches on its idle reset (#59). slide.js re-checks poster dates every 60 s (`DATE_CHECK_MS`) and at

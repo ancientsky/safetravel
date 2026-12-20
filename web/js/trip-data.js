@@ -1,5 +1,5 @@
 // trip.html data layer: fetch helpers, link/level validation and the per-destination model.
-import { clean, todayTaipei, cdcSourceState } from './util.js';
+import { clean, todayTaipei, cdcSourceState, alertsFreshness } from './util.js';
 
 export async function getJSON(url) {
   const r = await fetch(url, { cache: 'no-cache' });
@@ -93,7 +93,10 @@ export function cdcNational(alertRows) {
  * `cdcTime` = when the CDC data was downloaded (meta.json sources); '' when unknown or without alerts.json.
  * `state` = { warnings, alerts }: 'ok' | 'load_failed' | 'malformed' (trip.js), kept for the CSV (#46).
  */
-export function buildModel({ warnings, alerts, countries, meta, state = {} }) {
+export function buildModel({ warnings, alerts, countries, meta, state = {}, now = Date.now() }) {
+  // #41 r6: what a place WITHOUT a CDC row means (util.js alertsFreshness `absence`): 'none' / 'dated' → level 0;
+  // 'unknown' (no alerts.json, or no successful download on record) → level null ("cannot be determined"), never 0
+  const absence = obj(alerts) ? alertsFreshness(meta, alerts, now).absence : 'unknown';
   const W = obj(warnings?.countries) || {};
   const A = obj(alerts?.countries) || {};
   const C = obj(countries) || {};
@@ -120,7 +123,7 @@ export function buildModel({ warnings, alerts, countries, meta, state = {} }) {
       // nationwide level is lower than an area's (or only areas are rated)
       partial: !!w && mofaMax != null && mofaMax > (mofa ?? 0),
       areas,
-      cdc: a ? cdcLv(a.max_level) : 0,
+      cdc: alertRows.length ? cdcLv(a.max_level) : absence === 'unknown' ? null : 0,
       cdcNational: cdcNational(alertRows),
       alerts: alertRows,
       local,
@@ -134,7 +137,7 @@ export function buildModel({ warnings, alerts, countries, meta, state = {} }) {
   // the source's own download time only: unknown stays '' (alerts.json's export time is not a CDC time, #56)
   const cdcTime = obj(alerts) ? (cdcSourceState(meta)?.at || '') : '';
   // meta + state: for the research CSV (trip-csv.js): source clocks and why a file is missing (#46)
-  return { dests, list, warnings: obj(warnings), alerts: obj(alerts), cdcTime, meta: obj(meta), state };
+  return { dests, list, warnings: obj(warnings), alerts: obj(alerts), cdcTime, meta: obj(meta), state, cdcAbsence: absence };
 }
 
 // BOCA titles occasionally leak a trailing "(YYYY-MM-DD)" into a name.

@@ -3,8 +3,9 @@
 // browser code: util.js alertsFreshness / alertsUsable / cdcSourceState and trip-csv.js cdcFreshness / csvFileName.
 // No browser, fixed clock: node tests/cdc-trust.test.mjs
 import assert from 'node:assert/strict';
-import { alertsFreshness, alertsUsable, cdcSourceState, cdcRecordCheck, CDC_CLOCK_SKEW_MIN } from '../web/js/util.js';
-import { cdcFreshness, csvFileName } from '../web/js/trip-csv.js';
+import { alertsFreshness, alertsUsable, cdcSourceState, cdcRecordCheck, CDC_CLOCK_SKEW_MIN, cdcDatasetAbsence } from '../web/js/util.js';
+import { cdcFreshness, csvFileName, csvRows, CSV_COLUMNS } from '../web/js/trip-csv.js';
+import { buildModel } from '../web/js/trip-data.js';
 
 const NOW = Date.parse('2026-12-20T12:00:00+08:00');
 const t8 = (ms) => `${new Date(ms + 8 * 3600e3).toISOString().slice(0, 19)}+08:00`;
@@ -101,6 +102,68 @@ for (const [name, gen, why] of [['no record, generated_at 30 min ago', t8(NOW - 
   check('stamp unverified', u.failed && u.unverified && !u.degraded && !u.future, JSON.stringify(u));
   check('stamp old format (no ok anywhere) = unknown', cdcSourceState({ sources: { alerts: { fetched_at: t8(NOW - H) } } }, NOW) === null, 'not null');
   check('stamp confirmed', cdcSourceState({ sources: { alerts: good(), epidemics: good() } }, NOW).failed === false, 'failed');
+}
+// #41 r6: what a place WITHOUT a row means (alertsFreshness `absence`, cdcFreshness `absence`, the CSV rows and the trip
+// model's level): 'none' only for a trusted record, 'dated' (level 0 of an older download) only when the record shows a
+// past successful download (ok a boolean, readable times, not in the future), else 'unknown' — never 0. The old code
+// had no such notion: every row below with 'unknown' exported level 0 ("not_listed") and showed "none" on trip.html.
+{
+  const ABS = [
+    ['confirmed, 1 h old', good(), 'none', 'current/'],
+    ['ok true, 30 h old', rec((r) => { r.fetched_at = t8(NOW - 30 * H); r.attempted_at = t8(NOW - 30 * H); }), 'dated', 'stale/fetch_too_old'],
+    ['ok false, last success 5 h ago', rec((r) => { r.ok = false; r.degraded = true; r.fetched_at = t8(NOW - 5 * H); }), 'dated', 'stale/refresh_failed'],
+    ['degraded true (ok true)', rec((r) => { r.degraded = true; }), 'dated', 'stale/refresh_failed'],
+    ['ok missing', rec((r) => { delete r.ok; }), 'unknown', 'unknown/download_unconfirmed'],
+    ['ok "true"', rec((r) => { r.ok = 'true'; }), 'unknown', 'unknown/download_unconfirmed'],
+    ['ok 1', rec((r) => { r.ok = 1; }), 'unknown', 'unknown/download_unconfirmed'],
+    ['ok missing, 30 h old', rec((r) => { delete r.ok; r.fetched_at = t8(NOW - 30 * H); r.attempted_at = t8(NOW - 30 * H); }), 'unknown', 'unknown/download_unconfirmed'],
+    ['ok missing, degraded true', rec((r) => { delete r.ok; r.degraded = true; }), 'unknown', 'unknown/download_unconfirmed'],
+    ['ok "true", listed in meta degraded', rec((r) => { r.ok = 'true'; }), 'unknown', 'unknown/download_unconfirmed', ['alerts']],
+    ['ok false, never downloaded (fetched_at null)', rec((r) => { r.ok = false; r.degraded = true; r.fetched_at = null; }), 'unknown', 'unknown/fetch_time_unknown'],
+    ['degraded "false"', rec((r) => { r.degraded = 'false'; }), 'unknown', 'unknown/download_unconfirmed'],
+    ['fetched_at +2 h', rec((r) => { r.fetched_at = t8(NOW + 2 * H); r.attempted_at = t8(NOW + 2 * H); }), 'unknown', 'unknown/fetch_time_future'],
+    ['ok false, fetched_at +2 h', rec((r) => { r.ok = false; r.fetched_at = t8(NOW + 2 * H); }), 'unknown', 'unknown/fetch_time_future'],
+    ['fetched_at 2 h after attempted_at', rec((r) => { r.attempted_at = t8(NOW - 3 * H); }), 'unknown', 'unknown/download_unconfirmed'],
+    ['attempted_at unparsable', rec((r) => { r.attempted_at = 'soon'; }), 'unknown', 'unknown/download_unconfirmed'],
+    ['fetched_at a date only', rec((r) => { r.fetched_at = '2026-12-20'; }), 'unknown', 'unknown/fetch_time_unknown'],
+  ];
+  // a full file without a row for NZ, one area-only row for US (national 0, area 2)
+  const full = { generated_at: t8(NOW - 30 * M), levels: LEVELS, countries: { US: { max_level: 2, alerts: [{ level: 2, disease: 'x', area_zh: '內州', area_en: 'NE', iso_sub: 'US-NE' }] } }, country_count: 1 };
+  const warn = { regions: {}, levels: {}, countries: { NZ: { source: 'mofa', region: 'AsiaPacific', name_zh: '紐西蘭', name_en: 'New Zealand', level: 0, max_level: 0 } } };
+  const col = (row, c) => String(row[CSV_COLUMNS.indexOf(c)]);
+  for (const [name, r, abs, csv, listed = []] of ABS) {
+    for (const via of ['meta', 'alerts.source']) {
+      const meta = via === 'meta' ? { generated_at: t8(NOW), sources: { alerts: r, epidemics: good() }, degraded: listed } : null;
+      const a = via === 'meta' ? full : { ...full, source: r };
+      if (via === 'alerts.source' && listed.length) continue; // meta.json `degraded` needs meta.json
+      const f = alertsFreshness(meta, a, NOW);
+      check(`r6 ${name} via ${via}: page absence`, f.absence === abs, `absence ${f.absence}, want ${abs}`);
+      const c = cdcFreshness(meta, NOW, a);
+      check(`r6 ${name} via ${via}: CSV absence/freshness`, c.absence === abs && `${c.freshness}/${c.reason}` === csv, `CSV ${c.absence} ${c.freshness}/${c.reason}, want ${abs} ${csv}`);
+      const m = buildModel({ warnings: warn, alerts: a, countries: {}, meta, state: {}, now: NOW });
+      const nz = m.dests.get('NZ');
+      check(`r6 ${name} via ${via}: trip level of a place without a row`, abs === 'unknown' ? nz.cdc === null : nz.cdc === 0, `cdc ${nz.cdc}`);
+      const rows = Object.fromEntries(csvRows(m.list, { warnings: m.warnings, alerts: m.alerts, meta: m.meta, state: {}, now: NOW }).map((x) => [x[1], x]));
+      const lv = ['cdc_level_max', 'cdc_level_national', 'cdc_level_area_max', 'cdc_level_global_background'].map((k) => col(rows.NZ, k)).join(',');
+      if (abs === 'unknown') {
+        check(`r6 ${name} via ${via}: CSV place without a row`, col(rows.NZ, 'cdc_status') === 'unknown' && lv === ',,,' && col(rows.NZ, 'cdc_level_max_zh') === '' && col(rows.NZ, 'cdc_reason') !== '', `${col(rows.NZ, 'cdc_status')} [${lv}] ${col(rows.NZ, 'cdc_level_max_zh')}`);
+        check(`r6 ${name} via ${via}: CSV zero scopes of a listed place`, col(rows.US, 'cdc_level_max') === '2' && col(rows.US, 'cdc_level_national') === '' && col(rows.US, 'cdc_level_area_max') === '2', `US ${col(rows.US, 'cdc_level_national')}/${col(rows.US, 'cdc_level_area_max')}`);
+      } else {
+        check(`r6 ${name} via ${via}: CSV true / dated zero`, col(rows.NZ, 'cdc_status') === 'not_listed' && lv === '0,0,0,0' && col(rows.US, 'cdc_level_national') === '0', `${col(rows.NZ, 'cdc_status')} [${lv}]`);
+      }
+    }
+  }
+  // no alerts.json at all: every level unknown on the trip page, never 0
+  const none = buildModel({ warnings: warn, alerts: null, countries: {}, meta: null, state: {}, now: NOW });
+  check('r6 no alerts.json: trip level unknown', none.dests.get('NZ').cdc === null, String(none.dests.get('NZ').cdc));
+  // the epidemics download record decides what "no outbreak news" means
+  const ep = (r, listed = []) => cdcDatasetAbsence({ sources: { alerts: good(), epidemics: r }, degraded: listed }, 'epidemics', NOW).absence;
+  check('r6 epidemics trusted', ep(good()) === 'none', ep(good()));
+  check('r6 epidemics ok missing', ep(rec((r) => { delete r.ok; })) === 'unknown', '');
+  check('r6 epidemics future', ep(rec((r) => { r.fetched_at = t8(NOW + 2 * H); })) === 'unknown', '');
+  check('r6 epidemics reused', ep(rec((r) => { r.ok = false; })) === 'dated', '');
+  check('r6 epidemics listed in meta degraded', ep(good(), ['epidemics']) === 'dated', '');
+  check('r6 epidemics no record / no meta.json', cdcDatasetAbsence({ sources: {} }, 'epidemics', NOW).absence === 'unknown' && cdcDatasetAbsence(null, 'epidemics', NOW).absence === 'unknown', '');
 }
 // the record check on its own: a non-object record never vouches
 check('null record', !cdcRecordCheck(null, NOW).trusted && !cdcRecordCheck(undefined, NOW).trusted, 'trusted');

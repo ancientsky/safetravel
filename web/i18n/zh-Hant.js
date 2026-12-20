@@ -711,4 +711,18 @@ export default {
   // #53: an AI overview held for a person's review (not the same as one being regenerated)
   ov_held_chip: 'AI 概況待人工確認',
   spot_ov_held: '待人工確認',
+  // #41 r6: the download record shows no successful download (ok not true/false, unreadable / future times): a place
+  // without a row is unknown, never "none" / 0; filters on the levels are paused; outbreak news "none" follows the
+  // epidemics download record
+  levels_none_unconfirmed: '無法判定（無法確認分級資料是否下載成功，不代表沒有建議；請以疾管署網站為準）',
+  m_risky_unconfirmed: '無法確認分級資料是否下載成功，無法判定哪些班機來自第二級以上地區；請看全部航班。',
+  arr_levels_paused_unverified: ({ time }) => `無法確認分級資料是否下載成功（網站資料 ${time}）：班機等級僅供參考，「第二級以上」篩選暫停，列出全部班機。分級請查疾管署網站：`,
+  arr_levels_paused_future: ({ time }) => `分級資料時間（${time}）晚於本裝置時鐘，無法確認：班機等級僅供參考，「第二級以上」篩選暫停，列出全部班機。請檢查裝置時間；分級請查疾管署網站：`,
+  m_news_filter_paused_unconfirmed: '無法確認分級資料是否下載成功，「第二級以上國家」篩選暫停，以下列出全部快訊。',
+  m_news_none_dated: ({ time }) => `依 ${time} 的疫情資料，近 60 天沒有此地的疫情快訊；資料不是最新，可能已變動，請以疾管署網站為準。`,
+  m_news_none_unknown: '無法判定近 60 天是否有此地的疫情快訊（無法確認疫情資料是否下載成功，不代表沒有）；請以疾管署網站為準。',
+  m_news_none_all_dated: ({ time }) => `依 ${time} 的疫情資料，近 60 天沒有疫情快訊；資料不是最新，可能已變動。`,
+  m_news_none_all_unknown: '無法判定近 60 天是否有疫情快訊（無法確認疫情資料是否下載成功，不代表沒有）；請以疾管署網站為準。',
+  arr_time_future: '資料時間晚於本裝置時鐘',
+  arr_time_future_bar: ({ time }) => `航班資料時間（${time}）晚於本裝置時鐘，無法確認是否為最新；請檢查裝置時間，班機時間請以機場公告為準。`,
 };

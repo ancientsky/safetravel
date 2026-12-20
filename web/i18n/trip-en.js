@@ -476,4 +476,16 @@ export default {
   stamp_cdc_unverified: ({ time }) => `Cannot confirm that the Taiwan CDC data was downloaded successfully (data time ${time})`,
   csv_rs_fetch_time_future: 'download time is later than the device clock at export; cannot be confirmed as current',
   csv_rs_download_unconfirmed: 'the download record does not confirm a successful download; cannot be confirmed as current',
+  // #41 r6: a CDC level is unknown (no data, or no row in data whose successful download is not on record): never 0;
+  // a "none" from data that is not current is dated; outbreak items follow the epidemics download record; CSV status
+  cdc_unknown: 'Cannot be determined',
+  card_cdc_unconfirmed: 'Level cannot be determined (the download cannot be confirmed)',
+  card_cdc_unconfirmed_note: 'The current Taiwan CDC data has no entry for this destination, but it cannot be confirmed that this data was downloaded successfully, so this does not mean there is no notice. Check the Taiwan CDC website.',
+  card_cdc_dated_big: 'No notice in older data',
+  card_cdc_none_dated: ({ time }) => `In the data of ${time}, Taiwan CDC lists no travel health notice for this destination; the data is not the latest and may have changed. Check the Taiwan CDC website.`,
+  card_epi_none_dated: ({ time }) => `In the outbreak data of ${time}, no Taiwan CDC outbreak items for this destination in the past 6 months; the data is not the latest and may have changed.`,
+  card_epi_none_unknown: 'Cannot be determined whether there are outbreak items for this destination in the past 6 months (the outbreak data download cannot be confirmed; this does not mean there are none). Check the Taiwan CDC website.',
+  changes_cdc_unknown: 'Cannot be determined (the Taiwan CDC download cannot be confirmed; this does not mean nothing changed).',
+  changes_cdc_empty_dated: 'No changes in the last 60 days in the older data kept here (not the latest).',
+  csv_st_unknown: 'Cannot be determined (no entry in the data, but the download cannot be confirmed)',
 };

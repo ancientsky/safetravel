@@ -3,8 +3,10 @@
 //
 // Layout (docs/DATA_CONTRACT.md "trip CSV"): UTF-8 with BOM, CRLF, every cell quoted; one header row of fixed ASCII
 // snake_case names; coded values in ASCII (levels as digits, ISO dates, status / reason codes); lists joined with ";"
-// in data order; rows sorted by ISO code. A level cell is empty only when the source could not be read
-// (status "unavailable"); a CDC level 0 with status "not_listed" is a true zero (complete file, no row for the place).
+// in data order; rows sorted by ISO code. A level cell is empty when the level is unknown: the source could not be read
+// (status "unavailable"), or the place has no row in a file whose download record shows no successful download
+// (status "unknown", #41 r6; a 0 for a scope without rows is left empty too). A CDC level 0 with status "not_listed" is
+// a true zero (no row for the place in a file whose download is on record; cdc_freshness says how current it is).
 // Human-readable Chinese / English label columns follow the machine columns (suffix _zh / _en).
 import zh from '../i18n/trip-zh-Hant.js';
 import en from '../i18n/trip-en.js';
@@ -52,27 +54,33 @@ export function cdcRowScope(x) {
 }
 
 /**
- * Freshness of the CDC download from meta.json sources.alerts, judged at `now` (the export moment, not when the page
- * loaded its data) by THE rule of the pages (util.js cdcRecordCheck, #41 r5): a download or attempt time later than the
- * export moment (beyond util.js CDC_CLOCK_SKEW_MIN) → "unknown" / fetch_time_future; ok:false, degraded:true or listed
- * in meta.json `degraded` → "stale" / refresh_failed (the kept file is the last successful download); no readable
- * fetched_at → "unknown" / fetch_time_unknown; a successful download ALERTS_STALE_HOURS (26 h) old or more → "stale" /
- * fetch_too_old (#46, #56); any other record that does not positively confirm the download (ok not the boolean
- * true, an unreadable attempted_at, a download that ends long after its attempt) → "unknown" / download_unconfirmed.
- * Only a record cdcRecordCheck trusts is "current".
+ * Freshness of the CDC download, judged at `now` (the export moment, not when the page loaded its data) by THE rule of
+ * the pages (util.js cdcRecordCheck / alertsFreshness, #41 r5, r6). The record is meta.json sources.alerts, or — like
+ * the pages — alerts.json's own `source` when meta.json has none. In this order: a download or attempt time later than
+ * the export moment (beyond util.js CDC_CLOCK_SKEW_MIN) → "unknown" / fetch_time_future; no readable fetched_at →
+ * "unknown" / fetch_time_unknown; a record that does not show a successful download (ok not a boolean, an unreadable
+ * attempted_at, a download that ends long after its attempt, degraded not a boolean) → "unknown" /
+ * download_unconfirmed; ok:false, degraded:true or listed in meta.json `degraded` → "stale" / refresh_failed (the kept
+ * file is the last successful download); a successful download ALERTS_STALE_HOURS (26 h) old or more → "stale" /
+ * fetch_too_old (#46, #56). Only a record cdcRecordCheck trusts is "current". `absence` = util.js alertsFreshness
+ * `absence`: what a place without a row means ('none' → 0, 'dated' → 0 of an older download, 'unknown' → empty).
  */
-export function cdcFreshness(meta, now = Date.now()) {
-  const s = obj(obj(meta?.sources)?.alerts);
-  if (!s) return { freshness: 'unknown', reason: obj(meta) ? 'fetch_time_unknown' : 'meta_unavailable', fetched: '', attempted: '', url: '' };
-  const c = cdcRecordCheck(s, now, Array.isArray(meta.degraded) && meta.degraded.includes('alerts'));
+export function cdcFreshness(meta, now = Date.now(), alerts = null) {
+  const fromMeta = obj(obj(meta?.sources)?.alerts);
+  const s = fromMeta || obj(obj(alerts)?.source);
+  if (!s) return { freshness: 'unknown', reason: obj(meta) ? 'fetch_time_unknown' : 'meta_unavailable', fetched: '', attempted: '', url: '', absence: 'unknown' };
+  const c = cdcRecordCheck(s, now, !!fromMeta && Array.isArray(meta.degraded) && meta.degraded.includes('alerts'));
   // times as the record has them, '' when not a readable download time (a date alone, epoch 0, a number …)
   const fetched = Number.isFinite(c.at) ? isoTaipei(s.fetched_at) : '';
   const attempted = Number.isFinite(c.attempted) ? isoTaipei(s.attempted_at) : '';
   const url = typeof s.url === 'string' && /^https:\/\//.test(s.url) ? s.url : '';
-  const out = (freshness, reason) => ({ freshness, reason, fetched, attempted, url });
+  const absence = c.trusted ? 'none' : c.recorded ? 'dated' : 'unknown';
+  const out = (freshness, reason) => ({ freshness, reason, fetched, attempted, url, absence });
   if (c.future) return out('unknown', 'fetch_time_future');
-  if (c.reused) return out('stale', 'refresh_failed');
   if (!fetched) return out('unknown', 'fetch_time_unknown');
+  // #41 r6: an old or reused record that does not even show its download is unconfirmed, not "an older download"
+  if (!c.recorded) return out('unknown', 'download_unconfirmed');
+  if (c.reused) return out('stale', 'refresh_failed');
   if (c.ageH >= ALERTS_STALE_HOURS) return out('stale', 'fetch_too_old');
   if (!c.trusted) return out('unknown', 'download_unconfirmed');
   return out('current', '');
@@ -80,8 +88,8 @@ export function cdcFreshness(meta, now = Date.now()) {
 
 /** Download name: `<base>-<export day, Taipei>.csv`, plus `-cdc-stale` / `-cdc-unknown` when the CDC part is not
  *  current at `now`, so a file kept for later still says so on its name (#46, #56). */
-export function csvFileName(base, meta, now = Date.now()) {
-  const f = cdcFreshness(meta, now).freshness;
+export function csvFileName(base, meta, now = Date.now(), alerts = null) {
+  const f = cdcFreshness(meta, now, alerts).freshness;
   return `${base}-${isoTaipei(now).slice(0, 10)}${f === 'current' ? '' : `-cdc-${f}`}.csv`;
 }
 
@@ -101,7 +109,7 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
   const A = obj(alerts);
   const wState = W ? 'ok' : (state.warnings === 'malformed' ? 'malformed' : 'load_failed');
   const aState = A ? 'ok' : (state.alerts === 'malformed' ? 'malformed' : 'load_failed');
-  const fresh = cdcFreshness(meta, now);
+  const fresh = cdcFreshness(meta, now, A);
   const regionOf = (key, L) => (key === 'Other' ? labels(L === 'en' ? en : zh, 'region_Other') : (W?.regions?.[key]?.[L] || key));
   const disease = (n, L) => clean(A?.diseases?.[n]?.[L] || n);
   const mofaText = (lv, src, L) => {
@@ -132,7 +140,8 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
 
     // ---- Taiwan CDC
     const rows = A ? (Array.isArray(obj(A.countries?.[d.iso])?.alerts) ? A.countries[d.iso].alerts.filter(obj) : []) : [];
-    const cStatus = !A ? 'unavailable' : rows.length ? 'ok' : 'not_listed';
+    // #41 r6: no row in a file whose download record shows no successful download is unknown, not a true zero
+    const cStatus = !A ? 'unavailable' : rows.length ? 'ok' : fresh.absence === 'unknown' ? 'unknown' : 'not_listed';
     const cReason = !A ? `alerts_${aState}` : fresh.reason;
     const by = { national: [], area: [], global: [] };
     for (const x of rows) by[cdcRowScope(x)].push(x);
@@ -143,7 +152,10 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
     const since = top.map((x) => day(x.effective)).filter(Boolean).sort()[0] || '';
     const names = (list) => [...new Set(list.map((x) => clean(x.disease)).filter(Boolean))];
     const allDiseases = names(rows);
-    const A_ = (v) => (A ? v : ''); // CDC cells stay empty (unknown) without a usable alerts.json, never 0
+    // CDC level cells stay empty (unknown) without a usable alerts.json, never 0; and with no successful download on
+    // record a 0 (no row for the place, or none for a scope) is unknown too (#41 r6)
+    const A_ = (v) => (!A || cStatus === 'unknown' || (v === 0 && fresh.absence === 'unknown') ? '' : v);
+    const lvLabel = (L) => (!A || cStatus === 'unknown' ? '' : cdcText(cMax, L));
     const basis = !by.global.length ? '' : by.global.some((x) => x.unlisted === true) ? 'cdc_website_worldwide_unlisted' : 'cdc_website_worldwide';
     const basisKey = basis === 'cdc_website_worldwide_unlisted' ? 'csv_gb_worldwide_unlisted' : 'csv_gb_worldwide';
 
@@ -158,7 +170,7 @@ export function csvRows(dests, { warnings, alerts, meta, state = {}, now = Date.
       regionOf(d.region, 'zh'), regionOf(d.region, 'en'),
       w ? (mLevel == null ? (mMax != null ? labels(zh, 'mofa_regional_only') : '') : mofaText(mLevel, mSource, 'zh')) : '',
       w ? (mLevel == null ? (mMax != null ? labels(en, 'mofa_regional_only') : '') : mofaText(mLevel, mSource, 'en')) : '',
-      A ? cdcText(cMax, 'zh') : '', A ? cdcText(cMax, 'en') : '',
+      lvLabel('zh'), lvLabel('en'),
       allDiseases.map((n) => disease(n, 'en')).join(SEP),
       statusText('zh', mStatus, mReason), statusText('en', mStatus, mReason),
       statusText('zh', cStatus, cReason), statusText('en', cStatus, cReason),

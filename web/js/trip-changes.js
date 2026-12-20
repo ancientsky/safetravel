@@ -93,5 +93,8 @@ export function renderChanges(root, model, onOpen) {
 
   root.querySelector('.chg-mofa').replaceChildren(list(mofaItems, mofaEmpty));
   root.querySelector('.chg-recent').replaceChildren(list(recentItems, t('changes_recent_empty')));
-  root.querySelector('.chg-cdc').replaceChildren(list(cdcItems, model.alerts ? t('changes_cdc_empty') : t('card_no_cdc_data')));
+  // #41 r6: "no changes" only from CDC data whose download is on record (model.cdcAbsence, trip-data.js)
+  const cdcEmpty = !model.alerts ? t('card_no_cdc_data') : model.cdcAbsence === 'unknown' ? t('changes_cdc_unknown')
+    : model.cdcAbsence === 'dated' ? t('changes_cdc_empty_dated') : t('changes_cdc_empty');
+  root.querySelector('.chg-cdc').replaceChildren(list(cdcItems, cdcEmpty));
 }
