@@ -4361,6 +4361,53 @@ async function run(browser) {
     return 'en: translated item tagged, held item in Chinese with lang + "Translation pending", both link the Chinese original; zh: no tags';
   });
 
+  // #53 r5: an AI overview held for a person's review (export: pending + held) is labelled apart from one that is
+  // being regenerated (pending only), in the map panel and in the spotlight card, in both languages.
+  await check('#53 r5 held AI overview: panel + spotlight say "awaiting review" (zh + en), a regenerating one still says "updating"', async () => {
+    const out = {};
+    for (const lang of ['zh', 'en']) {
+      const ctx = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const pm = await ctx.newPage();
+      const errs = [];
+      pm.on('pageerror', (e) => errs.push(e.message));
+      await pm.addInitScript(() => { try { localStorage.setItem('safetravel.spotlight.autoopen', 'off'); } catch (e) { /* ignore */ } });
+      await pm.route('**/data/epidemics.json*', async (r) => {
+        const res = await r.fetch();
+        const doc = await res.json();
+        doc.overviews = doc.overviews || {};
+        doc.overviews.JP = { ...(doc.overviews.JP || {}), ai: false, pending: true, held: true, zh: 'AI 概況待人工確認（數字與疾管署公告不符），請以下方疾管署公告為準。', en: 'AI overview held for review (its figures do not match the CDC notices); rely on the CDC notices below.' };
+        doc.overviews.TH = { ...(doc.overviews.TH || {}), ai: false, pending: true, zh: 'AI 概況更新中，請以下方疾管署公告為準。', en: 'AI overview being updated; rely on the CDC notices below.' };
+        delete doc.overviews.TH.held;
+        await r.fulfill({ response: res, json: doc });
+      });
+      await pm.goto(new URL(`?lang=${lang}`, BASE_URL).href, { waitUntil: 'load' });
+      await pm.waitForFunction(() => window.__safetravel?.spotlight && window.__safetravel.openCountry, null, { timeout: 30000 });
+      const chip = async (iso) => {
+        await pm.evaluate((c) => window.__safetravel.openCountry(c), iso);
+        await pm.waitForFunction(() => document.querySelector('[data-testid="ov-held-chip"], [data-testid="ov-pending-chip"]'), null, { timeout: 15000 });
+        const r = await pm.evaluate(() => ({ held: document.querySelector('[data-testid="ov-held-chip"]')?.textContent || '', pending: document.querySelector('[data-testid="ov-pending-chip"]')?.textContent || '' }));
+        await pm.evaluate(() => window.__safetravel.closePanel());
+        return r;
+      };
+      const spot = async (iso) => {
+        await pm.evaluate((c) => window.__safetravel.spotlight.next(c), iso);
+        await pm.waitForFunction(() => document.querySelector('[data-testid="spot-ov-held"], [data-testid="spot-ov-pending"]'), null, { timeout: 15000 });
+        return pm.evaluate(() => ({ held: document.querySelector('[data-testid="spot-ov-held"]')?.textContent || '', pending: document.querySelector('[data-testid="spot-ov-pending"]')?.textContent || '' }));
+      };
+      out[lang] = { jp: await chip('JP'), th: await chip('TH'), spotJp: await spot('JP'), spotTh: await spot('TH'), errs };
+      await ctx.close();
+    }
+    const want = { zh: ['AI 概況待人工確認', 'AI 概況更新中', '待人工確認', '更新中'], en: ['AI overview awaiting review', 'AI overview updating', 'Awaiting review', 'Updating'] };
+    for (const lang of ['zh', 'en']) {
+      const o = out[lang];
+      const [held, upd, sHeld, sUpd] = want[lang];
+      assert(o.jp.held === held && !o.jp.pending && o.th.pending === upd && !o.th.held, `${lang} panel ${JSON.stringify([o.jp, o.th])}`);
+      assert(o.spotJp.held === sHeld && !o.spotJp.pending && o.spotTh.pending === sUpd && !o.spotTh.held, `${lang} spotlight ${JSON.stringify([o.spotJp, o.spotTh])}`);
+      assert(!o.errs.length, o.errs[0]);
+    }
+    return 'panel: held → "AI 概況待人工確認" / "AI overview awaiting review", regenerating → "更新中" / "updating"; spotlight likewise (zh + en, 390 px)';
+  });
+
   // #62: a notice listed for nearly every place is a candidate in alerts.json global[] (scope not confirmed). Its rows
   // are the countries' own rows, yet it takes none of the board's three disease chips: it is the same for every flight.
   // The data is mocked without the declaration of 新冠併發重症 L1 (tests/global-declared.mjs), so this holds before and

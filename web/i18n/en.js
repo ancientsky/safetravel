@@ -711,4 +711,7 @@ export default {
   fresh_cdc_future: 'Taiwan CDC data time {time} is later than this device’s clock; cannot be confirmed as current. Check the device time',
   fresh_cdc_unverified_short: 'Download unconfirmed · {time}',
   fresh_cdc_unverified: 'Cannot confirm that the Taiwan CDC data was downloaded successfully (data time {time})',
+  // #53: an AI overview held for a person's review (not the same as one being regenerated)
+  ov_held_chip: 'AI overview awaiting review',
+  spot_ov_held: 'Awaiting review',
 };

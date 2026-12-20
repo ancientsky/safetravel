@@ -151,6 +151,8 @@ export function createPanel({ root, map }) {
   function aiChip(ov) {
     if (!ov) return '';
     // #55: the AI overview no longer matches the CDC notices; the text says so and the notices are listed below
+    // #53: held for a person's review (its figures do not match the notices) is not "being updated"
+    if (ov.pending === true && ov.held === true) return `<span class="chip chip-pending" data-testid="ov-held-chip">${esc(t('ov_held_chip'))}</span>`;
     if (ov.pending === true) return `<span class="chip chip-pending" data-testid="ov-pending-chip">${esc(t('ov_pending_chip'))}</span>`;
     const meta = state.data.meta;
     const ai = ov.ai === true || (ov.ai !== false && (meta?.counts?.ai_translated ?? 0) > 0);

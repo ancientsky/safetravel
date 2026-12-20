@@ -217,7 +217,7 @@ python -m pipeline watch                  # 重建疫區航線 web/data/watch.js
 python -m pipeline warnings               # 重建旅遊警示 web/data/warnings.json（用 data/raw/boca/ 的樣本）
 python -m pipeline pending --out /tmp/pend   # 列出待翻譯的疫情資訊與旅遊警示（翻譯流程見 TRANSLATION_GUIDE）
 python -m pipeline pending --out /tmp/pend --only overviews   # 匯入譯文後只重寫 AI 概況的輸入與 hashes.json
-python -m pipeline.import_translations review   # 列出因事實檢查被擋下、顯示中文的譯文與 AI 概況（數字不符）；--accept KEY|ISO --reviewer 姓名 記錄人工核對（複核單位：OASIS）
+python -m pipeline.import_translations review   # 列出因事實檢查被擋下、顯示中文的譯文與 AI 概況（數字不符）；--accept KEY|ISO --reviewer 姓名 記錄人工核對（複核單位：OASIS）；--out 檔.html|.csv 另存離線複核單（不寫 web/、不接受任何項目）
 python -m pipeline alerts-report --conflicts     # 每個疾病／地點採用哪一筆疾管署建議與原因（JSON）
 python -m pipeline static                 # 重建 web/data/sources.json（唯一的來源與授權清單）與可讀版 sources.html、static.html 與 static-brief.html（免 JavaScript 版本）
 python -m pipeline validate               # 依資料合約檢查 web/data
@@ -352,7 +352,7 @@ python -m pipeline watch                  # rebuild web/data/watch.json
 python -m pipeline warnings               # rebuild web/data/warnings.json from the data/raw/boca/ fixtures
 python -m pipeline pending --out /tmp/pend   # untranslated digests and travel warnings (see TRANSLATION_GUIDE)
 python -m pipeline pending --out /tmp/pend --only overviews   # after importing translations: only the overview inputs + hashes.json
-python -m pipeline.import_translations review   # translations and AI overviews held by the fact checks (Chinese / CDC notices shown); --accept KEY|ISO --reviewer NAME records a review (reviewing unit: OASIS)
+python -m pipeline.import_translations review   # translations and AI overviews held by the fact checks (Chinese / CDC notices shown); --accept KEY|ISO --reviewer NAME records a review (reviewing unit: OASIS); --out FILE.html|.csv also writes an offline review worksheet (never under web/, accepts nothing)
 python -m pipeline alerts-report --conflicts     # which CDC advisory row applies per disease / place, and why (JSON)
 python -m pipeline static                 # rebuild web/data/sources.json (the single source and licence list) and its readable sources.html, static.html and static-brief.html (no-JavaScript pages)
 python -m pipeline validate && python -m pytest pipeline/tests -q

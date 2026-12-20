@@ -574,6 +574,8 @@ a { color: var(--cyan); }
 .chip-ai-mini { margin: 0; padding: 0 6px; font-size: calc(10px * var(--ts)); color: var(--cyan); border: 1px solid rgba(var(--cyan-rgb), .55); }
 /* #55: AI overview withheld until regenerated (map panel, spotlight) */
 .chip-pending, .chip-ai-mini.chip-pending { color: var(--warn-text); border: 1px dashed var(--warn-text); background: none; box-shadow: none; }
+/* #53: the longer "AI overview awaiting review" chip may wrap instead of pushing the AI section wider than a 320 px screen */
+.psec-ai .chip-pending { white-space: normal; text-align: center; min-width: 0; }
 
 /* ---------- legend ---------- */
 .legend {

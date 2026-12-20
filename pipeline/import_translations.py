@@ -7,6 +7,7 @@ Usage:
   python pipeline/import_translations.py warnings <dir-or-file.json> [--model NAME]
   python pipeline/import_translations.py travelmed <file.json> [--check]
   ... translations | warnings | travelmed ... [--check] [--accept KEY ...]
+  python pipeline/import_translations.py review [--accept KEY --reviewer NAME] [--out worksheet.html|.csv]
 
 translations: JSON list (or a directory of JSON lists) of
   {"hash": <epidemics.content_hash>, "headline_en", "description_en", "summary_zh", "summary_en"}
@@ -214,6 +215,176 @@ def review(conn: sqlite3.Connection, accept=(), reviewer: str = "") -> tuple[lis
     return held_items(conn), list(dict.fromkeys(done))
 
 
+KIND_LABEL = {"digest": ("疫情通報翻譯", "Epidemic notice translation"),
+              "warning": ("外交部旅遊警示翻譯", "MOFA travel-warning translation"),
+              "overview": ("國家 AI 綜合概況", "Country AI overview")}
+FIELD_LABEL = {"headline_en": ("英文標題", "English headline"), "description_en": ("英文內文", "English text"),
+               "summary_en": ("英文短摘要", "English short summary"), "summary_zh": ("中文短摘要", "Chinese short summary"),
+               "en": ("英文", "English"), "overview": ("概況", "Overview")}
+
+
+def _warning_places(conn) -> dict[str, tuple[str, str]]:
+    """{text hash: (country name, BOCA page)} for MOFA travel-warning texts, from the BOCA files on disk."""
+    from pipeline import mofa
+    try:
+        raw = mofa.read_raw()
+        if raw is None:
+            return {}
+        b = mofa.build(raw[0], raw[1], mofa.name_resolver(conn), mofa._mac(),
+                       C.load_json(C.web_data() / "countries.json", {}) or {})
+    except Exception:  # noqa: BLE001 - the worksheet works without the country names
+        return {}
+    out = {}
+    for _kind, zh, _entry, _field, c in mofa._texts(b["countries"]):
+        out.setdefault(mofa.text_hash(zh), (str(c.get("name_zh") or ""), str(c.get("url") or mofa.LIST_URL)))
+    return out
+
+
+def worksheet_items(conn: sqlite3.Connection, items: list[dict] | None = None) -> list[dict]:
+    """Every held item grouped as one entry for a reviewer: kind, CDC notice (title, id, official page), the full
+    Chinese, the full English, the reasons (each in plain Chinese and English, with the fragments to look at) and
+    the command that accepts it (#53 round 5)."""
+    from pipeline.factcheck import explain_note
+    items = held_items(conn) if items is None else items
+    conn.row_factory = sqlite3.Row
+    trans = db.get_translations(conn)
+    places = _warning_places(conn) if any(i["kind"] == "warning" for i in items) else {}
+    out: dict[str, dict] = {}
+    for it in items:
+        key = it["hash"]
+        e = out.get(key)
+        if e is None:
+            e = out[key] = {"kind": it["kind"], "key": key, "title": "", "id": it.get("id") or "", "url": "",
+                            "zh": [], "en": [], "reasons": []}
+            if it["kind"] == "digest":
+                r = conn.execute("SELECT id, headline, description, url FROM epidemics WHERE content_hash=?", (key,)).fetchone()
+                t = trans.get(key) or {}
+                if r:
+                    e.update(title=r["headline"] or "", id=r["id"], url=r["url"] or "")
+                    e["zh"] = [("標題 Headline", r["headline"] or ""), ("內文 Text", r["description"] or "")]
+                e["en"] = [(" ".join(FIELD_LABEL[f]), str(t.get(f) or ""))
+                           for f in ("headline_en", "description_en", "summary_en", "summary_zh")]
+            elif it["kind"] == "warning":
+                name, url = places.get(key, ("", "https://www.boca.gov.tw/sp-trwa-list-1.html"))
+                e.update(title=f"外交部旅遊警示 {name}".strip(), url=url)
+                e["zh"] = [("中文 Chinese", it["zh"])]
+                e["en"] = [("英文 English", it.get("en") or "")]
+            else:
+                geo = C.load_json(C.web_data() / "countries.json", {}) or {}
+                name = geo.get(key, {})
+                rows = X.rows_by_country(X.epidemic_rows(conn, C.window_start())).get(key, [])
+                e.update(title=f"{name.get('zh', key)} {name.get('en', '')} AI 概況 / AI overview".strip(),
+                         url=(rows[0]["url"] or "") if rows else "")
+                e["zh"] = [("AI 中文概況 AI overview (Chinese)", it["zh"])] + [
+                    (f"疾管署通報 CDC notice {r['id']} {r['url'] or ''}".strip(),
+                     f"{r['headline'] or ''}\n{r['description'] or ''}") for r in rows[:12]]
+                e["en"] = [("AI 英文概況 AI overview (English)", it.get("en") or "")]
+        field = FIELD_LABEL.get(it["field"], (it["field"], it["field"]))
+        for n in it["notes"]:
+            zh, en, frags = explain_note(n)
+            e["reasons"].append({"field_zh": field[0], "field_en": field[1], "zh": zh, "en": en, "frags": frags, "raw": n})
+    for e in out.values():
+        e["command"] = (f'python -m pipeline.import_translations review --accept {e["key"]} --reviewer "姓名 / name"')
+    return list(out.values())
+
+
+def _mark(text: str, frags: list[str]) -> str:
+    """Escaped text with the fragments (numbers also with thousands commas: 2746 → 2,746) marked."""
+    import html
+    pats = []
+    for f in sorted({f for f in frags if f}, key=len, reverse=True):
+        if re.fullmatch(r"\d+", f) and len(f) > 3:
+            pats.append(r"(?<![\d.,])" + ",?".join(re.escape(ch) for ch in f) + r"(?![\d])")
+        elif re.fullmatch(r"[\d.]+", f):
+            pats.append(r"(?<![\d.,])" + re.escape(f) + r"(?![\d])")
+        else:
+            pats.append(re.escape(f))
+    if not pats:
+        return html.escape(text)
+    out, last = [], 0
+    for m in re.finditer("|".join(pats), text):
+        out.append(html.escape(text[last:m.start()]) + "<mark>" + html.escape(m.group(0)) + "</mark>")
+        last = m.end()
+    return "".join(out) + html.escape(text[last:])
+
+
+def write_worksheet(path, entries: list[dict]) -> Path:
+    """Write ONE self-contained review worksheet (#53 round 5) for reviewers without database access: an HTML page
+    that opens offline (no scripts, no external files) or, for a .csv path, a CSV with a UTF-8 BOM. Everything is
+    escaped. Never written under web/ (it is not published)."""
+    import csv
+    import html
+    path = Path(path).resolve()
+    web = (ROOT / "web").resolve()
+    if path == web or web in path.parents:
+        raise SystemExit(f"review --out: refusing to write {path} under web/ (the worksheet is not published)")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix.lower() == ".csv":
+        with path.open("w", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["類型 Kind", "鍵 Key", "疾管署通報 Notice", "編號 ID", "原文網址 Official page", "中文原文 Chinese original",
+                        "譯文 Translation", "原因（中文） Reason (Chinese)", "原因（英文） Reason (English)", "接受指令 Accept command"])
+            for e in entries:
+                w.writerow([" / ".join(KIND_LABEL[e["kind"]]), e["key"], e["title"], e["id"], e["url"],
+                            "\n\n".join(f"[{k}]\n{v}" for k, v in e["zh"]), "\n\n".join(f"[{k}]\n{v}" for k, v in e["en"]),
+                            "\n".join(f"{r['field_zh']}：{r['zh']}" for r in e["reasons"]),
+                            "\n".join(f"{r['field_en']}: {r['en']}" for r in e["reasons"]), e["command"]])
+        return path
+    esc = html.escape
+    counts = {k: sum(1 for e in entries if e["kind"] == k) for k in KIND_LABEL}
+    parts = ["<!doctype html><html lang=\"zh-Hant\"><head><meta charset=\"utf-8\">",
+             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">",
+             "<title>譯文人工複核工作表 Review worksheet</title><style>",
+             "body{font:15px/1.6 system-ui,'Noto Sans TC','Microsoft JhengHei',sans-serif;margin:0 auto;max-width:1100px;"
+             "padding:16px;color:#111;background:#fff}h1{font-size:1.4em}h2{font-size:1.1em;margin:0 0 .3em}"
+             "section{border:1px solid #bbb;border-radius:6px;padding:12px 14px;margin:18px 0;page-break-inside:avoid}"
+             ".meta{color:#444;font-size:.9em}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}"
+             "@media(max-width:700px){.cols{grid-template-columns:1fr}}"
+             ".txt{white-space:pre-wrap;border:1px solid #ddd;background:#fafafa;padding:8px;border-radius:4px}"
+             "h3{font-size:.95em;margin:.6em 0 .2em}mark{background:#ffe066;color:#000}"
+             "table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:4px 6px;vertical-align:top;text-align:left}"
+             "code{display:block;white-space:pre-wrap;word-break:break-all;background:#f2f2f2;padding:6px;border-radius:4px}"
+             ".box{font-size:.95em;margin-top:8px}@media print{section{border-color:#888}}</style></head><body>",
+             "<h1>譯文人工複核工作表 · Review worksheet for held translations</h1>",
+             f"<p class=\"meta\">產生時間 Generated {esc(C.iso_ts())} · 疫情通報翻譯 {counts['digest']} · "
+             f"外交部旅遊警示翻譯 {counts['warning']} · AI 綜合概況 {counts['overview']}</p>",
+             "<p>以下每一項都因事實檢查（數字、日期、單位、否定、地點等）與疾管署中文原文不符而暫停發布；網站目前顯示中文原文"
+             "（AI 概況則顯示疾管署公告）。請逐項對照中文原文與譯文，<mark>黃色</mark>標出需要看的片段。判定譯文正確者，"
+             "由維護者執行該項的「接受指令」並填入複核人姓名；判定有誤者請註明，譯文將重新產生。</p>",
+             "<p lang=\"en\">Each item below failed a fact check against Taiwan CDC's Chinese (numbers, dates, units, negation, "
+             "places …) and is not published: the site shows the Chinese original (for an AI overview, the CDC notices). "
+             "Compare the Chinese with the translation; fragments to check are <mark>highlighted</mark>. If the translation is "
+             "right, the maintainer runs the item's accept command with the reviewer's name; if it is wrong, note why and it "
+             "will be translated again.</p>"]
+    if not entries:
+        parts.append("<p><strong>目前沒有待複核項目。 Nothing is held for review.</strong></p>")
+    for i, e in enumerate(entries, 1):
+        frags = [f for r in e["reasons"] for f in r["frags"]]
+        kz, ke = KIND_LABEL[e["kind"]]
+        parts.append(f"<section><h2>{i}. {esc(kz)} · {esc(ke)}</h2>")
+        parts.append(f"<p class=\"meta\">{esc(e['title'])}<br>編號 ID: {esc(e['id'] or e['key'])} · 鍵 Key: {esc(e['key'])}"
+                     + (f"<br>原文網址 Official page: <a href=\"{esc(e['url'])}\">{esc(e['url'])}</a>" if e["url"] else "")
+                     + "</p>")
+        parts.append("<table><tr><th>欄位 Field</th><th>原因 Reason</th></tr>")
+        for r in e["reasons"]:
+            parts.append(f"<tr><td>{esc(r['field_zh'])}<br>{esc(r['field_en'])}</td><td>{esc(r['zh'])}<br>"
+                         f"<span lang=\"en\">{esc(r['en'])}</span></td></tr>")
+        parts.append("</table><div class=\"cols\"><div><h3>中文原文 Chinese original</h3>")
+        for k, v in e["zh"]:
+            parts.append(f"<h3>{esc(k)}</h3><div class=\"txt\">{_mark(v, frags)}</div>")
+        parts.append("</div><div><h3>譯文 Translation</h3>")
+        for k, v in e["en"]:
+            parts.append(f"<h3>{esc(k)}</h3><div class=\"txt\" lang=\"en\">{_mark(v, frags)}</div>")
+        parts.append("</div></div>")
+        parts.append(f"<p class=\"box\">接受指令（判定正確後由維護者執行） Accept command (run by the maintainer once the "
+                     f"item is judged right):<code>{esc(e['command'])}</code></p>")
+        parts.append("<p class=\"box\">判定 Decision：☐ 譯文正確 Translation right　☐ 譯文有誤 Translation wrong　"
+                     "複核人 Reviewer：＿＿＿＿＿＿　備註 Note：＿＿＿＿＿＿＿＿＿＿</p></section>")
+    parts.append("</body></html>")
+    path.write_text("\n".join(parts), encoding="utf-8")
+    return path
+
+
 def import_overviews(conn: sqlite3.Connection, data: dict, model: str,
                      hashes: dict | None = None) -> tuple[int, int, list[str]]:
     """-> (imported, skipped, countries not imported because what the model was given is no longer current).
@@ -296,6 +467,8 @@ def main() -> None:
                     help="translations / warnings / travelmed: import this blocked item anyway after checking it by hand "
                          "(the key printed on its 'blocked:' line: content hash, epidemic id or tm-...); repeatable")
     ap.add_argument("--reviewer", default="", help="who checked the items accepted with --accept (recorded)")
+    ap.add_argument("--out", help="review: also write a review worksheet for reviewers without database access "
+                                  "(.html opens offline; .csv is UTF-8 with BOM); never under web/")
     a = ap.parse_args()
     if a.kind == "review":
         conn = db.connect(a.db)
@@ -304,6 +477,8 @@ def main() -> None:
             print(f"accepted by hand: {h}")
         for it in left:
             print(f"held: {it['hash']} {it['kind']} {it['id']} {it['field']}: {str(it['zh'])[:60]} | {'; '.join(it['notes'])}")
+        if a.out:
+            print(f"review worksheet: {write_worksheet(a.out, worksheet_items(conn, left))}")
         n_ov = len({i["hash"] for i in left if i["kind"] == "overview"})
         print(f"review: {len({i['hash'] for i in left if i['kind'] != 'overview'})} translations held back (Chinese shown), "
               f"accepted now {len(done)}; overviews held back (CDC notices shown): {n_ov}")
