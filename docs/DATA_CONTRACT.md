@@ -233,7 +233,10 @@ Rules:
   only keeps the stored text and hash (not a correction). Two versions of one id in a file: the later `sent` wins, on
   equal times the later `effective`, then the larger content hash, so the choice never depends on row order. A
   stored notice dated inside the file's date range whose id the file no longer has is removed (withdrawn), unless more
-  than 20 (or 5 % of that range) are missing at once, which is treated as a broken download.
+  than 20 (or 5 % of that range) are missing at once, which may be a broken download: those are kept and remembered
+  (`epidemic_missing`, with the download they were first missed in) and removed once a later successful download
+  (another `source_state.fetched_at`; re-loading the same file confirms nothing) still lacks them. Both steps are
+  logged and, on GitHub Actions, shown as a warning annotation on the run.
 - The full text (`description_zh` / `description_en`) is **not** part of this file (it was 61 % of its size and is only needed when an entry is expanded). `has_full` (boolean) is true when either description is non-empty; the text is lazy-loaded from `<details_dir><KEY>.json` (see below). `details_dir` is always `"epidemics/"`, relative to `epidemics.json`.
 - `countries` = split of `ISO3166` by comma, trimmed, upper-cased; empty list for global/regional items. Items whose `areaDesc` starts with `全球` get `countries: []` and `global: true`.
 - When Gemini is unavailable: `headline_en`/`summary_en` (and `description_en` in the details files) = zh text, `summary_zh` = first sentence of description, `ai: false`.
@@ -249,9 +252,13 @@ Rules:
 - An overview that is not current is never published: the entry is the fallback built from the CDC notices, with
   `"ai": false, "pending": true`, and its text starts with 「AI 概況更新中…請以下方疾管署公告為準」 / "AI overview being
   updated… rely on the CDC notices below". `pending` appears only with `ai: false`. `pipeline pending` writes
-  `overviews/hashes.json` (`{ISO2: {hash, at}}`; `pending --only overviews` rewrites only these inputs);
-  `import_overviews` reads it from `<out>/../hashes.json` (or `--hashes`), refuses to import without it, and skips
-  ("changed since pending: ISO …") an overview whose fingerprint is no longer the one written.
+  `overviews/hashes.json` (`{ISO2: {hash, at}}`; `pending --only overviews` rewrites only these inputs), and each
+  input entry carries `"v"` (that same fingerprint), which the written overview must copy back (`{ISO2: {zh, en, v}}`).
+  `import_overviews` reads hashes.json from `<out>/../hashes.json` (or `--hashes`), refuses to import without it, and
+  skips ("changed since pending: ISO …") an overview without `v`, or whose `v`, hashes.json entry and current
+  fingerprint are not one and the same (so an overview written from an earlier `pending` input is refused even after a
+  later `pending` rewrote hashes.json). An imported overview is dated with the day of `at`: importing the same output
+  again changes nothing.
 - Held translations (#53): a stored digest translation that fails the fact checks (`factcheck.digest_checks`:
   numbers, months, units, contact details, polarity, obligation / prohibition words, number-to-place attribution) and
   has no review for that exact text in the database table `translation_reviews` is not published: the item shows

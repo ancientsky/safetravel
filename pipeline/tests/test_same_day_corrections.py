@@ -176,7 +176,7 @@ def test_correction_between_pending_and_import_is_not_imported(root, conn, first
     hashes = {iso: {"hash": gemini._overview_inputs(conn, C.window_start())[iso]["_hash"], "at": "x"}}   # `pending`
     _correct(p, rows, description=rows[0]["description"].replace(SG_OLD, SG_NEW))
     _run()                                            # CDC corrects while the routine writes the overview
-    assert I.import_overviews(conn, {iso: {"zh": "新概況", "en": "New overview"}}, "m", hashes) == (0, 0, [iso])
+    assert I.import_overviews(conn, {iso: {"zh": "新概況", "en": "New overview", "v": hashes[iso]["hash"]}}, "m", hashes) == (0, 0, [iso])
     _run()
     _gone(root, iso)
 
@@ -228,3 +228,59 @@ def test_equal_timestamps_order_of_rows_does_not_change_any_fingerprint(root, co
     assert before == after
     ovs = _epid(root)["overviews"]
     assert ovs["SG"]["ai"] is True and not [k for k, o in ovs.items() if o.get("pending")]
+
+
+# --------------------------------------------------------------------------- round 5: many notices really withdrawn
+def _fetched(conn, at):
+    """What a successful download records (__main__.record_fetch): the time of the last successful fetch."""
+    db.set_source_state(conn, "epidemics", fetched_at=at, attempted_at=at, ok=1)
+
+
+def test_many_notices_really_withdrawn_are_removed_once_a_second_download_confirms(root, conn, first, capsys,
+                                                                                 monkeypatch):
+    """More than WITHDRAWN_MAX notices missing at once is first treated as a broken download (kept). If the NEXT
+    successful download still lacks the same notices, CDC really withdrew them: they are removed and their countries'
+    overviews withdrawn. Re-running on the same downloaded file (offline run, failed download) confirms nothing. Each
+    step is announced in the Actions log."""
+    from pipeline import load
+    p, rows = first
+    sg = rows[0]
+    # 30 notices from the newest part of the file (Singapore's among them), inside the file's date range
+    gone = rows[:30]
+    _write(p, rows[30:])
+    n0 = conn.execute("SELECT COUNT(*) FROM epidemics").fetchone()[0]
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    _fetched(conn, "2026-10-08T11:00:00+08:00")
+    _run()
+    assert conn.execute("SELECT COUNT(*) FROM epidemics").fetchone()[0] == n0          # first time: kept
+    assert "::warning" in capsys.readouterr().out
+    _run()                                                                               # same file again: still kept
+    assert conn.execute("SELECT COUNT(*) FROM epidemics").fetchone()[0] == n0
+    _fetched(conn, "2026-10-08T23:00:00+08:00")                                          # next download, same gaps
+    _run()
+    ids = {r[0] for r in conn.execute("SELECT id FROM epidemics")}
+    assert not ids & {load.epidemic_id(r["web"], C.nfkc(r["headline"]), C.nfkc(r["effective"])) for r in gone}
+    assert "::warning" in capsys.readouterr().out
+    _gone(root, "SG")
+    assert sg["description"] and SG_OLD not in _published(root)
+    # CDC puts them back: they return (and the overview made from exactly them is current again)
+    _write(p, rows)
+    _fetched(conn, "2026-10-09T11:00:00+08:00")
+    _run()
+    assert conn.execute("SELECT COUNT(*) FROM epidemics").fetchone()[0] == n0
+    assert _epid(root)["overviews"]["SG"]["ai"] is True
+
+
+def test_a_broken_download_that_comes_back_whole_removes_nothing(root, conn, first):
+    p, rows = first
+    n0 = conn.execute("SELECT COUNT(*) FROM epidemics").fetchone()[0]
+    _write(p, rows[30:])
+    _fetched(conn, "2026-10-08T11:00:00+08:00")
+    _run()
+    _write(p, rows)                                    # the next download is whole again
+    _fetched(conn, "2026-10-08T23:00:00+08:00")
+    _run()
+    _write(p, rows[30:])                               # a later broken one starts counting afresh
+    _fetched(conn, "2026-10-09T11:00:00+08:00")
+    _run()
+    assert conn.execute("SELECT COUNT(*) FROM epidemics").fetchone()[0] == n0

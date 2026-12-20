@@ -242,7 +242,7 @@ def test_overview_import_then_export_holds_until_reviewed(conn):
     _us(conn)
     v = gemini._overview_inputs(conn, C.window_start())["US"]
     hashes = {"US": {"hash": v["_hash"], "at": "x"}}
-    assert I.import_overviews(conn, {"US": OV_BAD}, "m", hashes)[0] == 1
+    assert I.import_overviews(conn, {"US": {**OV_BAD, "v": v["_hash"]}}, "m", hashes)[0] == 1
     ov = _ov_export(conn)
     assert ov["ai"] is False and ov["pending"] is True and ov["held"] is True
     assert ov["zh"].startswith("AI 概況待人工確認") and ov["en"].startswith("AI overview held for review")
@@ -262,6 +262,6 @@ def test_overview_with_the_right_numbers_is_published(conn):
     from pipeline import common as C, gemini, import_translations as I
     _us(conn)
     v = gemini._overview_inputs(conn, C.window_start())["US"]
-    assert I.import_overviews(conn, {"US": OV_GOOD}, "m", {"US": {"hash": v["_hash"]}})[0] == 1
+    assert I.import_overviews(conn, {"US": {**OV_GOOD, "v": v["_hash"]}}, "m", {"US": {"hash": v["_hash"]}})[0] == 1
     ov = _ov_export(conn)
     assert ov["ai"] is True and "held" not in ov and "pending" not in ov

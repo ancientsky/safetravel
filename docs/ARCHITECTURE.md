@@ -115,7 +115,7 @@ development preview panes. The pages' own CSP allows `frame-src 'self'` only, fo
 4. **Gemini** — `GEMINI_API_KEY` secret, model `GEMINI_MODEL` (default `gemini-3.5-flash`), REST
    `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` with `response_mime_type: application/json` and a JSON schema.
    Jobs: (a) translate epidemic headline+description → English, plus a one-sentence zh and en summary; batched ~15 items/call;
-   (b) per-country 2-year overview (zh + en, ≤ 3 sentences) regenerated only when that country's set of item ids changes;
+   (b) per-country 2-year overview (zh + en, ≤ 3 sentences) regenerated when what the model is given changes (#55, see "AI overview freshness");
    (c) disease names not in `data/manual/diseases.json`.
    Everything is cached in SQLite keyed by content hash; without an API key the pipeline still runs and exports with `*_en` falling back to zh and `ai: false`.
 
@@ -369,8 +369,10 @@ Kiosk page for airport quarantine-station screens; maintenance guide in `docs/SL
   (`export.held_overviews`, review kind `overview` keyed by ISO; the export publishes the fallback with `held: true`).
 - **AI overview freshness** (#55): `export.overview_fingerprint` ("v3:" + the exact model payload of the newest 80
   notices and their `id:content_hash`); a stale overview is published as the CDC fallback with `pending: true`.
-  `pending --only overviews` rewrites only the overview inputs and `overviews/hashes.json`; `import_translations
-  overviews` refuses to import without that file and skips countries changed since. Same-day corrections
+  `pending --only overviews` rewrites only the overview inputs and `overviews/hashes.json`; each input carries its
+  fingerprint as `"v"`, which the written overview copies back; `import_translations overviews` refuses to import
+  without hashes.json or `v` and skips countries whose `v`, hashes.json entry and current fingerprint differ. Too many notices missing at once are kept until the next successful download
+  confirms the withdrawal (`load._drop_withdrawn`, `epidemic_missing`). Same-day corrections
   (round 4): `load.load_epidemics` keeps the stored text when only white space changed, picks one of two versions with
   equal `sent` independently of row order, and removes a notice CDC withdrew (`_drop_withdrawn`, guarded against
   broken downloads); `pipeline/tests/test_same_day_corrections.py` runs load + export twice over a modified CSV and

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import re
 from pathlib import Path
 
@@ -156,24 +157,51 @@ def _same_text(a, b) -> bool:
 WITHDRAWN_MAX = 20  # more notices than this (or than 5 % of the file's date range) missing at once: a broken download
 
 
+def _announce(msg: str) -> None:
+    """A warning a person should see: the log, and on GitHub Actions an annotation on the run's summary page."""
+    C.log.warning("%s", msg)
+    if os.environ.get("GITHUB_ACTIONS"):
+        print(f"::warning title=CDC epidemic notices::{msg}")
+
+
 def _drop_withdrawn(conn, parsed: dict) -> int:
     """Notices CDC took down (#55): a stored notice whose date lies inside the downloaded file's date range but whose id
     the file no longer has is removed, so the site, the overview input and its fingerprint stop showing it. Older
-    notices (before the file's first date) are kept. A file that misses many notices at once is treated as a broken
-    download and nothing is removed (logged)."""
+    notices (before the file's first date) are kept. A file that misses many notices at once may be a broken download:
+    those notices are kept and remembered (epidemic_missing, with the download they were first missed in). When a later
+    successful download (another source_state.fetched_at; re-loading the same file, offline or after a failed
+    download, confirms nothing) still lacks them, CDC really withdrew them and they are removed. Both steps are
+    announced (log + Actions annotation). A notice that comes back is loaded again like any other."""
     if not parsed:
         return 0
     first = min(r["effective"] for r in parsed.values())
     stored = [r[0] for r in conn.execute("SELECT id FROM epidemics WHERE effective >= ?", (first,))]
     gone = [i for i in stored if i not in parsed]
+    known = {r[0]: r[1] for r in conn.execute("SELECT id, first_fetch FROM epidemic_missing")}
+    keep = set(gone)
+    conn.executemany("DELETE FROM epidemic_missing WHERE id=?", [(i,) for i in known if i not in keep])
     if not gone:
         return 0
     if len(gone) > WITHDRAWN_MAX or len(gone) > 0.05 * max(len(stored), 1):
-        C.log.warning("epidemics: %d stored notices missing from the download; not removed (broken file?)", len(gone))
-        return 0
+        fetch = db.get_source_state(conn, "epidemics").get("fetched_at")
+        confirmed = [i for i in gone if i in known and fetch and known[i] != fetch]
+        new = [i for i in gone if i not in known]
+        conn.executemany("INSERT INTO epidemic_missing(id, first_fetch, first_seen) VALUES(?,?,?)",
+                         [(i, fetch, C.iso_ts()) for i in new])
+        if not confirmed:
+            _announce(f"{len(gone)} stored notices are missing from CDC's file; kept for now (broken download?). "
+                      "They are removed if the next successful download still lacks them.")
+            return 0
+        if len(confirmed) < len(gone):
+            _announce(f"{len(gone) - len(confirmed)} more notices are missing from CDC's file; kept until the next "
+                      "successful download confirms it.")
+        gone = confirmed
+        _announce(f"{len(gone)} notices missing from two successive CDC downloads were removed (withdrawn by CDC): "
+                  + " ".join(sorted(gone)[:30]) + (" …" if len(gone) > 30 else ""))
     for i in gone:
         C.log.warning("epidemics: %s is no longer in CDC's file; removed (withdrawn)", i)
     conn.executemany("DELETE FROM epidemics WHERE id=?", [(i,) for i in gone])
+    conn.executemany("DELETE FROM epidemic_missing WHERE id=?", [(i,) for i in gone])
     return len(gone)
 
 
