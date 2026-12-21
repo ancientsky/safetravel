@@ -537,8 +537,7 @@ status, a confirmed set that is not reviewed, a set without owner and a set past
 confirmed, owner OASIS, reviewed by YL on 2026-12-19, review by 2027-01-31 (current, drawn); `irkutsk` is
 `historical` (WHO DON620: never a confirmed outbreak, and over), owner OASIS (archive: opened on request); `urumqi`
 (WHO DON638, 2026-12-20: three laboratory-confirmed MERS cases, one death, in Urumqi; source undetermined) is
-`confirmed`, owner OASIS, review by 2027-01-20, and **not reviewed yet** (`reviewed_by` / `reviewed_on` are the
-maintainer's to fill in): it is listed under 「不列為現況」 and drawn only once they are set.
+`confirmed`, owner OASIS, reviewed by YL on 2026-12-21, review by 2027-01-20 (current, drawn).
 
 **`urumqi` routes.** There is no direct flight between Xinjiang and Taiwan, so the set has two parts: the 18 direct
 international / Hong Kong destinations from URC the report marks 營運中 (not the ones it marks 目前無直飛, 待確認 or
