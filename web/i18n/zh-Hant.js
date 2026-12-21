@@ -63,8 +63,8 @@ export default {
   legend_out: '出境航班',
   legend_in: '入境航班',
   legend_watch: ({ name }) => `疫區航線：${name}直飛`,
-  legend_watch_tpe: '青色航點：與桃園有直航（可能的轉機路徑，不代表疫情已傳到當地）', // #51
-  legend_watch_unknown: '長虛線、空心航點：來源未列班次',
+  legend_watch_tpe: '青色航點、線尾轉青色：與桃園有直航（可能的轉機路徑，不代表疫情已傳到當地）', // #51
+  legend_watch_unknown: '空心航點：來源未列班次（線寬不代表班次）',
   legend_tap_filter: '點選等級可只顯示該等級',
   legend_collapse: '收合圖例',
   legend_expand: '展開圖例',

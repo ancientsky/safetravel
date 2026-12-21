@@ -549,9 +549,9 @@ without a frequency. Other mainland and intra-Xinjiang destinations are not list
 **Routes without a stated frequency** (`monthly: null`). `null` is not `0` (`0` = listed, no scheduled flights now,
 drawn faint). A `null` route is sorted after all others, is not in `totals.monthly`, and is counted in
 `totals.monthly_unknown` (the key is present only when the count is above 0). The page never shows it as 0 flights:
-it is drawn with steady long dashes, a fixed width and a hollow dot, its tooltip says 「來源未列班次」, the menu lists
+it is drawn with a fixed width and a hollow dot, its tooltip says 「來源未列班次」, the menu lists
 it under 「來源未列班次的航點」 with a note that these are not in the monthly total, a country whose routes all lack a
-figure shows 「—」, and the legend adds 「長虛線、空心航點：來源未列班次」. `check_watch` accepts `null`, rejects a
+figure shows 「—」, and the legend adds 「空心航點：來源未列班次（線寬不代表班次）」. `check_watch` accepts `null`, rejects a
 negative figure and checks both totals.
 Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are kept and drawn faint; `null` last); coordinates from `airports.json`, else the set's `coords` override
 (`[lat, lon]`); a route without coordinates is dropped with a warning. To add or retire a watch, add/remove the

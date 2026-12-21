@@ -65,8 +65,8 @@ export default {
   legend_out: 'Departures',
   legend_in: 'Arrivals',
   legend_watch: ({ name }) => `Outbreak routes: direct flights from ${name}`,
-  legend_watch_tpe: 'Cyan stops: direct link to Taoyuan (possible connections, not places the outbreak has reached)', // #51
-  legend_watch_unknown: 'Long dashes, hollow stops: frequency not stated by the source',
+  legend_watch_tpe: 'Cyan stops, lines turning cyan: direct link to Taoyuan (possible connections, not places the outbreak has reached)', // #51
+  legend_watch_unknown: 'Hollow stops: frequency not stated by the source (line width says nothing)',
   legend_tap_filter: 'Tap a level to show only that level',
   legend_collapse: 'Collapse legend',
   legend_expand: 'Expand legend',

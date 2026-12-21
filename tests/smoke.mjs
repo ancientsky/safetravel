@@ -412,6 +412,8 @@ async function run(browser) {
     const open = await read();
     assert(open.arcs > 0 && open.grey === open.arcs && /^歷史事件（非現況）/.test(open.sub) && /歷史事件（非現況）/.test(open.legend), `opened ${JSON.stringify(open)}`);
     assert(!/irkutsk/.test(open.stored), `archive remembered: ${open.stored}`);
+    // a past event is still: no light runs along its lines
+    assert(await pw.evaluate(() => !window.__safetravel.watch.comets.running()), 'the light runs on an archived event');
     const meta = await pw.$eval('[data-testid="watch-menu"] .wt-set.is-archive .wt-meta', (n) => n.textContent);
     assert(/確認程度：歷史事件/.test(meta) && /負責人：OASIS/.test(meta), `meta ${meta}`);
     // 4. after a reload it is off again
@@ -473,8 +475,12 @@ async function run(browser) {
       const un = dests.filter((g) => g.classList.contains('is-unknown'));
       return {
         unknownArcs: document.querySelectorAll('.watch-layer .wt-arc.is-unknown').length, idleArcs: document.querySelectorAll('.watch-layer .wt-arc.is-idle').length,
-        dash: getComputedStyle(document.querySelector('.watch-layer .wt-arc.is-unknown')).strokeDasharray,
-        anim: getComputedStyle(document.querySelector('.watch-layer .wt-arc.is-unknown')).animationName,
+        solid: [...document.querySelectorAll('.watch-layer .wt-arc')].every((a) => getComputedStyle(a).strokeDasharray === 'none'),
+        hollow: un.every((g) => { const c = getComputedStyle(g.querySelector('.wt-dot')); return c.fill !== c.stroke; }),
+        turned: [...document.querySelectorAll('.watch-layer .wt-arc.is-tpe')].every((a) => { const id = /#([\w-]+)/.exec(a.style.stroke)?.[1]; return !!id && !!document.getElementById(id); }),
+        plain: [...document.querySelectorAll('.watch-layer .wt-arc:not(.is-tpe)')].every((a) => !a.style.stroke),
+        light: window.__safetravel.watch.comets.running() && window.__safetravel.watch.comets.live(),
+        flights: +getComputedStyle(document.querySelector('.flights-canvas')).opacity,
         radii: [...new Set(un.map((g) => g.querySelector('.wt-dot').getAttribute('r')))].join(),
         widths: [...new Set([...document.querySelectorAll('.watch-layer .wt-arc.is-unknown')].map((a) => a.style.strokeWidth))].join(),
         tpe: dests.filter((g) => g.classList.contains('is-tpe')).map((g) => g.querySelector('.wt-label').textContent).sort().join(),
@@ -483,10 +489,15 @@ async function run(browser) {
       };
     });
     assert(map.unknownArcs === 18 && map.idleArcs === 0, `unknown ${map.unknownArcs} idle ${map.idleArcs}`);
-    assert(/^6px,? 4px$/.test(map.dash) && map.anim === 'none' && map.radii === '3.2' && map.widths === '1.4', `unknown style ${JSON.stringify(map)}`);
-    assert(/長虛線、空心航點：來源未列班次/.test(map.legend), `legend ${map.legend}`);
+    assert(map.solid && map.hollow && map.radii === '3.2' && map.widths === '2.4', `unknown style ${JSON.stringify(map)}`);
+    // set apart from the Taiwan flights: the light runs, lines to a TPE-linked stop turn cyan, the flights canvas is dimmed
+    assert(map.light > 0 && map.turned && map.plain && map.flights <= 0.3, `route look ${JSON.stringify(map)}`);
+    assert(/空心航點：來源未列班次/.test(map.legend), `legend ${map.legend}`);
     assert(map.hubClear && map.under === 0, `network under the corner card: hubClear ${map.hubClear}, ${map.under} stops under it`);
     assert(/HKG/.test(map.tpe), `cyan stops ${map.tpe}`); // cyan = a TPE route in today's flight data; Hong Kong always is
+    // reduced motion: the light stops, the lines stay
+    await pw.emulateMedia({ reducedMotion: 'reduce' });
+    await pw.waitForFunction(() => !window.__safetravel.watch.comets.running() && document.querySelectorAll('.watch-layer .wt-arc').length === 36, null, { timeout: 5000 });
     // tooltip of a mainland stop: "not stated", never a number
     await pw.locator('.watch-layer .wt-dest.is-unknown').first().dispatchEvent('pointerenter', { clientX: 400, clientY: 400 });
     const tip = await pw.evaluate(() => document.querySelector('.wt-tip-n')?.textContent || '');
@@ -521,7 +532,7 @@ async function run(browser) {
     assert(/36 direct destinations/.test(hint) && /18 with a stated frequency/.test(hint) && /342 flights a month/.test(hint), `hint "${hint}"`);
     assert(!errs.length, errs[0]);
     await ctx.close();
-    return `before review: listed, not drawn; reviewed: 36 arcs, 18 "not stated" (dashes ${map.dash}, hollow), totals ${menu.stats}, mainland "—", hub clear of the card; cyan: ${map.tpe}`;
+    return `before review: listed, not drawn; reviewed: 36 arcs, 18 "not stated" (hollow stops), light running, totals ${menu.stats}, mainland "—", hub clear of the card; cyan: ${map.tpe}`;
   });
 
   await check('outbreak route watch: unconfirmed / unreviewed never current, owner + reviewer shown, lapses at Taipei midnight while open, transit ≠ spread (#51)', async () => {

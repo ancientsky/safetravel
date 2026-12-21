@@ -322,10 +322,16 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   and the slides' `verified_on` in validate.
 - **Outbreak route watch: frequency not stated** (`js/watch.js` `known()`): a route's `monthly` is a number or `null`
   (the source lists the destination without a frequency; `pipeline/watch.py` `_monthly()` also converts a weekly
-  figure). `null` is never shown as 0: `.is-unknown` arcs (steady long dashes, fixed width) and hollow dots,
+  figure). `null` is never shown as 0: `.is-unknown` arcs (fixed width) and hollow dots,
   `watch_tip_unknown` in the tooltip, `watch_unknown` list + `watch_unknown_note` in the menu, 「—」 for a country
   without any figure, `watch_hint_part` on the closed card and `legend_watch_unknown` in the legend
   (`legendItems()[].unknown`). Used by `urumqi` (mainland transfer points for Taiwan).
+- **Outbreak route watch look**: thick translucent lines in `--watch` (amber) on a dark / pale edge (`.wt-case`), so they
+  stay readable on the orange of a Level 2 country and do not look like the thin cyan Taiwan flights, which are dimmed
+  (`body.watch-on .flights-canvas`). A line to a stop with a TPE link turns to `--cyan` (an SVG gradient per route). The
+  light along the lines (`createComets()`) is a separate canvas between the lines and the stops / names: at most 5 at
+  once, every route in turn (direction only, not flight counts), 30 fps, none on idle or archived routes, none under
+  `prefers-reduced-motion`, no frame loop while nothing is drawn. An archived event stays grey, dotted and still.
 - **Outbreak route watch fit** (`fitTo()`): on desktop the right padding is the widest of the open menu and the
   spotlight card (`#spotlight`, when it sits in the right half), so a hub in the east is not zoomed to under the card.
 - **Multi-country news** (#58, m.html country card only): `excerptOf()` shows `epidemics/<ISO>.json` `excerpt` (verbatim
