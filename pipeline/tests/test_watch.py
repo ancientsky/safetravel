@@ -152,3 +152,63 @@ def test_validate_review_fields():
     v = VAL.V()
     VAL.check_watch(v, {"sets": [{k: x for k, x in ok.items() if k != "status"}]}, today="2026-12-19")
     assert v.errors == [] and any("no status" in w for w in v.warnings)
+
+
+def test_weekly_figures_are_converted_and_a_missing_frequency_stays_unknown(tmp_path):
+    """A source that states weekly frequencies: monthly = weekly x 30 / 7, rounded half up. A route with no figure at
+    all is kept with monthly None (not stated), which is not 0 (listed, no scheduled flights): it sorts last, is not
+    in the monthly total and is counted in totals.monthly_unknown."""
+    wdir = tmp_path / "watch"
+    wdir.mkdir()
+    (wdir / "x.csv").write_text("City,Code,Country,Flights_Per_Week,Flights_Per_Month,City_zh\n"
+                                "A,AAA,Russia,14,,甲\nB,BBB,Russia,1,,乙\nC,CCC,Russia,,,丙\nD,DDD,Russia,,0,丁\n"
+                                "E,EEE,Russia,3,20,戊\nF,FFF,Russia,6,,己\n", encoding="utf-8")
+    (wdir / "x.json").write_text(json.dumps({"id": "x", "hub": "IKT", "routes": "x.csv", "countries": {"Russia": "RU"},
+                                             "coords": {k: [52.0, 104.0] for k in ("IKT", "AAA", "BBB", "CCC", "DDD", "EEE", "FFF")}}),
+                                 encoding="utf-8")
+    s = W.build(tmp_path, wdir)["sets"][0]
+    by = {r["iata"]: r["monthly"] for r in s["routes"]}
+    assert by == {"AAA": 60, "BBB": 4, "CCC": None, "DDD": 0, "EEE": 20, "FFF": 26}  # a stated monthly figure wins
+    assert [r["iata"] for r in s["routes"]] == ["AAA", "FFF", "EEE", "BBB", "DDD", "CCC"]  # unknown last, after idle
+    assert s["totals"] == {"destinations": 6, "monthly": 110, "countries": 1, "monthly_unknown": 1}
+    v = VAL.V()
+    VAL.check_watch(v, {"sets": [{**s, "title_zh": "t", "title_en": "t", "reason_zh": "r", "reason_en": "r", "source_zh": "s",
+                                  "source_en": "s", "hub_zh": "h", "hub_en": "h"}]}, today="2026-12-21")
+    assert v.errors == [], v.errors
+    for patch in ({"monthly": 110}, {"monthly": 110, "monthly_unknown": 2}, {"monthly": 111, "monthly_unknown": 1}):
+        v = VAL.V()
+        VAL.check_watch(v, {"sets": [{**s, "totals": {"destinations": 6, "countries": 1, **patch}}]}, today="2026-12-21")
+        assert any("totals do not match" in e for e in v.errors), (patch, v.errors)
+    v = VAL.V()
+    neg = {**s, "routes": [{**s["routes"][0], "monthly": -1}, *s["routes"][1:]]}
+    VAL.check_watch(v, {"sets": [neg]}, today="2026-12-21")
+    assert any("negative" in e for e in v.errors)
+
+
+def test_build_urumqi(tmp_path):
+    """Urumqi (WHO DON638, MERS): the report's 18 operating direct international / Hong Kong destinations with the
+    frequency it states, plus the mainland transfer points for Taiwan (the cross-strait scheduled points and Xi'an),
+    for which the report gives no frequency. Nothing is invented: who reviewed it and when stay as the maintainer
+    wrote them."""
+    (tmp_path / "airports.json").write_text((W.C.web_data() / "airports.json").read_text(encoding="utf-8"), encoding="utf-8")
+    s = next(x for x in W.build(tmp_path)["sets"] if x["id"] == "urumqi")
+    by = {r["iata"]: r for r in s["routes"]}
+    assert s["hub"] == {"iata": "URC", "country": "CN", "lat": 43.9071, "lon": 87.4742}
+    assert s["totals"] == {"destinations": 36, "monthly": 342, "countries": 15, "monthly_unknown": 18}
+    known = {k: r["monthly"] for k, r in by.items() if r["monthly"] is not None}
+    assert known == {"ALA": 60, "NQZ": 30, "TAS": 30, "SVO": 30, "FRU": 26, "DYU": 21, "HKG": 21, "TBS": 21, "ASB": 17, "GYD": 17,
+                     "CIT": 13, "ISB": 13, "EVN": 13, "IST": 9, "FRA": 9, "SCO": 4, "OSS": 4, "KBL": 4}
+    mainland = {k for k, r in by.items() if r["monthly"] is None}
+    assert mainland == {"PEK", "PKX", "PVG", "SHA", "XMN", "CTU", "TFU", "SZX", "CAN", "NKG", "CKG", "HGH", "FOC", "TAO", "WUH",
+                        "NGB", "CGO", "XIY"}
+    assert all(by[k]["country"] == "CN" for k in mainland) and by["HKG"]["country"] == "HK" and by["NQZ"]["country"] == "KZ"
+    assert by["NQZ"]["lat"] == 51.0222 and by["TAO"]["lon"] == 120.0883  # overrides: NQZ not in airports.json, TAO moved
+    assert not {"TPE", "KHH", "DXB", "RUH", "IKA", "ICN", "MFM"} & set(by)  # no direct flight / unconfirmed / via a stop
+    assert s["routes"][0]["iata"] == "ALA" and all(r["monthly"] is None for r in s["routes"][18:])
+    assert s["status"] == "confirmed" and s["outbreak_url"].endswith("/2026-DON638") and s["outbreak_as_of"] == "2026-12-20"
+    assert "source_url" not in s and "MERS" in s["reason_zh"] and "MERS" in s["reason_en"]
+    src = json.loads((W.C.ROOT / "data" / "manual" / "watch" / "urumqi.json").read_text(encoding="utf-8"))
+    assert (s["reviewed_by"], s["reviewed_on"]) == (src["reviewed_by"], src["reviewed_on"])
+    v = VAL.V()
+    VAL.check_watch(v, {"sets": [s]})
+    assert v.errors == [], v.errors

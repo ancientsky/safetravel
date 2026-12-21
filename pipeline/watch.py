@@ -5,6 +5,9 @@
 Input:  data/manual/watch/<id>.json (hub, titles, reason, route source, outbreak source + review date, confirmation
         status, owner, reviewer + review day, country map, coordinate overrides)
         + the routes CSV it names (Country, City_Airport|City, IATA|Code, Monthly_Flights|Flights_Per_Month[, City_zh]);
+        a source that states weekly frequencies uses Weekly_Flights|Flights_Per_Week instead (converted: x 30 / 7,
+        rounded); a route with neither figure is kept with "monthly": null (frequency not stated by the source),
+        which is not the same as 0 (listed, no scheduled flights).
         optional "notes" {IATA: {zh, en}} flag destinations (e.g. a reported exported case).
 Output: web/data/watch.json (contract in docs/DATA_CONTRACT.md). Coordinates come from web/data/airports.json,
         then the set's own "coords" overrides; a route without coordinates is dropped and reported.
@@ -21,7 +24,7 @@ from . import common as C
 WATCH_DIR = C.ROOT / "data" / "manual" / "watch"
 # accepted spellings of the CSV columns (lists are pasted from different sources)
 COLS = {"iata": ("IATA", "Code"), "city": ("City_Airport", "City"), "monthly": ("Monthly_Flights", "Flights_Per_Month"),
-        "country": ("Country",), "city_zh": ("City_zh",)}
+        "weekly": ("Weekly_Flights", "Flights_Per_Week"), "country": ("Country",), "city_zh": ("City_zh",)}
 TEXT_KEYS = ("title_zh", "title_en", "reason_zh", "reason_en", "source_zh", "source_en", "hub_zh", "hub_en",
              "outbreak_source_zh", "outbreak_source_en", "owner_zh", "owner_en", "reviewed_by")
 # where the outbreak itself is verified (separate from the route list source) and when the reason must be re-checked;
@@ -38,6 +41,17 @@ DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 def _col(row: dict, key: str) -> str:
     return next((C.nfkc(row[c]).strip() for c in COLS[key] if row.get(c) not in (None, "")), "")
+
+
+def _monthly(row: dict) -> int | None:
+    """Flights per month: the stated monthly figure, else the weekly one x 30 / 7 (rounded half up), else None
+    (the source lists the route without a frequency)."""
+    m, w = _col(row, "monthly"), _col(row, "weekly")
+    if m:
+        return int(float(m))
+    if w:
+        return int(float(w) * 30 / 7 + 0.5)
+    return None
 
 
 def _routes(path: Path, countries: dict, coords: dict, airports: dict, notes: dict) -> tuple[list[dict], list[str]]:
@@ -60,13 +74,14 @@ def _routes(path: Path, countries: dict, coords: dict, airports: dict, notes: di
                 "city_zh": _col(row, "city_zh") or city or iata,
                 "country": countries.get(_col(row, "country")) or ap.get("country") or "",
                 "lat": round(float(lat), 4), "lon": round(float(lon), 4),
-                "monthly": int(float(_col(row, "monthly") or 0)),
+                "monthly": _monthly(row),
             }
             note = notes.get(iata)
             if note:
                 r["note_zh"], r["note_en"] = C.nfkc(note.get("zh", "")), C.nfkc(note.get("en", ""))
             out.append(r)
-    out.sort(key=lambda r: (-r["monthly"], r["iata"]))
+    # busiest first; routes without a stated frequency last
+    out.sort(key=lambda r: (r["monthly"] is None, -(r["monthly"] or 0), r["iata"]))
     return out, missing
 
 
@@ -79,6 +94,7 @@ def build_set(spec: dict, base: Path, airports: dict) -> dict:
     routes, missing = _routes(base / spec["routes"], spec.get("countries") or {}, coords, airports, notes)
     if missing:
         C.log.warning("watch %s: no coordinates for %s (dropped)", spec["id"], ", ".join(missing))
+    unknown = sum(1 for r in routes if r["monthly"] is None)
     url = str(spec.get("source_url") or "")
     ourl = str(spec.get("outbreak_url") or "")
     days = {}
@@ -102,8 +118,10 @@ def build_set(spec: dict, base: Path, airports: dict) -> dict:
            "hub": {"iata": hub, "country": spec.get("hub_country") or ap.get("country", ""),
                    "lat": round(float(hlat), 4), "lon": round(float(hlon), 4)},
            "routes": routes,
-           "totals": {"destinations": len(routes), "monthly": sum(r["monthly"] for r in routes),
-                      "countries": len({r["country"] for r in routes if r["country"]})}}
+           "totals": {"destinations": len(routes), "monthly": sum(r["monthly"] or 0 for r in routes),
+                      "countries": len({r["country"] for r in routes if r["country"]}),
+                      # routes the source lists without a frequency: not in "monthly" (key present only when any)
+                      **({"monthly_unknown": unknown} if unknown else {})}}
     return doc
 
 
@@ -125,6 +143,7 @@ def main(argv=None) -> int:
     doc = build()
     for s in doc["sets"]:
         t = s["totals"]
-        print(f"watch {s['id']}: hub {s['hub']['iata']}, {t['destinations']} destinations, {t['monthly']} flights/month, "
+        print(f"watch {s['id']}: hub {s['hub']['iata']}, {t['destinations']} destinations, {t['monthly']} flights/month"
+              f"{' (' + str(t['monthly_unknown']) + ' without a stated frequency)' if t.get('monthly_unknown') else ''}, "
               f"{t['countries']} countries")
     return 0

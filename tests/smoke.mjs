@@ -432,6 +432,98 @@ async function run(browser) {
     return `remembered id dropped; opened by hand: ${open.arcs} grey arcs, labelled, not stored; off after reload; ?watch= link opens it (en label)`;
   });
 
+  // 10c-2. Urumqi (MERS, WHO DON638): as shipped it is confirmed but not reviewed, so it is listed and not drawn.
+  // Once reviewed (stubbed here; the reviewer and date are the maintainer's to fill in) the network is drawn: the
+  // mainland transfer points, for which the route report states no frequency, are never shown as 0 flights.
+  await check('outbreak route watch Urumqi: not drawn before review; reviewed: routes without a stated frequency are marked as such, not as 0 flights, and stay clear of the corner card', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 1500, height: 950 } });
+    const pw = await ctx.newPage();
+    const errs = [];
+    pw.on('pageerror', (e) => errs.push(e.message));
+    let reviewed = false;
+    await pw.route('**/data/watch.json*', async (r) => {
+      const res = await r.fetch();
+      const d = await res.json();
+      const u = d.sets.find((s) => s.id === 'urumqi');
+      if (!u) throw new Error('watch.json has no urumqi set');
+      Object.assign(u, reviewed ? { reviewed_by: 'A Reviewer', reviewed_on: '2026-12-21', review_by: '2999-12-31' } : { reviewed_by: '', reviewed_on: '' });
+      await r.fulfill({ response: res, json: d });
+    });
+    const u = new URL(BASE_URL);
+    u.search = '?watch=urumqi';
+    await pw.goto(u.href, { waitUntil: 'load' });
+    await pw.waitForSelector('[data-testid="watch-menu"]:not([hidden]) .wt-set[data-standing="unreviewed"]', { timeout: 30000 });
+    const before = await pw.evaluate(() => {
+      const sec = [...document.querySelectorAll('[data-testid="watch-menu"] .wt-set')].find((n) => n.querySelector('[data-set="urumqi"]'));
+      return { arcs: document.querySelectorAll('.watch-layer:not([hidden]) .wt-arc').length, drawn: window.__safetravel.watch.drawn(),
+        disabled: sec.querySelector('.wt-switch').disabled, tag: sec.querySelector('.wt-review')?.textContent || '', text: sec.innerText,
+        olink: sec.querySelector('.wt-osrc a')?.href || '' };
+    });
+    assert(!before.arcs && !before.drawn.length && before.disabled && before.tag === '待審查', `drawn before review ${JSON.stringify(before)}`);
+    assert(/MERS/.test(before.text) && /確診 3 例/.test(before.text) && /尚未審查/.test(before.text) && /who\.int\/.*DON638/.test(before.olink), `unreviewed card ${JSON.stringify(before)}`);
+    reviewed = true;
+    await pw.goto(u.href, { waitUntil: 'load' });
+    await pw.waitForFunction(() => window.__safetravel?.watch?.drawn().includes('urumqi') && document.querySelectorAll('.watch-layer:not([hidden]) .wt-arc').length === 36, null, { timeout: 30000, polling: 250 });
+    await pw.waitForTimeout(2200); // the fit animation
+    const map = await pw.evaluate(() => {
+      const spot = document.querySelector('#spotlight').getBoundingClientRect();
+      const hub = document.querySelector('.watch-layer .wt-hub-dot').getBoundingClientRect();
+      const dests = [...document.querySelectorAll('.watch-layer .wt-dest')];
+      const under = dests.filter((g) => { const b = g.querySelector('.wt-dot').getBoundingClientRect(); const x = b.x + b.width / 2; const y = b.y + b.height / 2; return x > spot.left && y > spot.top && y < spot.bottom; }).length;
+      const un = dests.filter((g) => g.classList.contains('is-unknown'));
+      return {
+        unknownArcs: document.querySelectorAll('.watch-layer .wt-arc.is-unknown').length, idleArcs: document.querySelectorAll('.watch-layer .wt-arc.is-idle').length,
+        dash: getComputedStyle(document.querySelector('.watch-layer .wt-arc.is-unknown')).strokeDasharray,
+        anim: getComputedStyle(document.querySelector('.watch-layer .wt-arc.is-unknown')).animationName,
+        radii: [...new Set(un.map((g) => g.querySelector('.wt-dot').getAttribute('r')))].join(),
+        widths: [...new Set([...document.querySelectorAll('.watch-layer .wt-arc.is-unknown')].map((a) => a.style.strokeWidth))].join(),
+        tpe: dests.filter((g) => g.classList.contains('is-tpe')).map((g) => g.querySelector('.wt-label').textContent).sort().join(),
+        hubClear: hub.x + hub.width / 2 < spot.left, under,
+        legend: document.querySelector('[data-testid="legend-watch-unknown"]')?.textContent || '',
+      };
+    });
+    assert(map.unknownArcs === 18 && map.idleArcs === 0, `unknown ${map.unknownArcs} idle ${map.idleArcs}`);
+    assert(/^6px,? 4px$/.test(map.dash) && map.anim === 'none' && map.radii === '3.2' && map.widths === '1.4', `unknown style ${JSON.stringify(map)}`);
+    assert(/長虛線、空心航點：來源未列班次/.test(map.legend), `legend ${map.legend}`);
+    assert(map.hubClear && map.under === 0, `network under the corner card: hubClear ${map.hubClear}, ${map.under} stops under it`);
+    assert(/HKG/.test(map.tpe), `cyan stops ${map.tpe}`); // cyan = a TPE route in today's flight data; Hong Kong always is
+    // tooltip of a mainland stop: "not stated", never a number
+    await pw.locator('.watch-layer .wt-dest.is-unknown').first().dispatchEvent('pointerenter', { clientX: 400, clientY: 400 });
+    const tip = await pw.evaluate(() => document.querySelector('.wt-tip-n')?.textContent || '');
+    assert(tip === '來源未列班次', `tooltip "${tip}"`);
+    // menu: totals count only the stated figures and say so
+    await pw.evaluate(() => document.querySelector('[data-testid="watch-toggle"]').click());
+    await pw.waitForSelector('[data-testid="watch-menu"]:not([hidden]) [data-testid="watch-unknown"]', { timeout: 8000 });
+    const menu = await pw.evaluate(() => {
+      const sec = [...document.querySelectorAll('[data-testid="watch-menu"] .wt-set')].find((n) => n.querySelector('[data-set="urumqi"]'));
+      const chips = [...sec.querySelectorAll('.wt-chips')][0];
+      return { stats: [...sec.querySelectorAll('.wt-stats dd')].map((n) => n.textContent).join('/'),
+        note: sec.querySelector('[data-testid="watch-unknown-note"]')?.textContent || '',
+        cn: [...chips.querySelectorAll('li')].map((li) => li.textContent.replace(/\s+/g, ' ').trim()).filter((x) => /中國/.test(x)).join(),
+        last: chips.querySelector('li:last-child').textContent.replace(/\s+/g, ' ').trim(),
+        unknown: [...sec.querySelectorAll('[data-testid="watch-unknown"] li b')].map((n) => n.textContent).sort().join(),
+        idle: sec.querySelectorAll('.wt-chips-idle li').length, top: sec.querySelector('.wt-top li')?.textContent.replace(/\s+/g, ' ').trim() || '',
+        src: sec.querySelector('.wt-foot .wt-src:last-child')?.textContent || '', srcLink: !!sec.querySelector('.wt-foot .wt-src:last-child a') };
+    });
+    assert(menu.stats === '36/342/15' && /18 個航點來源未列班次，未計入每月航班/.test(menu.note), `stats ${JSON.stringify(menu)}`);
+    assert(/—$/.test(menu.cn) && !/\d/.test(menu.cn) && menu.last === menu.cn, `mainland chip "${menu.cn}" (last "${menu.last}")`);
+    assert(menu.unknown === 'CAN,CGO,CKG,CTU,FOC,HGH,NGB,NKG,PEK,PKX,PVG,SHA,SZX,TAO,TFU,WUH,XIY,XMN' && menu.idle === 0, `unknown list ${menu.unknown} idle ${menu.idle}`);
+    assert(/阿拉木圖 ALA.*60 班／月/.test(menu.top), `top "${menu.top}"`);
+    assert(/新疆機場與直飛航線報告/.test(menu.src) && /換算/.test(menu.src) && /2026-12-21/.test(menu.src) && !menu.srcLink, `route source ${JSON.stringify(menu)}`);
+    // closed card (English): the hint says how many stops the monthly figure covers
+    await pw.evaluate(() => window.__safetravel.watch.toggle('urumqi'));
+    u.search = '?lang=en';
+    await pw.goto(u.href, { waitUntil: 'load' });
+    await pw.waitForFunction(() => !!window.__safetravel?.watch, null, { timeout: 30000 });
+    await pw.evaluate(() => { localStorage.removeItem('safetravel.watch'); document.querySelector('[data-testid="watch-toggle"]').click(); });
+    await pw.waitForSelector('[data-testid="watch-menu"]:not([hidden]) .wt-set', { timeout: 15000 });
+    const hint = await pw.evaluate(() => [...document.querySelectorAll('[data-testid="watch-menu"] .wt-set')].find((n) => n.querySelector('[data-set="urumqi"]'))?.querySelector('.wt-hint')?.textContent || '');
+    assert(/36 direct destinations/.test(hint) && /18 with a stated frequency/.test(hint) && /342 flights a month/.test(hint), `hint "${hint}"`);
+    assert(!errs.length, errs[0]);
+    await ctx.close();
+    return `before review: listed, not drawn; reviewed: 36 arcs, 18 "not stated" (dashes ${map.dash}, hollow), totals ${menu.stats}, mainland "—", hub clear of the card; cyan: ${map.tpe}`;
+  });
+
   await check('outbreak route watch: unconfirmed / unreviewed never current, owner + reviewer shown, lapses at Taipei midnight while open, transit ≠ spread (#51)', async () => {
     const out = [];
     const stub = (fn) => async (r) => {
@@ -3067,6 +3159,15 @@ async function run(browser) {
     await pr.click(sw);
     const flipped = await pr.evaluate(() => [document.querySelector('[data-testid="panel-autoscroll"]').getAttribute('aria-checked'), document.querySelector('[data-testid="spotlight-autoscroll"]').getAttribute('aria-checked')]);
     await pr.click(sw);
+    // the pill's label is centred by the line box of the fonts actually used (line-height: normal): a fixed 1em line
+    // box sat Chinese text above centre wherever the Latin font and the CJK fallback have different metrics
+    const pill = await pr.evaluate(() => {
+      const btn = document.querySelector('[data-testid="panel-compact"]');
+      const s = btn.querySelector('span').getBoundingClientRect();
+      const r = btn.getBoundingClientRect();
+      return { lh: getComputedStyle(btn).lineHeight, off: +((s.top + s.height / 2) - (r.top + r.height / 2)).toFixed(2) };
+    });
+    assert(pill.lh === 'normal' && Math.abs(pill.off) < 0.6, `compact button label not centred ${JSON.stringify(pill)}`);
     await pr.click('[data-testid="panel-compact"]');
     await pr.waitForFunction(() => document.querySelector('#panel').hidden, null, { timeout: 3000 });
     await pr.evaluate(() => window.__safetravel.spotlight.next());

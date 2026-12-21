@@ -1,0 +1,36 @@
+{
+  "id": "urumqi",
+  "hub": "URC",
+  "hub_zh": "烏魯木齊",
+  "hub_en": "Urumqi",
+  "hub_country": "CN",
+  "title_zh": "烏魯木齊國際及香港直飛航線、兩岸轉機航點",
+  "title_en": "Direct international and Hong Kong flights from Urumqi, with the mainland transfer points for Taiwan",
+  "reason_zh": "中東呼吸症候群（MERS）確診 3 例、其中 1 例死亡；感染來源未明，目前未發現續發病例",
+  "reason_en": "MERS: 3 laboratory-confirmed cases (1 death); source of infection undetermined, no secondary cases identified so far",
+  "as_of": "2026-12-21",
+  "outbreak_source_zh": "WHO 疾病爆發新聞 DON638（中東呼吸症候群－中國）",
+  "outbreak_source_en": "WHO Disease Outbreak News DON638 (Middle East respiratory syndrome – China)",
+  "outbreak_url": "https://www.who.int/emergencies/disease-outbreak-news/item/2026-DON638",
+  "outbreak_as_of": "2026-12-20",
+  "review_by": "2027-01-20",
+  "status": "confirmed",
+  "_status_note": "WHO DON638 (2026-12-20): on 2026-12-18 China notified WHO of three laboratory-confirmed MERS-CoV cases, including one death, in Urumqi, Xinjiang; no travel outside Urumqi in the 14 days before onset, no known contact with cases, camels or camel products; sources of infection undetermined; 367 contacts identified, no secondary cases identified so far, investigations ongoing. Drawn as current only once reviewed_by (a named person) and reviewed_on (YYYY-MM-DD) are filled in after checking the latest WHO / Taiwan CDC report.",
+  "_routes_note": "Routes from the report 新疆機場與直飛航線報告 (data date 2026-12-21, winter-spring 2026/27 season). Rows 1-18: every direct international / Hong Kong destination from URC the report marks 營運中 (not the destinations it marks 目前無直飛, 待確認 or 經停). Flights_Per_Week is the report's stated frequency (Reported_Frequency keeps its wording); where it gives a range or days per week, the lower bound. Rows 19-36: there is no direct flight between Xinjiang and Taiwan, so the list adds the mainland airports of the 15 cross-strait scheduled points the report names as transfer points, plus Xi'an (the report's hub outside that list). The report takes these domestic routes from public destination tables without a frequency, so they carry none (monthly: null). Other domestic destinations (the rest of mainland China, inside Xinjiang) are not listed.",
+  "owner_zh": "OASIS",
+  "owner_en": "OASIS",
+  "reviewed_by": "",
+  "reviewed_on": "",
+  "source_zh": "新疆機場與直飛航線報告（2026/27 冬春航季）：烏魯木齊 URC 營運中的國際、香港直飛航點，另列兩岸定期航班航點與西安（臺灣無新疆直飛，須經這些航點或香港轉機）；每月班次由報告的每週班次換算，區間取下限；大陸航點報告未列班次；不含其他大陸及疆內航點",
+  "source_en": "Xinjiang airports and direct routes report (winter–spring 2026/27 season): operating direct international and Hong Kong destinations from Urumqi URC, plus the cross-strait scheduled points and Xi'an (there is no direct Xinjiang–Taiwan flight; travellers transfer at these points or in Hong Kong); monthly figures are converted from the report's weekly frequencies, lower bound of a range; the report gives no frequency for the mainland points; other mainland and intra-Xinjiang destinations are not listed",
+  "routes": "urumqi_routes.csv",
+  "countries": {
+    "Kazakhstan": "KZ", "Uzbekistan": "UZ", "Kyrgyzstan": "KG", "Tajikistan": "TJ", "Turkmenistan": "TM", "Türkiye": "TR",
+    "Pakistan": "PK", "Afghanistan": "AF", "Russia": "RU", "Germany": "DE", "Georgia": "GE", "Azerbaijan": "AZ",
+    "Armenia": "AM", "Hong Kong": "HK", "China": "CN"
+  },
+  "coords": {
+    "NQZ": [51.0222, 71.4669],
+    "TAO": [36.3619, 120.0883]
+  }
+}

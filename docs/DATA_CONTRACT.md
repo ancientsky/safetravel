@@ -485,7 +485,10 @@ Direct-flight networks of outbreak cities, drawn on the map when switched on in 
 Built by `python -m pipeline watch` (also at the end of every `export`) from hand-maintained inputs in
 `data/manual/watch/`: one `<id>.json` (hub, titles, reason, source, `as_of`, country-name → ISO map, coordinate
 overrides) plus the routes CSV it names (`Country,City_Airport,IATA,Monthly_Flights,City_zh`; the aliases `City`, `Code`,
-`Flights_Per_Month` are accepted). Optional `notes` `{IATA: {zh, en}}` flag destinations such as one with a reported
+`Flights_Per_Month` are accepted). A source that states weekly frequencies uses `Weekly_Flights` (alias
+`Flights_Per_Week`) instead: `monthly` = weekly × 30 / 7, rounded; a stated monthly figure wins. A route with neither
+figure is kept with `"monthly": null`: the source lists the destination **without a frequency**. Extra columns
+(e.g. `Reported_Frequency`, the source's own wording) are ignored. Optional `notes` `{IATA: {zh, en}}` flag destinations such as one with a reported
 exported case (→ `note_zh` / `note_en` on that route, drawn with a red warning ring). No timestamp, so the
 file only changes when the inputs do.
 
@@ -500,13 +503,15 @@ file only changes when the inputs do.
   "status": "historical", "owner_zh": "OASIS", "owner_en": "OASIS", "reviewed_by": "", "reviewed_on": "",
   "hub": { "iata": "IKT", "country": "RU", "lat": 52.268, "lon": 104.389 },
   "routes": [ { "iata": "OVB", "city_en": "Novosibirsk", "city_zh": "新西伯利亞", "country": "RU",
-                "lat": 55.0126, "lon": 82.6507, "monthly": 176 } ],
-  "totals": { "destinations": 51, "monthly": 1568, "countries": 7 }
+                "lat": 55.0126, "lon": 82.6507, "monthly": 176 } ],          // monthly: integer, or null = frequency not stated
+  "totals": { "destinations": 51, "monthly": 1568, "countries": 7 }          // + "monthly_unknown": n when n routes have null
 } ] }
 ```
 
-Route lists come from FlightConnections (<https://www.flightconnections.com/>); `source_url` (optional, https only) is
-shown as a link in the menu. The outbreak itself has its own source, kept apart from the route source:
+Route lists come from FlightConnections (<https://www.flightconnections.com/>; `kinshasa`, `irkutsk`) or from a
+report compiled for the set (`urumqi`: 新疆機場與直飛航線報告, data date 2026-12-21, no `source_url`); `source_zh` /
+`source_en` say which, what the list covers and how its figures were derived. `source_url` (optional, https only;
+the page links flightconnections.com only) is shown as a link in the menu. The outbreak itself has its own source, kept apart from the route source:
 `outbreak_source_zh` / `outbreak_source_en`, `outbreak_url` (https only; the page links who.int and cdc.gov.tw
 only), `outbreak_as_of` and `review_by` (YYYY-MM-DD, Asia/Taipei, or ""; same names in `data/manual/watch/<id>.json`;
 a bad date becomes "" and a missing `review_by` is logged). The menu shows "Outbreak source: …" with its date, or
@@ -530,8 +535,26 @@ fails on a bad `status`, a `reviewed_on` in the future (Taipei day, or the `SAFE
 `reviewed_on` after `review_by`, or one of `reviewed_by` / `reviewed_on` without the other; it warns about a missing
 status, a confirmed set that is not reviewed, a set without owner and a set past `review_by`. Now: `kinshasa` is
 confirmed, owner OASIS, reviewed by YL on 2026-12-19, review by 2027-01-31 (current, drawn); `irkutsk` is
-`historical` (WHO DON620: never a confirmed outbreak, and over), owner OASIS (archive: opened on request).
-Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are kept and drawn faint); coordinates from `airports.json`, else the set's `coords` override
+`historical` (WHO DON620: never a confirmed outbreak, and over), owner OASIS (archive: opened on request); `urumqi`
+(WHO DON638, 2026-12-20: three laboratory-confirmed MERS cases, one death, in Urumqi; source undetermined) is
+`confirmed`, owner OASIS, review by 2027-01-20, and **not reviewed yet** (`reviewed_by` / `reviewed_on` are the
+maintainer's to fill in): it is listed under 「不列為現況」 and drawn only once they are set.
+
+**`urumqi` routes.** There is no direct flight between Xinjiang and Taiwan, so the set has two parts: the 18 direct
+international / Hong Kong destinations from URC the report marks 營運中 (not the ones it marks 目前無直飛, 待確認 or
+經停), with `monthly` converted from the report's weekly frequency (the lower bound where it gives a range or "N
+days a week"); and the mainland airports of the 15 cross-strait scheduled points the report names as transfer
+points for Taiwan, plus Xi'an, with `monthly: null` because the report takes them from public destination tables
+without a frequency. Other mainland and intra-Xinjiang destinations are not listed.
+
+**Routes without a stated frequency** (`monthly: null`). `null` is not `0` (`0` = listed, no scheduled flights now,
+drawn faint). A `null` route is sorted after all others, is not in `totals.monthly`, and is counted in
+`totals.monthly_unknown` (the key is present only when the count is above 0). The page never shows it as 0 flights:
+it is drawn with steady long dashes, a fixed width and a hollow dot, its tooltip says 「來源未列班次」, the menu lists
+it under 「來源未列班次的航點」 with a note that these are not in the monthly total, a country whose routes all lack a
+figure shows 「—」, and the legend adds 「長虛線、空心航點：來源未列班次」. `check_watch` accepts `null`, rejects a
+negative figure and checks both totals.
+Rules: `routes` sorted by `monthly` desc (routes listed with `monthly: 0` are kept and drawn faint; `null` last); coordinates from `airports.json`, else the set's `coords` override
 (`[lat, lon]`); a route without coordinates is dropped with a warning. To add or retire a watch, add/remove the
 `<id>.json` + CSV pair (or set `"enabled": false`) and run `python -m pipeline watch`. Deep link: `?watch=<id>` (e.g. `?watch=kinshasa`).
 

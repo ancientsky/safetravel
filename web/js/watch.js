@@ -51,6 +51,9 @@ const isCurrent = (s) => standing(s) === 'current';
 const isArchive = (s) => standing(s) === 'historical';
 const canDraw = (s) => isCurrent(s) || isArchive(s);
 const LABEL_TOP = 6; // always label the busiest destinations (plus every one with a direct TPE link)
+// monthly is a number, or null when the route source lists the destination without a frequency. null is "not
+// stated": never shown as 0 flights, never counted in a total, drawn with its own line and dot.
+const known = (r) => typeof r?.monthly === 'number';
 
 function readOn() {
   const q = new URLSearchParams(location.search).get('watch');
@@ -138,28 +141,37 @@ export function createWatch({ button, menu, map }) {
   function setDetails(s) {
     const linked = tpeLinked();
     const viaTpe = s.routes.filter((r) => linked.has(r.iata));
+    // per country: the sum of the stated figures; a country whose routes all lack one shows "—", not 0
     const byCountry = new Map();
-    for (const r of s.routes) byCountry.set(r.country, (byCountry.get(r.country) || 0) + r.monthly);
-    const countries = [...byCountry.entries()].sort((a, b) => b[1] - a[1]);
-    const top = s.routes.filter((r) => r.monthly > 0).slice(0, 5);
+    for (const r of s.routes) {
+      const c = byCountry.get(r.country) || { n: 0, any: false };
+      if (known(r)) { c.n += r.monthly; c.any = true; }
+      byCountry.set(r.country, c);
+    }
+    const countries = [...byCountry.entries()].sort((a, b) => (b[1].any - a[1].any) || (b[1].n - a[1].n));
+    const top = s.routes.filter((r) => known(r) && r.monthly > 0).slice(0, 5);
     const noted = s.routes.filter((r) => r.note_zh || r.note_en);
     const idle = s.routes.filter((r) => r.monthly === 0);
+    const unknown = s.routes.filter((r) => !known(r));
     return `<div class="wt-detail">
       <dl class="wt-stats">
         <div><dt>${esc(t('watch_dest'))}</dt><dd class="mono">${fmtNum(s.totals.destinations)}</dd></div>
         <div><dt>${esc(t('watch_monthly'))}</dt><dd class="mono">${fmtNum(s.totals.monthly)}</dd></div>
         <div><dt>${esc(t('watch_countries'))}</dt><dd class="mono">${fmtNum(s.totals.countries)}</dd></div>
       </dl>
+      ${unknown.length ? `<p class="wt-unknown-note" role="note" data-testid="watch-unknown-note">${esc(t('watch_unknown_note', { n: fmtNum(unknown.length) }))}</p>` : ''}
       ${noted.length ? `<p class="wt-label wt-alert">${esc(t('watch_noted'))}</p>
       <ul class="wt-notes">${noted.map((r) => `<li><b>${esc(city(r))} <span class="mono">${esc(r.iata)}</span></b><span>${esc(note(r))}</span></li>`).join('')}</ul>` : ''}
       <p class="wt-label">${esc(t('watch_by_country'))}</p>
-      <ul class="wt-chips">${countries.map(([c, n]) => `<li><span>${esc(c ? countryName(c) : '—')}</span><b class="mono">${fmtNum(n)}</b></li>`).join('')}</ul>
+      <ul class="wt-chips">${countries.map(([c, v]) => `<li><span>${esc(c ? countryName(c) : '—')}</span><b class="mono">${v.any ? fmtNum(v.n) : '—'}</b></li>`).join('')}</ul>
       ${viaTpe.length ? `<p class="wt-label wt-tpe">${esc(t('watch_tpe_link'))}</p>
       <ul class="wt-chips wt-chips-tpe">${viaTpe.map((r) => `<li><span>${esc(city(r))}</span><b class="mono">${esc(r.iata)}</b></li>`).join('')}</ul>` : ''}
       <p class="wt-label">${esc(t('watch_top'))}</p>
       <ol class="wt-top">${top.map((r) => `<li><span>${esc(city(r))} <i class="mono">${esc(r.iata)}</i></span><b class="mono">${esc(t('watch_per_month', { n: fmtNum(r.monthly) }))}</b></li>`).join('')}</ol>
       ${idle.length ? `<p class="wt-label">${esc(t('watch_idle'))}</p>
       <ul class="wt-chips wt-chips-idle">${idle.map((r) => `<li><span>${esc(city(r))}</span><b class="mono">${esc(r.iata)}</b></li>`).join('')}</ul>` : ''}
+      ${unknown.length ? `<p class="wt-label">${esc(t('watch_unknown'))}</p>
+      <ul class="wt-chips wt-chips-unknown" data-testid="watch-unknown">${unknown.map((r) => `<li${linked.has(r.iata) ? ' class="is-tpe"' : ''}><span>${esc(city(r))}</span><b class="mono">${esc(r.iata)}</b></li>`).join('')}</ul>` : ''}
       <p class="wt-disc" role="note">${esc(t('watch_disclaimer'))}</p>
       <div class="wt-foot">
         ${metaLine(s)}
@@ -194,7 +206,9 @@ export function createWatch({ button, menu, map }) {
           </label>
         </div>
         ${arch ? `<p class="wt-review-note wt-archive-note" role="note" data-testid="watch-archive-note">${esc(t('watch_archive_note', { d: s.as_of }))}</p>` : ''}
-        ${stale ? reviewNotice(s, w) : isOn ? setDetails(s) : `<p class="wt-hint">${esc(t('watch_hint', { n: s.totals.destinations, m: fmtNum(s.totals.monthly) }))}</p>`}
+        ${stale ? reviewNotice(s, w) : isOn ? setDetails(s) : `<p class="wt-hint">${esc(s.totals.monthly_unknown
+          ? t('watch_hint_part', { n: s.totals.destinations, k: s.totals.destinations - s.totals.monthly_unknown, m: fmtNum(s.totals.monthly) })
+          : t('watch_hint', { n: s.totals.destinations, m: fmtNum(s.totals.monthly) }))}</p>`}
       </section>`;
     };
     // current outbreaks first; then the archive of past events (opened on request); then what may not be shown at
@@ -244,7 +258,12 @@ export function createWatch({ button, menu, map }) {
   function fitTo(list) {
     const pts = list.flatMap((s) => [[s.hub.lon, s.hub.lat], ...s.routes.map((r) => [r.lon, r.lat])]);
     const narrow = window.innerWidth < 760;
-    const right = !menu.hidden && !narrow ? menu.getBoundingClientRect().width + 32 : 40;
+    // desktop: keep the network clear of what covers the right of the map: the open menu, and the corner card
+    // (a hub in the east, e.g. Urumqi with its mainland destinations, would otherwise sit under it)
+    const spot = document.querySelector('#spotlight');
+    const sr = !narrow && spot?.getClientRects().length ? spot.getBoundingClientRect() : null;
+    const spotW = sr && sr.left > window.innerWidth / 2 ? window.innerWidth - sr.left + 24 : 0;
+    const right = narrow ? 40 : Math.max(40, menu.hidden ? 0 : menu.getBoundingClientRect().width + 32, spotW);
     map.fitPoints(pts, { pad: narrow ? { top: 150, bottom: 240, left: 10, right: 10 } : { top: 160, left: 40, right, bottom: 70 } });
   }
 
@@ -282,13 +301,15 @@ export function createWatch({ button, menu, map }) {
       svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
       const linked = tpeLinked();
       const rows = list.flatMap((s) => s.routes.map((r) => ({
-        s, r, key: `${s.id}|${r.iata}`, tpe: linked.has(r.iata), noted: !!(r.note_zh || r.note_en), idle: r.monthly === 0,
+        s, r, key: `${s.id}|${r.iata}`, tpe: linked.has(r.iata), noted: !!(r.note_zh || r.note_en), idle: r.monthly === 0, unknown: !known(r),
       })));
-      const width = (m) => 0.8 + Math.sqrt(m) / 4;
+      // a route without a stated frequency gets one fixed, middling width and dot: its size says nothing
+      const width = (r) => (known(r) ? 0.8 + Math.sqrt(r.monthly) / 4 : 1.4);
+      const radius = (r) => (known(r) ? 2 + Math.sqrt(r.monthly) * 0.45 : 3.2);
       gArcs.selectAll('path').data(rows, (d) => d.key).join('path')
-        .attr('class', (d) => `wt-arc${d.tpe ? ' is-tpe' : ''}${d.noted ? ' is-noted' : ''}${d.idle ? ' is-idle' : ''}${isArchive(d.s) ? ' is-archive' : ''}`)
+        .attr('class', (d) => `wt-arc${d.tpe ? ' is-tpe' : ''}${d.noted ? ' is-noted' : ''}${d.idle ? ' is-idle' : ''}${d.unknown ? ' is-unknown' : ''}${isArchive(d.s) ? ' is-archive' : ''}`)
         .attr('d', (d) => arcPath([d.s.hub.lon, d.s.hub.lat], [d.r.lon, d.r.lat]))
-        .style('stroke-width', (d) => width(d.r.monthly));
+        .style('stroke-width', (d) => width(d.r));
       const labelled = new Set(list.flatMap((s) => s.routes.slice(0, LABEL_TOP).map((r) => `${s.id}|${r.iata}`)));
       gDots.selectAll('g.wt-dest').data(rows, (d) => d.key).join((en) => {
         const g = en.append('g').attr('class', 'wt-dest');
@@ -301,12 +322,13 @@ export function createWatch({ button, menu, map }) {
         .classed('is-tpe', (d) => d.tpe)
         .classed('is-noted', (d) => d.noted)
         .classed('is-idle', (d) => d.idle)
+        .classed('is-unknown', (d) => d.unknown)
         .classed('is-archive', (d) => isArchive(d.s))
         .each(function (d) {
           const [x, y] = map.projection([d.r.lon, d.r.lat]);
           this.dataset.x = x;
           this.dataset.y = y;
-          const rad = 2 + Math.sqrt(d.r.monthly) * 0.45;
+          const rad = radius(d.r);
           this.querySelector('.wt-dot').setAttribute('r', rad);
           this.querySelector('.wt-tpe-ring').setAttribute('r', rad + 4);
           this.querySelector('.wt-note-ring').setAttribute('r', rad + 7);
@@ -321,7 +343,7 @@ export function createWatch({ button, menu, map }) {
             + (d.idle ? `<div class="tip-row wt-tip-idle">${esc(t('watch_tip_idle'))}</div>` : '');
           showTip(`<div class="tip-head"><span class="tip-iata">${esc(d.r.iata)}</span><span class="tip-iso">${esc(d.r.country)}</span></div>
             <div class="tip-name">${esc(city(d.r))}</div><div class="tip-alt">${esc(isEn() ? d.r.city_zh : d.r.city_en)} · ${esc(countryName(d.r.country))}</div>
-            <div class="tip-grid"><span>${esc(t('watch_tip_flights', { hub: d.s.hub.iata }))}</span><b class="wt-tip-n">${esc(fmtNum(d.r.monthly))}</b></div>${tpe}`,
+            <div class="tip-grid"><span>${esc(t('watch_tip_flights', { hub: d.s.hub.iata }))}</span><b class="wt-tip-n">${esc(d.unknown ? t('watch_tip_unknown') : fmtNum(d.r.monthly))}</b></div>${tpe}`,
           ev.clientX, ev.clientY);
         })
         .on('pointermove', (ev) => moveTip(ev.clientX, ev.clientY))
@@ -405,8 +427,8 @@ export function createWatch({ button, menu, map }) {
   return {
     init,
     refresh: () => { renderMenu(); layer.update(); },
-    /** Sets on the map, for the legend: [{ name, reason }]. */
-    legendItems: () => drawn().map((s) => ({ name: hubName(s), reason: shortReason(s), archive: isArchive(s) })),
+    /** Sets on the map, for the legend: [{ name, reason, archive, unknown (has routes without a stated frequency) }]. */
+    legendItems: () => drawn().map((s) => ({ name: hubName(s), reason: shortReason(s), archive: isArchive(s), unknown: s.routes.some((r) => !known(r)) })),
     debug: { sets: () => sets, on: () => [...on], toggle, drawn: () => drawn().map((s) => s.id), recheck: () => recheckDates() },
   };
 }

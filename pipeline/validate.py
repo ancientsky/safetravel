@@ -773,10 +773,14 @@ def check_watch(v: V, w, today: str | None = None):
                 v.pat(rw, r["country"], ISO2, "country")
             v.typ(rw, r["lat"], (int, float), "lat")
             v.typ(rw, r["lon"], (int, float), "lon")
-            v.typ(rw, r["monthly"], int, "monthly")
+            if r["monthly"] is not None:  # null: the source lists the route without a frequency (not the same as 0)
+                v.typ(rw, r["monthly"], int, "monthly")
+                if isinstance(r["monthly"], int) and r["monthly"] < 0:
+                    v.err(rw, "monthly must not be negative")
         t = s["totals"]
-        if isinstance(t, dict) and (t.get("destinations") != len(routes)
-                                    or t.get("monthly") != sum(r.get("monthly", 0) for r in routes if isinstance(r, dict))):
+        known = [r for r in routes if isinstance(r, dict) and isinstance(r.get("monthly"), int)]
+        if isinstance(t, dict) and (t.get("destinations") != len(routes) or t.get("monthly") != sum(r["monthly"] for r in known)
+                                    or t.get("monthly_unknown", 0) != sum(1 for r in routes if isinstance(r, dict) and r.get("monthly") is None)):
             v.err(where, "totals do not match routes")
 
 

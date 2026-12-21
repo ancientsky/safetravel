@@ -637,6 +637,7 @@ a { color: var(--cyan); }
 .swatch-line.watch { height: 0; background: none; border-top: 2px dotted var(--watch); box-shadow: none; }
 .swatch-dot { width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; }
 .swatch-dot.tpe { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+.swatch-dot.hollow { background: none; border: 1.5px solid var(--watch); }
 .legend-note, .legend-hint { margin: 8px 0 0; font-size: calc(11px * var(--ts)); color: var(--fg-mute); }
 .legend-hint { font-family: var(--mono); font-size: calc(10px * var(--ts)); letter-spacing: .02em; }
 
@@ -1122,7 +1123,7 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 .panel:has(.panel-autobar:not([hidden])) .panel-close { top: 4px; }
 .pa-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .pa-scroll label { font-size: calc(11px * var(--ts)); }
-.pa-compact { width: auto; height: 24px; margin: 0; padding: 0 9px; font-size: calc(11px * var(--ts)); line-height: 1; white-space: nowrap; }
+.pa-compact { width: auto; height: 24px; margin: 0; padding: 0 9px; font-size: calc(11px * var(--ts)); line-height: normal; white-space: nowrap; }
 
 /* ---------- grouped advisories ---------- */
 .adv.is-extra { display: none; }
@@ -1514,6 +1515,14 @@ body.arr-dock-left .flight-hud {
 .wt-notes li { display: flex; flex-direction: column; padding: 4px 8px; border: 1px solid color-mix(in srgb, var(--lvl3) 60%, transparent); border-left: 3px solid var(--lvl3); border-radius: 4px; font-size: calc(12px * var(--ts)); background: color-mix(in srgb, var(--lvl3) 8%, transparent); }
 .wt-notes b .mono { font-size: calc(10px * var(--ts)); color: var(--fg-dim); font-weight: 400; }
 .wt-chips-idle li { opacity: .6; border-style: dashed; }
+/* routes the source lists without a frequency: steady long dashes and a hollow dot (their size says nothing) */
+.wt-arc.is-unknown { stroke-dasharray: 6 4; animation: none; }
+.wt-dest.is-unknown .wt-dot { fill: var(--bg); fill-opacity: 1; stroke: var(--watch); stroke-width: 1.6; }
+.wt-dest.is-unknown.is-tpe .wt-dot { fill: var(--bg); stroke: var(--cyan); }
+.wt-chips-unknown li { border-style: dashed; }
+.wt-chips-unknown li.is-tpe { border-color: var(--cyan); }
+.wt-chips-unknown li.is-tpe b { color: var(--cyan); }
+.wt-unknown-note { margin: 2px 0 6px; font-size: calc(11px * var(--ts)); color: var(--fg-dim); }
 body.watch-on .flights-canvas { opacity: .4; }
 
 @media (max-width: 1180px) {

@@ -320,6 +320,14 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   id, so it is off after every reload. Re-checked every 60 s, at Taipei midnight and on `visibilitychange`.
   `pipeline/common.py` `record_day()` (the Taipei day, or the `SAFETRAVEL_NOW` day when later) bounds `reviewed_on`
   and the slides' `verified_on` in validate.
+- **Outbreak route watch: frequency not stated** (`js/watch.js` `known()`): a route's `monthly` is a number or `null`
+  (the source lists the destination without a frequency; `pipeline/watch.py` `_monthly()` also converts a weekly
+  figure). `null` is never shown as 0: `.is-unknown` arcs (steady long dashes, fixed width) and hollow dots,
+  `watch_tip_unknown` in the tooltip, `watch_unknown` list + `watch_unknown_note` in the menu, 「—」 for a country
+  without any figure, `watch_hint_part` on the closed card and `legend_watch_unknown` in the legend
+  (`legendItems()[].unknown`). Used by `urumqi` (mainland transfer points for Taiwan).
+- **Outbreak route watch fit** (`fitTo()`): on desktop the right padding is the widest of the open menu and the
+  spotlight card (`#spotlight`, when it sits in the right half), so a hub in the east is not zoomed to under the card.
 - **Multi-country news** (#58, m.html country card only): `excerptOf()` shows `epidemics/<ISO>.json` `excerpt` (verbatim
   passages, `export.add_country_excerpts`) as `m_news_excerpt` above `m_news_sum_label`, with `m_source_full`; without
   one, `m_news_multi_tip`. `threadNews()` puts a newer notice on the same disease directly above the older ones

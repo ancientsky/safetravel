@@ -187,6 +187,9 @@ function flightLegend() {
   }
   if (watch.length) {
     rows.push(`<li class="lg-watch"><span class="swatch-dot tpe" aria-hidden="true"></span><span class="lg-name">${esc(t('legend_watch_tpe'))}</span></li>`);
+    if (watch.some((w) => w.unknown)) {
+      rows.push(`<li class="lg-watch" data-testid="legend-watch-unknown"><span class="swatch-dot hollow" aria-hidden="true"></span><span class="lg-name">${esc(t('legend_watch_unknown'))}</span></li>`);
+    }
   }
   return rows.length ? `<ul class="legend-list legend-flights">${rows.join('')}</ul>` : '';
 }

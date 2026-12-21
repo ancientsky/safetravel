@@ -1,0 +1,37 @@
+City,Code,Country,Flights_Per_Week,City_zh,Reported_Frequency
+Almaty,ALA,Kazakhstan,14,阿拉木圖,南方航空每日，合計每日 2 班以上（取每日 2 班）
+Astana,NQZ,Kazakhstan,7,阿斯塔納,每日約 1–2 班（取每日 1 班）
+Shymkent,CIT,Kazakhstan,3,奇姆肯特,每週 3 班
+Aktau,SCO,Kazakhstan,1,阿克套,每週 1 班
+Tashkent,TAS,Uzbekistan,7,塔什干,每日約 1–2 班（取每日 1 班）
+Bishkek,FRU,Kyrgyzstan,6,比什凱克,每週 6 天有直飛（取每週 6 班）
+Osh,OSS,Kyrgyzstan,1,奧什,每週 1 班
+Dushanbe,DYU,Tajikistan,5,杜尚別,每週 5 班
+Ashgabat,ASB,Turkmenistan,4,阿什哈巴德,每週 4 班
+Istanbul,IST,Türkiye,2,伊斯坦堡,每週 2 班
+Islamabad,ISB,Pakistan,3,伊斯蘭堡,每週 3 班
+Kabul,KBL,Afghanistan,1,喀布爾,每週 1 班（季節性）
+Moscow (Sheremetyevo),SVO,Russia,7,莫斯科（謝列梅捷沃）,每日約 1–2 班（取每日 1 班）
+Frankfurt,FRA,Germany,2,法蘭克福,每週 2 班
+Tbilisi,TBS,Georgia,5,第比利斯,每週 5 天有直飛（取每週 5 班）
+Baku,GYD,Azerbaijan,4,巴庫,每週 4 班
+Yerevan,EVN,Armenia,3,葉里溫,每週 3 班
+Hong Kong,HKG,Hong Kong,5,香港,國泰每週 3 班、南方航空每週 2 班
+Beijing (Capital),PEK,China,,北京（首都）,報告未列班次
+Beijing (Daxing),PKX,China,,北京（大興）,報告未列班次
+Shanghai (Pudong),PVG,China,,上海（浦東）,報告未列班次
+Shanghai (Hongqiao),SHA,China,,上海（虹橋）,報告未列班次
+Xiamen,XMN,China,,廈門,報告未列班次
+Chengdu (Shuangliu),CTU,China,,成都（雙流）,報告未列班次
+Chengdu (Tianfu),TFU,China,,成都（天府）,報告未列班次
+Shenzhen,SZX,China,,深圳,報告未列班次
+Guangzhou,CAN,China,,廣州,報告未列班次
+Nanjing,NKG,China,,南京,報告未列班次
+Chongqing,CKG,China,,重慶,報告未列班次
+Hangzhou,HGH,China,,杭州,報告未列班次
+Fuzhou,FOC,China,,福州,報告未列班次
+Qingdao,TAO,China,,青島,報告未列班次
+Wuhan,WUH,China,,武漢,報告未列班次
+Ningbo,NGB,China,,寧波,報告未列班次
+Zhengzhou,CGO,China,,鄭州,報告未列班次
+Xi'an,XIY,China,,西安,報告未列班次
