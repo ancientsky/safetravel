@@ -123,14 +123,21 @@ cage -- google-chrome --kiosk --no-first-run --noerrdialogs --disable-infobars \
 **網頁端**：帶 `osk=1` 或 `reset=` 的展示機自動使用「省電動畫」（`fx=low`）：裝飾動態停住，航線光點每秒更新 12 次。
 衛教海報輪播頁（`slide.html`）不在省電範圍內。
 
-**主機端**：網頁省電只減輕負擔，不會修好 GPU 程序。先看它怎麼結束、是否同時有顯示卡驅動程式的錯誤（以下指令只讀取，不會更改設定）：
+**主機端**：網頁省電只減輕負擔，不會修好 GPU 程序。以下指令只讀取，不會更改設定：
 
 ```bash
-# 結束代碼與時間（最近 30 筆）
-sudo journalctl --since "-3 days" --no-pager -o short-iso | grep 'GPU process exited unexpectedly' | tail -30
-# 顯示卡驅動程式的錯誤、記憶體不足
-sudo journalctl -k --since "-3 days" --no-pager | grep -iE 'i915|xe |amdgpu|nouveau|nvidia|gpu hang|drm.*error|out of memory|oom' | tail -40
-# 顯示卡型號與使用中的驅動程式、瀏覽器版本、目前的啟動參數
-lspci -nnk | grep -iA3 'vga\|display'; google-chrome --version
-ps -eo pcpu,rss,etime,args --sort=-pcpu | grep -i '[c]hrom' | cut -c1-300 | head
+# 1. 每次 GPU 程序結束前 Chrome 印出的原因
+sudo journalctl -t cage --since "-2 days" --no-pager -o short-iso | grep -B6 'GPU process exited' | cut -c1-330 | tail -60
+# 2. 目前用顯示卡還是 CPU 繪圖（--use-angle=swiftshader… 或 --use-gl=disabled 表示用 CPU）
+ps -o args= -p "$(pgrep -f 'type=gpu-process' | head -1)" | tr ' ' '\n' | grep -E '^--(use-|disable-gpu|gpu-recent|ignore-gpu|enable-features|disable-features)'
+# 3. 現在的 CPU 用量（取樣 10 秒；ps 的數字是程序啟動以來的平均，不能看出剛改的設定有沒有效）
+top -b -d 10 -n 2 | awk '/^top/{n++} n==2' | head -14
+# 4. 螢幕解析度、核心與顯示卡驅動程式版本
+for d in /sys/class/drm/card*-*; do [ "$(cat "$d/status")" = connected ] && echo "$d $(head -1 "$d/modes")"; done
+uname -r; dpkg -l | grep -E 'mesa-(dri|va|vulkan|libgallium)|libgl1-mesa-dri|intel-media' | awk '{print $2, $3}'
+# 5. 顯示卡驅動程式當住（有輸出才是問題）
+sudo journalctl -k --since "-14 days" --no-pager | grep -iE 'gpu hang|resetting (chip|rcs)|i915.*(timed out|wedged)' | tail -20
 ```
+
+結束代碼的讀法：紀錄裡的 `exit_code` 要除以 256。`8704` ÷ 256 = 34，是 Chromium 的 `GPU_EXIT_ON_CONTEXT_LOST`：
+繪圖環境（context）遺失，GPU 程序自己結束並重開，不是當機。小於 256 的值則是被訊號終止（例如 `9` 被強制結束、`139` 記憶體區段錯誤）。
