@@ -13,7 +13,7 @@
 import { state, emit } from './state.js';
 import { t, isEn, countryName, fmtNum } from './i18n.js';
 import { showTip, moveTip, hideTip } from './tooltip.js';
-import { esc, storageGet, storageSet, parseDay, todayTaipei, reducedMotion, lowFx, sameFxSlot } from './util.js';
+import { esc, storageGet, storageSet, parseDay, todayTaipei, reducedMotion, lowFx, fxFrame, cancelFxFrame } from './util.js';
 
 const d3 = window.d3;
 const KEY = 'safetravel.watch';
@@ -76,7 +76,7 @@ function createComets(canvas, map) {
   let live = []; // { ro, t, dur } ; t runs to 1 + a short flash on arrival
   let next = 0;
   let wait = 0;
-  let raf = 0;
+  let raf = null;
   let last = 0;
   let dpr = 1;
   let colors = null;
@@ -149,10 +149,10 @@ function createComets(canvas, map) {
     ctx.stroke();
   }
   function frame(ts) {
-    raf = 0;
+    raf = null;
     if (!routes.length || reducedMotion()) { stop(); return; }
-    raf = requestAnimationFrame(frame);
-    if (lowFx() ? sameFxSlot(ts, last) : ts - last < 32) return;
+    raf = fxFrame(frame);
+    if (!lowFx() && ts - last < 32) return;
     const dt = Math.min(0.1, (ts - last) / 1000);
     last = ts;
     readColors();
@@ -173,8 +173,8 @@ function createComets(canvas, map) {
     live = live.filter((c) => c.t < 1.25);
   }
   function stop() {
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
+    cancelFxFrame(raf);
+    raf = null;
     live = [];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -186,9 +186,9 @@ function createComets(canvas, map) {
     live = [];
     wait = 0;
     if (!routes.length || reducedMotion()) stop();
-    else if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    else if (!raf) { last = performance.now(); raf = fxFrame(frame); }
   }
-  return { set, live: () => live.length, running: () => raf !== 0 };
+  return { set, live: () => live.length, running: () => raf !== null };
 }
 
 export function createWatch({ button, menu, map }) {

@@ -6,7 +6,7 @@ import {
   t, countryName, countryAltName, diseaseName, badge, fmtDay, pick, isEn,
 } from './i18n.js';
 import {
-  esc, clean, truncate, weightedPick, reducedMotion, lowFx, sameFxSlot, storageGet, storageSet, clamp, levelNum, $, AUTO_SCROLL_PX_S,
+  esc, clean, truncate, weightedPick, reducedMotion, lowFx, fxFrame, storageGet, storageSet, clamp, levelNum, $, AUTO_SCROLL_PX_S,
 } from './util.js';
 
 const INTERVAL = 15000;
@@ -135,16 +135,13 @@ export function createSpotlight({ root, map, panel }) {
     return Math.max(INTERVAL, SCROLL_DELAY + glideMs(max) + SCROLL_LEAD);
   }
 
-  let lastStep = 0;
   function ensureScroll() {
-    if (!scrollRaf && scrollActive()) scrollRaf = requestAnimationFrame(stepScroll);
+    if (!scrollRaf && scrollActive()) scrollRaf = fxFrame(stepScroll);
   }
 
-  function stepScroll(ts) {
+  function stepScroll() {
     scrollRaf = 0;
     if (!scrollActive()) return;
-    if (lowFx() && sameFxSlot(ts, lastStep)) { scrollRaf = requestAnimationFrame(stepScroll); return; } // power-saving motion
-    lastStep = ts;
     const el = panel.scroller(); // the panel's own scroll container (desktop and bottom sheet)
     const max = el.scrollHeight - el.clientHeight;
     if (max > 2) { // content that fits needs no scrolling
@@ -156,7 +153,7 @@ export function createSpotlight({ root, map, panel }) {
       const target = Math.round(p * reach);
       if (Math.abs(el.scrollTop - target) >= 1) el.scrollTop = target;
     }
-    scrollRaf = requestAnimationFrame(stepScroll);
+    scrollRaf = fxFrame(stepScroll);
   }
 
   /** User touched the map / panel: hold the carousel for a while, then resume. */
@@ -258,7 +255,7 @@ export function createSpotlight({ root, map, panel }) {
       }
     }
     root.classList.toggle('is-paused', p);
-    const progress = `scaleX(${Math.min(1, elapsed / len)})`;
+    const progress = `scaleX(${Math.min(1, (lowFx() ? Math.floor(elapsed / 1000) * 1000 : elapsed) / len)})`;
     bar.style.transform = progress;
     if (autobar) {
       const showBar = state.spotlight.autoOpen && panel.isOpen();

@@ -38,8 +38,33 @@ export const reducedMotion = () =>
  *  full-screen map is composited by the CPU. */
 export const lowFx = () => document.documentElement.dataset.fx === 'low';
 export const LOW_FX_MS = 1000 / 12;
-/** Is `ts` in the same LOW_FX_MS slot as `last`? One shared clock, so that all canvases redraw in the same frame. */
-export const sameFxSlot = (ts, last) => Math.floor(ts / LOW_FX_MS) === Math.floor(last / LOW_FX_MS);
+/** requestAnimationFrame for the page's own loops. With power-saving motion the next frame is asked for only when the
+ *  next LOW_FX_MS slot starts: one shared clock, so all loops redraw in the same frame and the browser rests in between
+ *  (a loop that asks for every frame and skips most of them keeps it working 60 times a second). Returns a handle for
+ *  cancelFxFrame(). */
+const fxQueue = new Map(); // handle → callback, all run in one animation frame
+let fxTimer = 0;
+export function fxFrame(cb) {
+  if (!lowFx()) return { raf: requestAnimationFrame(cb) };
+  const h = { raf: 0 };
+  fxQueue.set(h, cb);
+  if (!fxTimer) {
+    let wait = LOW_FX_MS - (performance.now() % LOW_FX_MS);
+    if (wait < LOW_FX_MS / 4) wait += LOW_FX_MS; // the timer came a little early: this slot has had its frame
+    fxTimer = setTimeout(() => requestAnimationFrame((ts) => {
+      fxTimer = 0;
+      const due = [...fxQueue];
+      fxQueue.clear();
+      for (const [, fn] of due) { try { fn(ts); } catch (e) { setTimeout(() => { throw e; }); } } // one failing loop never stops the others
+    }), wait);
+  }
+  return h;
+}
+export function cancelFxFrame(h) {
+  if (!h) return;
+  fxQueue.delete(h);
+  cancelAnimationFrame(h.raf);
+}
 
 /** Parse YYYY-MM-DD as a UTC midnight Date (dates in the data are calendar days). null for a day the calendar does not
  *  have (02-30, 11-31, month 13): Date.UTC would roll it over to another, real day (#46 r7). */

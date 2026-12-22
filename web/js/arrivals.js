@@ -10,7 +10,7 @@ import {
   t, isEn, countryName, diseaseName, badge, levelShort,
 } from './i18n.js';
 import {
-  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, lowFx, sameFxSlot, AUTO_SCROLL_PX_S, CDC_CLOCK_SKEW_MIN, isoTime,
+  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, fxFrame, cancelFxFrame, AUTO_SCROLL_PX_S, CDC_CLOCK_SKEW_MIN, isoTime,
 } from './util.js';
 import { loadPlaces, airportMatches, placesComplete } from './places.js';
 import { boardOrder } from './disease-routes.js';
@@ -338,10 +338,9 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     tickTimer = setInterval(() => { if (!document.hidden) render(); }, TICK_MS);
   }
   // ---------------------------------------------------------------- auto-scroll
-  const glide = { raf: 0, last: 0, pos: 0, phase: 'rest-top', until: 0, holdUntil: 0 };
+  const glide = { raf: null, last: 0, pos: 0, phase: 'rest-top', until: 0, holdUntil: 0 };
   function glideFrame(ts) {
-    glide.raf = requestAnimationFrame(glideFrame);
-    if (lowFx() && glide.last && sameFxSlot(ts, glide.last)) return; // power-saving motion: with the map's canvases
+    glide.raf = fxFrame(glideFrame);
     const dt = glide.last ? Math.min(100, ts - glide.last) : 0;
     glide.last = ts;
     const max = body.scrollHeight - body.clientHeight;
@@ -377,9 +376,9 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     glide.pos = body.scrollTop;
     glide.phase = 'rest-top';
     glide.until = performance.now() + REST_TOP_MS;
-    glide.raf = requestAnimationFrame(glideFrame);
+    glide.raf = fxFrame(glideFrame);
   }
-  function stopGlide() { cancelAnimationFrame(glide.raf); glide.raf = 0; }
+  function stopGlide() { cancelFxFrame(glide.raf); glide.raf = null; }
   const holdGlide = (ms = HOLD_MS) => { glide.holdUntil = Math.max(glide.holdUntil, Date.now() + ms); };
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((ev) => body.addEventListener(ev, () => holdGlide(), { passive: true }));
   body.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') holdGlide(HOVER_HOLD_MS); }, { passive: true });

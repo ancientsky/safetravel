@@ -8,7 +8,7 @@ import {
   badge, fmtDay, fmtAge, fmtNum, pick, wLevelShort, wLevelFull, wbadge,
 } from './i18n.js';
 import {
-  esc, clean, reducedMotion, safeUrl, levelNum, $, storageGet, storageSet, todayTaipei, textScale,
+  esc, clean, reducedMotion, fxFrame, safeUrl, levelNum, $, storageGet, storageSet, todayTaipei, textScale,
 } from './util.js';
 import { toast } from './toast.js';
 import { cdcStampHtml, mdhm } from './source-stamp.js';
@@ -288,7 +288,7 @@ export function createPanel({ root, map }) {
   body.addEventListener('scroll', () => {
     if (spyQueued) return;
     spyQueued = true;
-    requestAnimationFrame(() => { spyQueued = false; spy(); });
+    fxFrame(() => { spyQueued = false; spy(); });
   }, { passive: true });
   head.addEventListener('click', (ev) => {
     const b = ev.target.closest('.pj[data-jump]');

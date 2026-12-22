@@ -863,6 +863,8 @@ async function run(browser) {
       return { hud: { x: hud.left, w: hud.width, display: getComputedStyle(document.querySelector('#flight-hud')).display }, board: r('#arrivals').right, foot: r('.foot').height, inside, ts: document.documentElement.dataset.ts,
         aligned: Math.abs(lg.left - hud.left) < 1 && Math.abs(lg.width - hud.width) < 1, lg: `${lg.left.toFixed(1)}+${lg.width.toFixed(1)} vs ${hud.left.toFixed(1)}+${hud.width.toFixed(1)}` };
     });
+    // the boxes move into place after the board has docked, later on a busy machine: wait for it (the asserts stay)
+    for (let i = 0; i < 40; i++) { const g = await geo(); if (g.aligned && g.hud.x >= g.board) break; await pf.waitForTimeout(250); }
     const small = await geo();
     const sizes = [small.ts];
     const misaligned = [];
@@ -1213,6 +1215,11 @@ async function run(browser) {
       const pf = await ctxF.newPage(); // a new tab = a new browser session
       const u = new URL(BASE_URL);
       u.search = search;
+      await pf.addInitScript(() => { // frames the page asks for
+        const raf = window.requestAnimationFrame.bind(window);
+        window.__asked = new Set();
+        window.requestAnimationFrame = (f) => raf((ts) => { window.__asked.add(ts); f(ts); });
+      });
       await pf.goto(u.href, { waitUntil: 'load' });
       await pf.waitForFunction(() => window.__safetravel?.state?.fpsMode && document.querySelector('.fx-homeglow'), null, { timeout: 30000 });
       await pf.waitForTimeout(1500);
@@ -1220,8 +1227,13 @@ async function run(browser) {
         const st = window.__safetravel.state;
         const f0 = st.frames;
         const t0 = performance.now();
-        await new Promise((res) => { setTimeout(res, 2000); });
-        return { fx: document.documentElement.dataset.fx || '', mode: st.fpsMode, fps: Math.round((st.frames - f0) * 1000 / (performance.now() - t0)),
+        const a0 = window.__asked.size;
+        let moving = 0; // samples with a CSS transition running (the progress bars once kept 60 fps going)
+        for (let i = 0; i < 20; i++) {
+          await new Promise((res) => { setTimeout(res, 100); });
+          if (document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running')) moving++;
+        }
+        return { asked: Math.round((window.__asked.size - a0) * 1000 / (performance.now() - t0)), moving, fx: document.documentElement.dataset.fx || '', mode: st.fpsMode, fps: Math.round((st.frames - f0) * 1000 / (performance.now() - t0)),
           loops: document.getAnimations().filter((a) => a.playState === 'running' && a.effect.getTiming().iterations === Infinity)
             .map((a) => `${a.animationName}:${a.effect.target.getAttribute('class')}`) };
       });
@@ -1233,9 +1245,9 @@ async function run(browser) {
     const full = await look('?osk=1&fx=full');
     const plain = await look('');
     await ctxF.close();
-    for (const k of [kiosk, resetOnly]) assert(k.fx === 'low' && k.mode === 12 && k.fps >= 4 && k.fps <= 14 && !k.loops.length, `kiosk ${JSON.stringify(k)}`);
+    for (const k of [kiosk, resetOnly]) assert(k.fx === 'low' && k.mode === 12 && k.fps >= 4 && k.fps <= 14 && k.asked <= 30 && k.moving <= 8 && !k.loops.length, `kiosk ${JSON.stringify(k)}`);
     for (const k of [full, plain]) assert(k.fx === '' && k.mode >= 30 && k.loops.length > 3, `full ${JSON.stringify(k)}`);
-    return `kiosk ${kiosk.fps} fps, no loops; ?fx=full and normal: ${full.loops.length} / ${plain.loops.length} loops`;
+    return `kiosk ${kiosk.fps} fps, ${kiosk.asked} frames/s asked for (normal page ${plain.asked}), no loops; ?fx=full and normal: ${full.loops.length} / ${plain.loops.length} loops`;
   });
 
   await check('kiosk reset (?osk=1): two taps restore the start page and the stored settings', async () => {

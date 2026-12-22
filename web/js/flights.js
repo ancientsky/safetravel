@@ -2,7 +2,7 @@
 // glyphs and a radar on each airport. Taoyuan keeps the inbound/outbound colours; the other airports draw in their own
 // colour (--hub-tsa, --hub-rmq, --hub-tnn, --hub-khh).
 import { state, emit, activeHubs, hubData } from './state.js';
-import { reducedMotion, lowFx, LOW_FX_MS, sameFxSlot, clamp } from './util.js';
+import { reducedMotion, lowFx, LOW_FX_MS, fxFrame, cancelFxFrame, clamp } from './util.js';
 
 const d3 = window.d3;
 const MAX_GLYPHS = 150;
@@ -28,6 +28,7 @@ export function createFlights({ canvas, map }) {
   let hubs = []; // [{ code, pt: projected [x, y], color, sprite }] of the airports on the map
   let enabled = true;
   let running = false;
+  let raf = null;
   let lastTs = 0;
   let time = 0;
   let colors = {};
@@ -415,8 +416,8 @@ export function createFlights({ canvas, map }) {
     if (!running) return;
     const low = lowFx();
     if (low) lowFps = true;
-    if (lowFps && lastDraw && (low ? sameFxSlot(ts, lastDraw) : ts - lastDraw < LOW_FPS_INTERVAL - 4)) { // skip frames
-      requestAnimationFrame(loop);
+    if (lowFps && !low && lastDraw && ts - lastDraw < LOW_FPS_INTERVAL - 4) { // skip alternate frames
+      raf = fxFrame(loop);
       return;
     }
     lastDraw = ts;
@@ -440,7 +441,7 @@ export function createFlights({ canvas, map }) {
       frames = 0;
       fpsWindowStart = ts;
     }
-    requestAnimationFrame(loop);
+    raf = fxFrame(loop);
   }
 
   function start() {
@@ -452,7 +453,8 @@ export function createFlights({ canvas, map }) {
     lastDraw = 0;
     fpsWindowStart = 0;
     frames = 0;
-    requestAnimationFrame(loop);
+    cancelFxFrame(raf); // a frame still waiting from before a stop(): never two loops
+    raf = fxFrame(loop);
   }
 
   function stop() {
