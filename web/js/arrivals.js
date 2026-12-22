@@ -10,7 +10,7 @@ import {
   t, isEn, countryName, diseaseName, badge, levelShort,
 } from './i18n.js';
 import {
-  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, fxFrame, cancelFxFrame, AUTO_SCROLL_PX_S, CDC_CLOCK_SKEW_MIN, isoTime,
+  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, fxFrame, cancelFxFrame, glideStep, AUTO_SCROLL_PX_S, CDC_CLOCK_SKEW_MIN, isoTime,
 } from './util.js';
 import { loadPlaces, airportMatches, placesComplete } from './places.js';
 import { boardOrder } from './disease-routes.js';
@@ -340,7 +340,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
   // ---------------------------------------------------------------- auto-scroll
   const glide = { raf: null, last: 0, pos: 0, phase: 'rest-top', until: 0, holdUntil: 0 };
   function glideFrame(ts) {
-    glide.raf = fxFrame(glideFrame);
+    glide.raf = fxFrame(glideFrame, glide.phase === 'down' ? 1 : 2); // at rest there is nothing to glide
     const dt = glide.last ? Math.min(100, ts - glide.last) : 0;
     glide.last = ts;
     const max = body.scrollHeight - body.clientHeight;
@@ -366,7 +366,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
       glide.until = ts + (glide.phase === 'rest-bottom' ? REST_BOTTOM_MS : REST_TOP_MS);
       return;
     }
-    glide.pos = Math.min(max, glide.pos + (SCROLL_PX_S * (cfg.big ? 1.3 : 1) * dt) / 1000);
+    glide.pos = Math.min(max, glide.pos + glideStep(dt, SCROLL_PX_S * (cfg.big ? 1.3 : 1)));
     body.scrollTop = glide.pos;
     if (glide.pos >= max - 0.5) { glide.phase = 'rest-bottom'; glide.until = ts + REST_BOTTOM_MS; }
   }

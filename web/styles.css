@@ -1094,6 +1094,9 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 :root[data-fx="low"] .arr-hub-ring,
 :root[data-fx="low"] :is(.fresh-live, .fresh-ok) .pulse-dot::after { animation: none; }
 :root[data-fx="low"] .fx-scanlines::after { display: none; }
+/* solid panels (95 % before): the browser skips the map layers under them while their text glides */
+:root[data-fx="low"] { --glass-strong: rgb(4, 12, 8); }
+:root[data-fx="low"][data-theme="light"] { --glass-strong: rgb(255, 251, 236); }
 /* the tour's progress bars move once a second (js/spotlight.js); a transition would redraw the page all the time */
 :root[data-fx="low"] :is(.spot-progress i, .pa-progress b) { transition: none; }
 

@@ -1209,7 +1209,7 @@ async function run(browser) {
     return 'ABC → 注音 → kept → ABC after 3 idle minutes';
   });
 
-  await check('kiosk power-saving motion: on by default with ?osk=1 / ?reset=, no decorative loop left, lights still run on a 12 fps clock; ?fx=full and normal visitors keep every effect', async () => {
+  await check('kiosk power-saving motion: on by default with ?osk=1 / ?reset=, no decorative loop left, lights still run on a 15 fps clock, the board glides in even 1 px steps; ?fx=full and normal visitors keep every effect', async () => {
     const ctxF = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
     const look = async (search) => {
       const pf = await ctxF.newPage(); // a new tab = a new browser session
@@ -1242,12 +1242,37 @@ async function run(browser) {
     };
     const kiosk = await look('?osk=1&reset=5&arr=TPE-ABCD');
     const resetOnly = await look('?reset=5&watch=urumqi');
+    // auto-scroll of the board: whole pixels, one a step two screen frames apart. A busy test machine drops frames and
+    // the board then catches up with a larger step, so only steps that came in time (under 40 ms) have to be 1 px
+    const pg = await ctxF.newPage();
+    const ug = new URL(BASE_URL);
+    ug.search = '?osk=1&reset=5&arr=TPE-ABCD&win=all';
+    await pg.goto(ug.href, { waitUntil: 'load' });
+    const glide = await pg.evaluate(async () => {
+      const find = () => [...document.querySelectorAll('#arrivals, #arrivals *')].find((n) => n.scrollTop > 0);
+      const t0 = performance.now();
+      while (!find() && performance.now() - t0 < 20000) await new Promise((r) => { setTimeout(r, 100); });
+      const el = find();
+      if (!el) return null;
+      const steps = [];
+      let last = el.scrollTop;
+      let at = 0;
+      const end = performance.now() + 2500;
+      while (performance.now() < end) {
+        const ts = await new Promise((r) => { requestAnimationFrame(r); });
+        if (el.scrollTop !== last) { steps.push([el.scrollTop - last, ts - at]); last = el.scrollTop; at = ts; }
+      }
+      const inTime = steps.filter(([, gap]) => gap < 40);
+      return { n: inTime.length, one: inTime.filter(([d]) => Math.abs(d - 1) < 0.01).length, all: steps.length, whole: steps.every(([d]) => Math.abs(d - Math.round(d)) < 0.01), px: steps.reduce((x, [d]) => x + d, 0) };
+    });
+    await pg.close();
+    assert(glide && glide.n >= 10 && glide.whole && glide.one >= glide.n * 0.6 && glide.px >= 45 && glide.px <= 95, `board glide ${JSON.stringify(glide)}`);
     const full = await look('?osk=1&fx=full');
     const plain = await look('');
     await ctxF.close();
-    for (const k of [kiosk, resetOnly]) assert(k.fx === 'low' && k.mode === 12 && k.fps >= 4 && k.fps <= 14 && k.asked <= 30 && k.moving <= 8 && !k.loops.length, `kiosk ${JSON.stringify(k)}`);
+    for (const k of [kiosk, resetOnly]) assert(k.fx === 'low' && k.mode === 15 && k.fps >= 5 && k.fps <= 20 && k.asked <= 36 && k.moving <= 8 && !k.loops.length, `kiosk ${JSON.stringify(k)}`);
     for (const k of [full, plain]) assert(k.fx === '' && k.mode >= 30 && k.loops.length > 3, `full ${JSON.stringify(k)}`);
-    return `kiosk ${kiosk.fps} fps, ${kiosk.asked} frames/s asked for (normal page ${plain.asked}), no loops; ?fx=full and normal: ${full.loops.length} / ${plain.loops.length} loops`;
+    return `kiosk ${kiosk.fps} fps, ${kiosk.asked} frames/s asked for (normal page ${plain.asked}), board ${glide.one}/${glide.n} steps of 1 px, no loops; ?fx=full and normal: ${full.loops.length} / ${plain.loops.length} loops`;
   });
 
   await check('kiosk reset (?osk=1): two taps restore the start page and the stored settings', async () => {

@@ -34,30 +34,42 @@ export const reducedMotion = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Power-saving motion (<html data-fx="low">, set by js/osk.js on kiosk screens or with ?fx=low): decorative CSS loops
- *  stand still (styles.css) and the map's canvases redraw LOW_FX_MS apart. Without a working GPU every frame of the
- *  full-screen map is composited by the CPU. */
+ *  stand still (styles.css), the map's canvases redraw every second beat and gliding text moves on every beat. Without a
+ *  working GPU every frame of the full-screen map is composited by the CPU. */
 export const lowFx = () => document.documentElement.dataset.fx === 'low';
-export const LOW_FX_MS = 1000 / 12;
-/** requestAnimationFrame for the page's own loops. With power-saving motion the next frame is asked for only when the
- *  next LOW_FX_MS slot starts: one shared clock, so all loops redraw in the same frame and the browser rests in between
- *  (a loop that asks for every frame and skips most of them keeps it working 60 times a second). Returns a handle for
- *  cancelFxFrame(). */
-const fxQueue = new Map(); // handle → callback, all run in one animation frame
+const BEAT_MS = 1000 / 30; // two frames of a 60 Hz screen
+export const LOW_FX_MS = 2 * BEAT_MS;
+/** requestAnimationFrame for the page's own loops. With power-saving motion a frame is asked for only when a beat is due:
+ *  one shared clock, so all loops redraw in the same frame and the browser rests in between (a loop that asks for every
+ *  frame and skips most of them keeps it working 60 times a second). `every`: 1 = each beat (gliding text), 2 = each
+ *  second beat. The timer aims a quarter beat before the wanted frame, counted from the last one, so beats stay exactly
+ *  two screen frames apart: uneven gaps are what makes slow scrolling look jerky. Returns a handle for cancelFxFrame(). */
+const fxQueue = new Map(); // handle → { cb, every }
 let fxTimer = 0;
-export function fxFrame(cb) {
+let fxAsked = false; // the frame of the current beat is on its way
+let beat = 0;
+let beatAt = 0;
+function armFx() {
+  clearTimeout(fxTimer);
+  if (fxAsked || !fxQueue.size) return;
+  const beats = beat % 2 || [...fxQueue.values()].some((q) => q.every === 1) ? 1 : 2;
+  fxTimer = setTimeout(() => { fxAsked = true; requestAnimationFrame(runFx); }, Math.max(0, beatAt + (beats - 0.25) * BEAT_MS - performance.now()));
+}
+function runFx(ts) {
+  if (ts - beatAt < 0.75 * BEAT_MS && ts >= beatAt) { requestAnimationFrame(runFx); return; } // a late frame of the time before
+  fxAsked = false;
+  beat += Math.max(1, Math.round((ts - beatAt) / BEAT_MS));
+  beatAt = ts;
+  const due = [...fxQueue].filter(([, q]) => q.every === 1 || beat % 2 === 0);
+  for (const [h] of due) fxQueue.delete(h);
+  for (const [, q] of due) { try { q.cb(ts); } catch (e) { setTimeout(() => { throw e; }); } } // one failing loop never stops the others
+  armFx();
+}
+export function fxFrame(cb, every = 2) {
   if (!lowFx()) return { raf: requestAnimationFrame(cb) };
   const h = { raf: 0 };
-  fxQueue.set(h, cb);
-  if (!fxTimer) {
-    let wait = LOW_FX_MS - (performance.now() % LOW_FX_MS);
-    if (wait < LOW_FX_MS / 4) wait += LOW_FX_MS; // the timer came a little early: this slot has had its frame
-    fxTimer = setTimeout(() => requestAnimationFrame((ts) => {
-      fxTimer = 0;
-      const due = [...fxQueue];
-      fxQueue.clear();
-      for (const [, fn] of due) { try { fn(ts); } catch (e) { setTimeout(() => { throw e; }); } } // one failing loop never stops the others
-    }), wait);
-  }
+  fxQueue.set(h, { cb, every });
+  armFx();
   return h;
 }
 export function cancelFxFrame(h) {
@@ -65,6 +77,13 @@ export function cancelFxFrame(h) {
   fxQueue.delete(h);
   cancelAnimationFrame(h.raf);
 }
+
+/** Auto-scroll step for `dt` ms at `pxPerS`. With power-saving motion whole pixels, at least one a beat: text can only
+ *  stand on whole pixels, so equal steps at equal gaps look smooth and rounded fractions do not. */
+export const glideStep = (dt, pxPerS) => {
+  const px = (pxPerS * dt) / 1000;
+  return lowFx() ? Math.max(1, Math.round(px)) : px;
+};
 
 /** Parse YYYY-MM-DD as a UTC midnight Date (dates in the data are calendar days). null for a day the calendar does not
  *  have (02-30, 11-31, month 13): Date.UTC would roll it over to another, real day (#46 r7). */
@@ -100,7 +119,7 @@ export function textScale() {
 }
 
 /** Auto-scroll pace shared by the wall-screen lists (arrivals board, country panel), px per second. */
-export const AUTO_SCROLL_PX_S = 28;
+export const AUTO_SCROLL_PX_S = 30; // one pixel every second frame of a 60 Hz screen
 
 export function storageGet(key) {
   try { return localStorage.getItem(key); } catch { return null; }

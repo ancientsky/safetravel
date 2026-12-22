@@ -6,7 +6,7 @@ import {
   t, countryName, countryAltName, diseaseName, badge, fmtDay, pick, isEn,
 } from './i18n.js';
 import {
-  esc, clean, truncate, weightedPick, reducedMotion, lowFx, fxFrame, storageGet, storageSet, clamp, levelNum, $, AUTO_SCROLL_PX_S,
+  esc, clean, truncate, weightedPick, reducedMotion, lowFx, fxFrame, glideStep, storageGet, storageSet, clamp, levelNum, $, AUTO_SCROLL_PX_S,
 } from './util.js';
 
 const INTERVAL = 15000;
@@ -139,9 +139,14 @@ export function createSpotlight({ root, map, panel }) {
     if (!scrollRaf && scrollActive()) scrollRaf = fxFrame(stepScroll);
   }
 
-  function stepScroll() {
+  let glideAt = 0; // time of the last step
+  let glidePos = 0; // position with its fraction (scrollTop is rounded)
+  function stepScroll(ts) {
     scrollRaf = 0;
     if (!scrollActive()) return;
+    const dt = clamp(ts - glideAt, 0, 100);
+    glideAt = ts;
+    let every = 2;
     const el = panel.scroller(); // the panel's own scroll container (desktop and bottom sheet)
     const max = el.scrollHeight - el.clientHeight;
     if (max > 2) { // content that fits needs no scrolling
@@ -149,11 +154,19 @@ export function createSpotlight({ root, map, panel }) {
       const e = elapsed + (paused() ? 0 : Math.min(TICK, performance.now() - lastTickAt));
       const reach = Math.min(max, (AUTO_SCROLL_PX_S * MAX_GLIDE) / 1000); // constant pace: stop where time runs out
       let p = clamp((e - SCROLL_DELAY) / glideMs(max), 0, 1);
-      if (reducedMotion()) p = Math.floor(p * 3 + 1e-6) / 3; // three discrete jumps, no glide
-      const target = Math.round(p * reach);
-      if (Math.abs(el.scrollTop - target) >= 1) el.scrollTop = target;
+      const still = reducedMotion();
+      if (still) p = Math.floor(p * 3 + 1e-6) / 3; // three discrete jumps, no glide
+      const target = p * reach;
+      if (Math.abs(el.scrollTop - glidePos) > 1.5) glidePos = el.scrollTop; // new content, or moved by hand
+      const ahead = target - glidePos;
+      if (still || ahead > 40 || ahead < -40) glidePos = target; // jumps, and back in step after a long gap
+      // equal steps from frame to frame; `target` comes from a 100 ms timer and only keeps the pace: wait when more than
+      // 3 px ahead of it, one step extra when 8 px behind
+      else if (p > 0 && ahead > -3) glidePos = Math.min(reach, glidePos + glideStep(dt, AUTO_SCROLL_PX_S) * (ahead > 8 ? 2 : 1));
+      if (Math.abs(el.scrollTop - glidePos) >= 0.5) el.scrollTop = glidePos;
+      if (p > 0 && p < 1) every = 1;
     }
-    scrollRaf = fxFrame(stepScroll);
+    scrollRaf = fxFrame(stepScroll, every);
   }
 
   /** User touched the map / panel: hold the carousel for a while, then resume. */
