@@ -141,3 +141,22 @@ sudo journalctl -k --since "-14 days" --no-pager | grep -iE 'gpu hang|resetting 
 
 結束代碼的讀法：紀錄裡的 `exit_code` 要除以 256。`8704` ÷ 256 = 34，是 Chromium 的 `GPU_EXIT_ON_CONTEXT_LOST`：
 繪圖環境（context）遺失，GPU 程序自己結束並重開，不是當機。小於 256 的值則是被訊號終止（例如 `9` 被強制結束、`139` 記憶體區段錯誤）。
+
+**原因那行是 `SharedContextState context lost via Skia`**：Chromium 對這種情況的註解是「可能是 `VK_ERROR_DEVICE_LOST`」，也就是
+Vulkan 裝置遺失。先看 Chrome 目前載入哪一種繪圖驅動程式、顯示卡實際有多忙（只讀取，取樣 10 秒）：
+
+```bash
+sudo bash -c '
+P=$(pgrep -f "type=gpu-process" | head -1)
+grep -oE "[^/ ]*(vulkan|libvk|swiftshader|gallium|libEGL|GLES)[^/ ]*[.]so[^ ]*" /proc/$P/maps | sort -u
+busy() { cat /proc/$P/fdinfo/* 2>/dev/null | awk "/^drm-client-id/{c=\$2} /^drm-engine-render/{if(!(c in s)){s[c]=1;t+=\$2}} END{printf \"%.0f\", t/1000000}"; }
+a=$(busy); sleep 10; b=$(busy); echo "GPU busy: $(( (b-a)/100 ))%"
+tr "\0" "\n" < /proc/$(pgrep -o -x chrome)/cmdline | grep -E "^http|^--(disable|enable)-features|^--use-"
+'
+```
+
+- 有 `libvulkan_intel.so`：正在用 Intel 的 Vulkan 驅動程式。可試著改用 OpenGL：在啟動參數**原有的** `--disable-features=` 後面加上
+  `,Vulkan,DefaultANGLEVulkan,VulkanFromANGLE`（同一個參數寫兩次時只有最後一個有效，所以要併在一起）。先改一台、重開瀏覽器，再執行一次
+  上面的指令確認它已不在清單中，觀察一天。沒有改善或畫面異常就改回來。
+- 有 `libvk_swiftshader.so` 且 `GPU busy` 接近 0%：用 CPU 繪圖。
+- `vaInitialize failed` 是沒有安裝影片硬體解碼驅動程式，本站沒有影片，與此無關。
