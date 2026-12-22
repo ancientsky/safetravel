@@ -143,7 +143,7 @@ sudo journalctl -k --since "-14 days" --no-pager | grep -iE 'gpu hang|resetting 
 繪圖環境（context）遺失，GPU 程序自己結束並重開，不是當機。小於 256 的值則是被訊號終止（例如 `9` 被強制結束、`139` 記憶體區段錯誤）。
 
 **原因那行是 `SharedContextState context lost via Skia`**：Chromium 對這種情況的註解是「可能是 `VK_ERROR_DEVICE_LOST`」，也就是
-Vulkan 裝置遺失。先看 Chrome 目前載入哪一種繪圖驅動程式、顯示卡實際有多忙（只讀取，取樣 10 秒）：
+Vulkan 裝置遺失；但使用 OpenGL 的機器也會出現同一句，所以先看 Chrome 目前載入哪一種繪圖驅動程式、顯示卡實際有多忙（只讀取，取樣 10 秒）：
 
 ```bash
 sudo bash -c '
@@ -151,12 +151,16 @@ P=$(pgrep -f "type=gpu-process" | head -1)
 grep -oE "[^/ ]*(vulkan|libvk|swiftshader|gallium|libEGL|GLES)[^/ ]*[.]so[^ ]*" /proc/$P/maps | sort -u
 busy() { cat /proc/$P/fdinfo/* 2>/dev/null | awk "/^drm-client-id/{c=\$2} /^drm-engine-render/{if(!(c in s)){s[c]=1;t+=\$2}} END{printf \"%.0f\", t/1000000}"; }
 a=$(busy); sleep 10; b=$(busy); echo "GPU busy: $(( (b-a)/100 ))%"
-tr "\0" "\n" < /proc/$(pgrep -o -x chrome)/cmdline | grep -E "^http|^--(disable|enable)-features|^--use-"
 '
+# 開機網址與啟動參數；省電動畫上線後的結束次數（日期自行調整）
+ps -o args= -p "$(pgrep -o -x chrome)" | tr ' ' '\n' | grep -E '^http|features=|^--use-'
+sudo journalctl -t cage --since "2026-12-22 16:30" --no-pager -o short-iso | grep 'GPU process exited' | cut -c1-19
 ```
 
 - 有 `libvulkan_intel.so`：正在用 Intel 的 Vulkan 驅動程式。可試著改用 OpenGL：在啟動參數**原有的** `--disable-features=` 後面加上
   `,Vulkan,DefaultANGLEVulkan,VulkanFromANGLE`（同一個參數寫兩次時只有最後一個有效，所以要併在一起）。先改一台、重開瀏覽器，再執行一次
   上面的指令確認它已不在清單中，觀察一天。沒有改善或畫面異常就改回來。
+- 只有 `libgallium…so`、`libEGL_mesa.so`：正在用 OpenGL 與顯示卡繪圖，與 Vulkan 無關，上一項的參數沒有作用。2026-12-22 查的展示機
+  （Intel HD 620、Mesa 26.2.4、Chrome 159）就是這種情況，環境遺失的原因尚未查出。GPU 程序重開只需不到一秒，不是 CPU 持續吃重的原因。
 - 有 `libvk_swiftshader.so` 且 `GPU busy` 接近 0%：用 CPU 繪圖。
 - `vaInitialize failed` 是沒有安裝影片硬體解碼驅動程式，本站沒有影片，與此無關。
