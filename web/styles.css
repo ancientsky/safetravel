@@ -1085,6 +1085,16 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
   .fx-scanlines::after { display: none; }
 }
 
+/* Power-saving motion (kiosk screens, ?fx=low; js/osk.js): one running loop is enough to make the browser composite the
+   whole full-screen map 60 times a second, on the CPU when the GPU does not work. Decorative loops stand still at full
+   strength; loading marks keep moving and the lights on the routes keep running at a lower frame rate (lowFx()). */
+:root[data-fx="low"] :is(.fx-danger, .fx-homeglow, .fx-sel, .ret-spin, .bl-sweep, .bl-blip, .rec, .chip-ai i, .watch-dot, .arr-arc, .wt-hub-ring),
+:root[data-fx="low"] .wt-dest.is-noted .wt-note-ring,
+:root[data-fx="low"] .home-ring,
+:root[data-fx="low"] .arr-hub-ring,
+:root[data-fx="low"] :is(.fresh-live, .fresh-ok) .pulse-dot::after { animation: none; }
+:root[data-fx="low"] .fx-scanlines::after { display: none; }
+
 /* ---------- spotlight auto-open switch ---------- */
 .spot-head { flex-wrap: nowrap; }
 .spot-kicker { white-space: nowrap; }

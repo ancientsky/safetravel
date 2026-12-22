@@ -13,7 +13,7 @@
 import { state, emit } from './state.js';
 import { t, isEn, countryName, fmtNum } from './i18n.js';
 import { showTip, moveTip, hideTip } from './tooltip.js';
-import { esc, storageGet, storageSet, parseDay, todayTaipei, reducedMotion } from './util.js';
+import { esc, storageGet, storageSet, parseDay, todayTaipei, reducedMotion, lowFx, sameFxSlot } from './util.js';
 
 const d3 = window.d3;
 const KEY = 'safetravel.watch';
@@ -152,7 +152,7 @@ function createComets(canvas, map) {
     raf = 0;
     if (!routes.length || reducedMotion()) { stop(); return; }
     raf = requestAnimationFrame(frame);
-    if (ts - last < 32) return;
+    if (lowFx() ? sameFxSlot(ts, last) : ts - last < 32) return;
     const dt = Math.min(0.1, (ts - last) / 1000);
     last = ts;
     readColors();

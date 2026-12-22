@@ -15,7 +15,7 @@ from pipeline import db, export, gemini
 from pipeline import import_translations as I
 from pipeline.__main__ import cmd_run
 
-SG_OLD, SG_NEW = "新增14例確定病例", "新增15例確定病例"   # the first fixture row (Singapore, mpox)
+SG_OLD, SG_NEW = "新增14例確定病例", "新增15例確定病例"   # a notice in the CDC file (Singapore, mpox)
 
 
 def _csv(root):
@@ -59,10 +59,12 @@ def _epid(root):
 @pytest.fixture
 def first(root, conn):
     """Load + export once, then store an overview for every country and a translation of the Singapore notice."""
-    _run()
     p, rows = _csv(root)
+    # data/raw is updated twice a day: drop what CDC published after the Singapore notice, so that it is the first row
+    rows = rows[next(i for i, r in enumerate(rows) if r["ISO3166"] == "SG" and SG_OLD in r["description"]):]
+    _write(p, rows)
+    _run()
     r = rows[0]
-    assert r["ISO3166"] == "SG" and SG_OLD in r["description"]
     h = C.sha1(C.nfkc(r["headline"]), C.nfkc(r["description"]))
     db.put_translation(conn, h, model="m", headline_en="Singapore – Mpox", summary_zh="新加坡單週新增14例M痘",
                        summary_en="Singapore: 14 new mpox cases in a week.",

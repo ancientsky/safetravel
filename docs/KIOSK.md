@@ -13,6 +13,7 @@ https://ancientsky.github.io/safetravel/?osk=1&reset=5&arr=TPE-ABCD&wx=1&text=m&
 |---|---|
 | `osk=1` | 螢幕小鍵盤（預設英數，可切注音；瘧疾用藥頁的年齡、體重、單價欄位是數字鍵盤）＋左下角 **↻ 重設畫面**（按兩下回到開機網址與設定） |
 | `reset=5` | 有人用過之後閒置 5 分鐘自動重設（重設前 10 秒有提示，碰一下取消） |
+| `fx=full` | 保留全部裝飾動態。展示機預設為**省電動畫**（見第 5 節），顯示卡正常時才需要加 |
 | 其他 | 見 README「網址參數」或 [使用說明](../web/help.html) |
 
 兩個參數在同一個瀏覽器工作階段內一直有效，切到出國前查詢、使用說明、衛教海報等頁面也一樣。
@@ -114,3 +115,22 @@ cage -- google-chrome --kiosk --no-first-run --noerrdialogs --disable-infobars \
 ```
 
 `--kiosk` 沒有網址列與分頁列；`--disable-pinch` 與 `--overscroll-history-navigation=0` 避免民眾用手勢縮放整頁或滑動回上一頁。
+
+## 5. CPU 吃重、GPU 程序異常結束
+
+網頁動畫平常由顯示卡（GPU）合成。瀏覽器的 GPU 程序反覆異常結束時，Chrome 可能改用 CPU 繪圖，CPU 就會明顯吃重。
+
+**網頁端**：帶 `osk=1` 或 `reset=` 的展示機自動使用「省電動畫」（`fx=low`）：裝飾動態停住，航線光點每秒更新 12 次。
+衛教海報輪播頁（`slide.html`）不在省電範圍內。
+
+**主機端**：網頁省電只減輕負擔，不會修好 GPU 程序。先看它怎麼結束、是否同時有顯示卡驅動程式的錯誤（以下指令只讀取，不會更改設定）：
+
+```bash
+# 結束代碼與時間（最近 30 筆）
+sudo journalctl --since "-3 days" --no-pager -o short-iso | grep 'GPU process exited unexpectedly' | tail -30
+# 顯示卡驅動程式的錯誤、記憶體不足
+sudo journalctl -k --since "-3 days" --no-pager | grep -iE 'i915|xe |amdgpu|nouveau|nvidia|gpu hang|drm.*error|out of memory|oom' | tail -40
+# 顯示卡型號與使用中的驅動程式、瀏覽器版本、目前的啟動參數
+lspci -nnk | grep -iA3 'vga\|display'; google-chrome --version
+ps -eo pcpu,rss,etime,args --sort=-pcpu | grep -i '[c]hrom' | cut -c1-300 | head
+```

@@ -332,6 +332,11 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   light along the lines (`createComets()`) is a separate canvas between the lines and the stops / names: at most 5 at
   once, every route in turn (direction only, not flight counts), 30 fps, none on idle or archived routes, none under
   `prefers-reduced-motion`, no frame loop while nothing is drawn. An archived event stays grey, dotted and still.
+- **Power-saving motion** (`<html data-fx="low">`, set by `applyFx()` in `js/osk.js`): default on kiosk screens (`?osk=1` /
+  `?reset=N`), `?fx=low|full` overrides it for the browser session. Without a working GPU a single running CSS loop makes
+  the browser composite the full-screen map 60 times a second on the CPU, so slowing the canvases alone saves nothing:
+  the decorative loops stop (list in `styles.css`; **add new infinite animations of the map page there**) and the flight
+  and outbreak-route canvases and the board / panel auto-scroll move on one shared 12 fps clock (`sameFxSlot()` in `util.js`). `slide.html` is not covered.
 - **Outbreak route watch fit** (`fitTo()`): on desktop the right padding is the widest of the open menu and the
   spotlight card (`#spotlight`, when it sits in the right half), so a hub in the east is not zoomed to under the card.
 - **Multi-country news** (#58, m.html country card only): `excerptOf()` shows `epidemics/<ISO>.json` `excerpt` (verbatim

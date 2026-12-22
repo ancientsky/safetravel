@@ -29,15 +29,23 @@ def _run(conn, monkeypatch, now, cdc):
     return json.loads((d / "meta.json").read_text(encoding="utf-8")), d
 
 
-def _with_new_row(body: bytes, change) -> bytes:
-    """The CSV with one extra row on top: a copy of its first row passed through `change` (CDC lists newer first)."""
-    text = body.decode("utf-8-sig")
-    rows = list(csv.DictReader(io.StringIO(text, newline="")))
+def _rows(body: bytes) -> list[dict]:
+    return list(csv.DictReader(io.StringIO(body.decode("utf-8-sig"), newline="")))
+
+
+def _csv(rows: list[dict]) -> bytes:
     out = io.StringIO(newline="")
     w = csv.DictWriter(out, fieldnames=list(rows[0]), quoting=csv.QUOTE_ALL, lineterminator="\r\n")
     w.writeheader()
-    w.writerows([change(dict(rows[0])), *rows])
+    w.writerows(rows)
     return ("\ufeff" + out.getvalue()).encode("utf-8")
+
+
+def _with_new_row(body: bytes, change, pick=lambda r: True) -> bytes:
+    """The CSV with one extra row on top: a copy of the first row `pick` accepts, passed through `change` (CDC lists
+    newer first)."""
+    rows = _rows(body)
+    return _csv([change(dict(next(r for r in rows if pick(r)))), *rows])
 
 
 NEW_EFF = "2026-12-20T08:00:00+08:00"
@@ -55,9 +63,15 @@ def _epid_new(r):
 
 @pytest.fixture
 def bodies(root):
+    """`old`: CDC's files as they were before NEW_EFF. data/raw is updated twice a day, so later rows are dropped here
+    (on disk too): otherwise the added row would not be the newest one."""
     raw = C.raw_dir()
-    old = {"alerts": (raw / "TCDCTravelAlertAll.csv").read_bytes(), "epidemics": (raw / "TCDCIntlEpid.csv").read_bytes()}
-    new = {"alerts": _with_new_row(old["alerts"], _alert_l3), "epidemics": _with_new_row(old["epidemics"], _epid_new)}
+    old = {}
+    for k, f in (("alerts", "TCDCTravelAlertAll.csv"), ("epidemics", "TCDCIntlEpid.csv")):
+        old[k] = _csv([r for r in _rows((raw / f).read_bytes()) if r["effective"] < NEW_EFF[:10]])
+        (raw / f).write_bytes(old[k])
+    new = {"alerts": _with_new_row(old["alerts"], _alert_l3, lambda r: (r["ISO3166"], r["areaDetail"], r["alert_disease"])
+                                   == ("CN", "新疆維吾爾自治區", "中東呼吸症候群冠狀病毒感染症")), "epidemics": _with_new_row(old["epidemics"], _epid_new)}
     return {"old": old, "new": new}
 
 

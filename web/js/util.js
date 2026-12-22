@@ -33,6 +33,14 @@ export function debounce(fn, ms) {
 export const reducedMotion = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** Power-saving motion (<html data-fx="low">, set by js/osk.js on kiosk screens or with ?fx=low): decorative CSS loops
+ *  stand still (styles.css) and the map's canvases redraw LOW_FX_MS apart. Without a working GPU every frame of the
+ *  full-screen map is composited by the CPU. */
+export const lowFx = () => document.documentElement.dataset.fx === 'low';
+export const LOW_FX_MS = 1000 / 12;
+/** Is `ts` in the same LOW_FX_MS slot as `last`? One shared clock, so that all canvases redraw in the same frame. */
+export const sameFxSlot = (ts, last) => Math.floor(ts / LOW_FX_MS) === Math.floor(last / LOW_FX_MS);
+
 /** Parse YYYY-MM-DD as a UTC midnight Date (dates in the data are calendar days). null for a day the calendar does not
  *  have (02-30, 11-31, month 13): Date.UTC would roll it over to another, real day (#46 r7). */
 export function parseDay(s) {

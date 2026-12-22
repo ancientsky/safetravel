@@ -16,12 +16,14 @@
 // ?reset=5 (minutes, for the browser session; ?reset=0 off; works with or without ?osk=1) does the same by itself
 // after that long without a touch, key or wheel — but only when the screen is no longer as it started (someone
 // touched this page, or it is not the start address). A notice 10 s before lets a visitor cancel it with any touch.
+// Both also switch on power-saving motion (applyFx(); ?fx=full keeps every effect, ?fx=low works on any screen).
 
 const STORE = 'safetravel.osk';
 const HOME = 'safetravel.kiosk.home'; // sessionStorage: { url, ls: { key: value } }
 const PREFIX = 'safetravel.';
 const KEEP = new Set([STORE, 'safetravel.recover']); // session flags, never part of the snapshot
 const RESET_STORE = 'safetravel.kiosk.reset'; // sessionStorage: idle minutes for the automatic reset
+const FX_STORE = 'safetravel.fx'; // sessionStorage: 'low' | 'full' from ?fx=
 const DICT_URL = 'vendor/zhuyin.json';
 
 const INITIALS = 'ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙ';
@@ -131,6 +133,18 @@ function resetMinutes() {
   let v = 0;
   try { v = Number(sessionStorage.getItem(RESET_STORE)) || 0; } catch (e) { v = 0; }
   return v > 0 ? v : 0;
+}
+
+/** ?fx=low|full (for the browser session) → <html data-fx="low">, see lowFx() in util.js. Kiosk screens (?osk=1 or
+ * ?reset=N) are low by default: they run all day, often on a small machine or without a working GPU. */
+function applyFx(kiosk) {
+  let v = null;
+  try { v = new URLSearchParams(location.search).get('fx'); } catch (e) { /* ignore */ }
+  try {
+    if (v === 'low' || v === 'full') sessionStorage.setItem(FX_STORE, v);
+    else v = sessionStorage.getItem(FX_STORE);
+  } catch (e) { /* ignore */ }
+  if (v === 'low' || (kiosk && v !== 'full')) document.documentElement.dataset.fx = 'low';
 }
 
 /** Still on the start address? (Pages write some settings by themselves from their URL — ?wx=1, ?role= — so stored
@@ -552,6 +566,7 @@ function init() {
 
 const oskOn = enabled();
 const idleMin = resetMinutes();
+applyFx(oskOn || idleMin > 0);
 if (oskOn || idleMin) {
   rememberHome();
   guardLinks(); // before any page script can open something

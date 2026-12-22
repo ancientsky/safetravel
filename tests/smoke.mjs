@@ -1207,6 +1207,37 @@ async function run(browser) {
     return 'ABC → 注音 → kept → ABC after 3 idle minutes';
   });
 
+  await check('kiosk power-saving motion: on by default with ?osk=1 / ?reset=, no decorative loop left, lights still run on a 12 fps clock; ?fx=full and normal visitors keep every effect', async () => {
+    const ctxF = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+    const look = async (search) => {
+      const pf = await ctxF.newPage(); // a new tab = a new browser session
+      const u = new URL(BASE_URL);
+      u.search = search;
+      await pf.goto(u.href, { waitUntil: 'load' });
+      await pf.waitForFunction(() => window.__safetravel?.state?.fpsMode && document.querySelector('.fx-homeglow'), null, { timeout: 30000 });
+      await pf.waitForTimeout(1500);
+      const r = await pf.evaluate(async () => {
+        const st = window.__safetravel.state;
+        const f0 = st.frames;
+        const t0 = performance.now();
+        await new Promise((res) => { setTimeout(res, 2000); });
+        return { fx: document.documentElement.dataset.fx || '', mode: st.fpsMode, fps: Math.round((st.frames - f0) * 1000 / (performance.now() - t0)),
+          loops: document.getAnimations().filter((a) => a.playState === 'running' && a.effect.getTiming().iterations === Infinity)
+            .map((a) => `${a.animationName}:${a.effect.target.getAttribute('class')}`) };
+      });
+      await pf.close();
+      return r;
+    };
+    const kiosk = await look('?osk=1&reset=5&arr=TPE-ABCD');
+    const resetOnly = await look('?reset=5&watch=urumqi');
+    const full = await look('?osk=1&fx=full');
+    const plain = await look('');
+    await ctxF.close();
+    for (const k of [kiosk, resetOnly]) assert(k.fx === 'low' && k.mode === 12 && k.fps >= 4 && k.fps <= 14 && !k.loops.length, `kiosk ${JSON.stringify(k)}`);
+    for (const k of [full, plain]) assert(k.fx === '' && k.mode >= 30 && k.loops.length > 3, `full ${JSON.stringify(k)}`);
+    return `kiosk ${kiosk.fps} fps, no loops; ?fx=full and normal: ${full.loops.length} / ${plain.loops.length} loops`;
+  });
+
   await check('kiosk reset (?osk=1): two taps restore the start page and the stored settings', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const pr = await ctx.newPage();

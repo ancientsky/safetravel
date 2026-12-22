@@ -2,7 +2,7 @@
 // glyphs and a radar on each airport. Taoyuan keeps the inbound/outbound colours; the other airports draw in their own
 // colour (--hub-tsa, --hub-rmq, --hub-tnn, --hub-khh).
 import { state, emit, activeHubs, hubData } from './state.js';
-import { reducedMotion, clamp } from './util.js';
+import { reducedMotion, lowFx, LOW_FX_MS, sameFxSlot, clamp } from './util.js';
 
 const d3 = window.d3;
 const MAX_GLYPHS = 150;
@@ -413,7 +413,9 @@ export function createFlights({ canvas, map }) {
 
   function loop(ts) {
     if (!running) return;
-    if (lowFps && lastDraw && ts - lastDraw < LOW_FPS_INTERVAL - 4) { // skip alternate frames
+    const low = lowFx();
+    if (low) lowFps = true;
+    if (lowFps && lastDraw && (low ? sameFxSlot(ts, lastDraw) : ts - lastDraw < LOW_FPS_INTERVAL - 4)) { // skip frames
       requestAnimationFrame(loop);
       return;
     }
@@ -432,8 +434,8 @@ export function createFlights({ canvas, map }) {
       state.fps = Math.round((frames * 1000) / (ts - fpsWindowStart));
       state.frameMs = +(cost / frames).toFixed(2);
       if (!lowFps && state.frameMs > SLOW_FRAME_MS) lowFps = true;
-      else if (lowFps && !LOW_END && state.frameMs < SLOW_FRAME_MS / 3) lowFps = false;
-      state.fpsMode = lowFps ? 30 : 60;
+      else if (lowFps && !LOW_END && !low && state.frameMs < SLOW_FRAME_MS / 3) lowFps = false;
+      state.fpsMode = low ? Math.round(1000 / LOW_FX_MS) : lowFps ? 30 : 60;
       cost = 0;
       frames = 0;
       fpsWindowStart = ts;
