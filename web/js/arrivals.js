@@ -573,7 +573,8 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     for (const x of body.querySelectorAll('.arr-dz-x')) {
       x.hidden = false;
       const first = x.parentElement.firstElementChild;
-      x.hidden = x.offsetTop > first.offsetTop + 2;
+      // ... or, on the one-line rows of the full-page board, when it squeezes the first two
+      x.hidden = x.offsetTop > first.offsetTop + 2 || [...x.parentElement.children].some((c) => c.scrollWidth > c.clientWidth + 1);
     }
   }
 
@@ -607,7 +608,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
         <span class="arr-gate${gate ? '' : ' is-tbd'}"${gate ? '' : ` title="${esc(t('arr_gate_tbd_title'))}"`}>
           <b class="mono">${esc(gate || t('arr_gate_tbd'))}</b>
           <span class="mono">${f.terminal ? esc(t('arr_terminal', { term: f.terminal })) : ''}${f.checkpoint && cfg.cps.length !== 1 ? ` · ${esc(f.checkpoint)}` : ''}</span>
-          ${belt ? `<span class="arr-belt" title="${esc(t('arr_carousel_title', { n: belt }))}">${esc(t('arr_carousel'))}<span class="arr-belt-n mono">${esc(belt)}</span></span>` : ''}
+          ${belt ? `<span class="arr-belt" title="${esc(t('arr_carousel_title', { n: belt }))}"><span class="arr-belt-k">${esc(t('arr_carousel'))}</span><span class="arr-belt-n mono">${esc(belt)}</span></span>` : ''}
           <span class="arr-st st-${st}">${esc(statusText)}</span>
         </span>
       </button>
@@ -631,9 +632,12 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     const { up, past, cancelled } = visible(now);
     const risky = [...up, ...past].filter(({ f }) => levelOf(f.country) >= 2).length;
     const winText = (dir) => (query.trim() ? t(`arr_window_${dir}_search`) : cfg.win ? t(`arr_window_${dir}`, { n: cfg.win }) : t(`arr_window_${dir}_all`));
+    // column titles of the full-page board (shown only when its rows are one line each, styles.css)
+    const cols = standalone ? `<div class="arr-cols" aria-hidden="true">${['arr_col_time', 'arr_col_from', 'arr_col_flight', 'arr_col_disease', 'arr_gate', 'arr_col_terminal', 'arr_carousel', 'arr_col_status']
+      .map((k) => `<span>${esc(t(k))}</span>`).join('')}</div>` : '';
     const section = (key, win, rows) => `<section class="arr-sec arr-sec-${key}">
         <h3><span>${esc(t(`arr_${key}`))}</span><small class="mono">${esc(winText(win))}</small><b class="mono">${rows.length}</b></h3>
-        ${rows.length ? `<ol class="arr-list">${rows.map((r) => rowHtml(r, now)).join('')}</ol>` : ''}
+        ${rows.length ? `${cols}<ol class="arr-list">${rows.map((r) => rowHtml(r, now)).join('')}</ol>` : ''}
       </section>`;
     const empty = !up.length && !past.length && !cancelled.length;
     const q = query.trim();
@@ -647,7 +651,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     // cancelled flights: their own list at the end (findable, never "arriving" or "arrived")
     const cancelledSec = cancelled.length ? `<section class="arr-sec arr-sec-cancelled">
         <h3><span>${esc(t('arr_cancelled'))}</span><b class="mono">${cancelled.length}</b></h3>
-        <ol class="arr-list">${cancelled.map((r) => rowHtml(r, now)).join('')}</ol>
+        ${cols}<ol class="arr-list">${cancelled.map((r) => rowHtml(r, now)).join('')}</ol>
       </section>` : '';
     body.innerHTML = `${q ? `<p class="arr-found mono">${esc(t('arr_find_count', { q, n: up.length + past.length + cancelled.length }))}</p>` : ''}<p class="arr-summary"><span>${esc(t('arr_count', { up: up.length, past: past.length }))}</span></p>${
       empty ? `<p class="arr-empty">${esc(q ? t('arr_find_none') : arrivalsStale(data, now).stale ? t('m_flights_stale_none') // old or undated snapshot: never "none" (#42)

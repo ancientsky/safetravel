@@ -337,6 +337,10 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   (`--accent`) is for level 1, the title and the main action; headings, labels and frames are grey-green. One frame per window:
   a box inside it is told apart by `--lift`, not by a border; a box that lies straight on the map gets `--lift` over `--glass`.
   The smoke check "look: …" holds the sizes, the contrast and the gap between the stat tiles and the search box.
+- **Country panel head**: badge and kicker = the level of the current layer with its source; the `.rate` line = the other
+  agency's. Notices of level 1 are a dot (`.adv-l1`, words for screen readers), levels 2 and 3 a full badge.
+- **Focus card** height is fixed (`--spot-h`, taller in English) so it does not jump while touring; the smoke check "look 2: …"
+  holds that nothing in it is cut. The phone's quick-check tip (`.m-promo`) sits under the level chips.
 - **Country card on hover** (`tooltip.js`): not when the map glides under a pointer that lies still, nor on the header bar.
 - **On / off switches** (`.switch`, menu `.pm-state.is-sw`): the word on them (開 / 關, On / Off) is CSS content taken from
   `aria-checked`, or text the menu copies from the button it presses (a `MutationObserver` keeps the open menu in step).

@@ -168,7 +168,7 @@ export default {
   panel_full_loading: 'Loading full text…',
   panel_source: 'Taiwan CDC source',
   panel_zh_only: 'Chinese original',
-  panel_max_level: 'Max level',
+  panel_max_level: 'Taiwan CDC max level',
 
   age_today: 'today',
   // "for …": how long the notice has been in effect (a bare "6 months" read like a validity period)
@@ -267,6 +267,12 @@ export default {
   arr_find_count: ({ q, n }) => `"${q}": ${n} flight${n === 1 ? '' : 's'} (all checkpoints, 2 h back to 4 h ahead)`,
   arr_find_none: 'No matching flight.',
   arr_carousel: 'Belt',
+  arr_col_time: 'Arrival',
+  arr_col_from: 'From',
+  arr_col_flight: 'Flight',
+  arr_col_disease: 'Health notices',
+  arr_col_terminal: 'Terminal',
+  arr_col_status: 'Status',
   arr_carousel_title: ({ n }) => `Baggage carousel ${n}`,
   arr_terminal: ({ term }) => `T${term}`,
   arr_count: ({ up, past }) => `${up} arriving · ${past} arrived`,
@@ -488,8 +494,8 @@ export default {
   m_kind_flight: 'Flight',
   m_kind_airport: 'Airport',
   m_kind_city: 'City',
-  m_promo: 'On a phone? Try the Travel Health Quick Check: faster search, larger text',
-  m_promo_go: 'Open quick check',
+  m_promo: 'Quick Check: faster',
+  m_promo_go: 'Open',
   m_promo_close: 'No thanks',
   // ---- phone menu (index.html, ≤760 px) ----
   menu_label: 'Menu',

@@ -3260,6 +3260,86 @@ async function run(browser) {
     return 'switch mirrors the card setting; compact closes the panel and the tour continues on the card';
   });
 
+  await check('look 2: the level once in the panel head with its source, the full-page board one line per flight, the phone tip clear of the focus card', async () => {
+    const at = async (w, h, url, init) => {
+      const ctx = await page.context().browser().newContext({ viewport: { width: w, height: h } });
+      if (init) await ctx.addInitScript(init);
+      const pl = await ctx.newPage();
+      await pl.goto(new URL(url, BASE_URL).href, { waitUntil: 'load' });
+      return pl;
+    };
+    // country panel: the head names the source of its level; the line below is the other source; level 1 rows are dots with the words for screen readers
+    const panel = async (q) => {
+      const pl = await at(1440, 900, `?lang=zh${q}`, () => localStorage.setItem('safetravel.spotlight.autoopen', 'off'));
+      await pl.waitForFunction(() => window.__safetravel?.openCountry, null, { timeout: 30000 });
+      await pl.evaluate(() => window.__safetravel.openCountry('TH'));
+      await pl.waitForFunction(() => document.querySelector('#panel .adv-list .adv') && document.querySelector('#panel .rate .badge'), null, { timeout: 15000 });
+      const r = await pl.evaluate(() => {
+        const P = document.querySelector('#panel');
+        return { kicker: P.querySelector('.panel-kicker').textContent, big: P.querySelector('.panel-title-row .badge').textContent, rates: [...P.querySelectorAll('.rate')].map((e) => e.textContent),
+          headLevels: (P.querySelector('.panel-head').textContent.match(/第[一二三]級/g) || []).length,
+          rows: [...P.querySelectorAll('.adv-list .adv')].map((e) => ({ l1: e.classList.contains('lvl-1'), dot: !!e.querySelector('.adv-l1 .dot'), badge: !!e.querySelector('.badge'), text: e.textContent })) };
+      });
+      await pl.context().close();
+      return r;
+    };
+    const [cdc, mofa] = await Promise.all([panel(''), panel('&layer=mofa')]);
+    const s = JSON.stringify;
+    assert(/疾管署疫情建議/.test(cdc.kicker) && /第[一二三]級/.test(cdc.big) && cdc.headLevels === 1, `head ${s(cdc)}`);
+    assert(cdc.rates.length === 1 && /外交部旅遊警示/.test(cdc.rates[0]), `health mode: other source ${s(cdc.rates)}`);
+    assert(/外交部/.test(mofa.kicker) && mofa.rates.length === 1 && /疾管署疫情建議.*第[一二三]級/.test(mofa.rates[0]), `warning mode ${s(mofa)}`);
+    assert(cdc.rows.every((x) => /第[一二三]級/.test(x.text) && (x.l1 ? x.dot && !x.badge : x.badge && !x.dot)), `rows ${s(cdc.rows)}`);
+    // full-page board: one line per flight when wide enough for the text size, columns under their titles, nothing past the row; else two columns
+    const board = async (w, h, q) => {
+      const pl = await at(w, h, `arrivals.html?arr=TPE&win=all${q}`);
+      await pl.waitForSelector('.arr-row', { timeout: 15000 });
+      await pl.waitForTimeout(500);
+      const r = await pl.evaluate(() => {
+        const L = (e) => Math.round(e.getBoundingClientRect().left);
+        const head = document.querySelector('.arr-cols'); const one = head.getBoundingClientRect().height > 0;
+        const rows = [...document.querySelectorAll('.arr-row')];
+        const sel = ['.arr-time', '.arr-origin', '.arr-sub', null, '.arr-gate b', '.arr-gate > .mono:nth-child(2)', '.arr-belt', '.arr-st'];
+        const off = []; const out = [];
+        if (one) {
+          rows.forEach((x) => sel.forEach((q2, i) => { const e = q2 && x.querySelector(q2); if (e && Math.abs(L(e) - L(head.children[i])) > 1) off.push(`${q2} ${L(e)}/${L(head.children[i])}`); }));
+        }
+        rows.forEach((x) => { const e = x.querySelector('.arr-st').getBoundingClientRect(); if (e.right > x.getBoundingClientRect().right) out.push(x.querySelector('.arr-st').textContent); });
+        const two = rows.length > 1 && Math.abs(rows[0].getBoundingClientRect().top - rows[1].getBoundingClientRect().top) < 2;
+        return { one, two, n: rows.length, h: Math.round(rows[0].getBoundingClientRect().height), off: off.slice(0, 4), out: out.slice(0, 4), wide: document.documentElement.scrollWidth > innerWidth };
+      });
+      await pl.context().close();
+      return r;
+    };
+    const [zh, en, small] = await Promise.all([board(1920, 1080, '&lang=zh'), board(1920, 1080, '&lang=en'), board(1100, 800, '&lang=zh&text=xl')]);
+    for (const [k, r] of Object.entries({ zh, en })) assert(r.one && !r.two && r.h < 60 && !r.off.length && !r.out.length && !r.wide, `1920 ${k} ${s(r)}`);
+    assert(!small.one && (small.two || small.n < 2) && !small.wide, `1100 ${s(small)}`);
+    // phone: the quick-check tip is one line and covers neither the level chips nor the focus card
+    const tip = await Promise.all(['zh', 'en'].map(async (l) => {
+      const pl = await at(360, 740, `?lang=${l}`);
+      await pl.waitForSelector('[data-testid="m-promo"]', { timeout: 20000 });
+      const r = await pl.evaluate(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(); const p = b('.m-promo'); return { h: Math.round(p.height), gapTop: p.top - b('#legend').bottom, gapCard: b('#spotlight').top - p.bottom, close: document.querySelector('.m-promo-no').getAttribute('aria-label') }; });
+      await pl.context().close();
+      return r;
+    }));
+    assert(tip.every((r) => r.h < 50 && r.gapTop >= 0 && r.gapCard >= 0 && r.close), `phone tip ${s(tip)}`);
+    // the shorter focus card still holds its longest texts
+    const pl = await at(1440, 900, '?lang=en', () => localStorage.setItem('safetravel.spotlight.autoopen', 'off'));
+    await pl.waitForFunction(() => window.__safetravel?.spotlight?.current?.(), null, { timeout: 40000 });
+    const cut = await pl.evaluate(async () => {
+      const bad = [];
+      for (const c of ['CD', 'CN', 'US', 'BR', 'AR', 'KH', 'SG', 'JP']) {
+        window.__safetravel.spotlight.next(c);
+        await new Promise((r) => { setTimeout(r, 450); });
+        const k = document.querySelector('.spot-card');
+        if (k.scrollHeight > k.clientHeight + 1) bad.push(`${c} ${k.scrollHeight - k.clientHeight}px`);
+      }
+      return bad;
+    });
+    await pl.context().close();
+    assert(!cut.length, `focus card text cut: ${cut.join(', ')}`);
+    return `head names each source once, board zh/en ${zh.n} rows in line, two columns at 1100, tip ${tip.map((r) => r.h).join('/')} px`;
+  });
+
   await check('look: no text under 12 px, few type sizes, stat tiles clear of the search box, readable contrast, counts in the menu, no country card over the header', async () => {
     const seen = [];
     for (const [w, h, theme, q] of [[1920, 1080, 'dark', '&osk=1&text=xl&arr=TPE&win=all'], [1440, 900, 'light', '&arr=TPE&win=all'], [390, 844, 'dark', '']]) {
@@ -5267,7 +5347,9 @@ async function run(browser) {
         const one = (id) => !!sec.querySelector(`[data-testid="${id}"]`);
         return { title: sec.querySelector('h3').textContent.trim(), text: sec.textContent.replace(/\s+/g, ' ').trim(),
           kind: ['panel-wl-none', 'panel-wl-none-dated', 'panel-wl-none-unknown', 'panel-wl-mac-missing'].filter(one).join('+') || 'entry',
-          link: sec.querySelector('a.tl-link')?.href || '', rate: rate?.textContent.replace(/\s+/g, ' ').trim() || '',
+          link: sec.querySelector('a.tl-link')?.href || '',
+          // the travel-warning level with its source: the second line in health mode, the head itself in travel-warning mode
+          rate: (rate?.textContent || (document.querySelector('.panel-head').className.includes('wl-') ? `${document.querySelector('.panel-kicker').textContent} ${document.querySelector('.panel-title-row .badge').textContent}` : '')).replace(/\s+/g, ' ').trim(),
           head: document.querySelector('.panel-head .badge')?.textContent.trim() || '',
           brief: [...document.querySelectorAll('.pb-list li')].map((li) => li.querySelector('.tw-ghost')?.textContent || '').join(' | '),
           wide: document.documentElement.scrollWidth > innerWidth + 1 };
@@ -5574,7 +5656,7 @@ async function run(browser) {
               const el = document.querySelector(P);
               const src = el.querySelector('[data-testid^="adv-src"]');
               return { text: el.innerText, src: src?.textContent || '', id: src?.dataset.testid || '', link: src?.querySelector('a')?.href || '',
-                badge: el.querySelector('.adv-list .adv .badge')?.textContent || '', theme: document.documentElement.dataset.theme,
+                badge: el.querySelector('.adv-list .adv .badge, .adv-list .adv .adv-l1')?.textContent || '', theme: document.documentElement.dataset.theme,
                 over: document.documentElement.scrollWidth > document.documentElement.clientWidth || [...el.querySelectorAll('.adv-src, .adv-src *')].some((e) => e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5) };
             }, PANEL);
             if (iso === 'PS') {
@@ -5662,7 +5744,7 @@ async function run(browser) {
           panel[iso] = await ph.evaluate((P) => {
             const el = document.querySelector(P);
             return { text: el.innerText, src: !!el.querySelector('[data-testid^="adv-src"]'), advs: el.querySelectorAll('.adv-list .adv').length,
-              badge: el.querySelector('.adv-list .adv .badge')?.textContent || '',
+              badge: el.querySelector('.adv-list .adv .badge, .adv-list .adv .adv-l1')?.textContent || '',
               over: document.documentElement.scrollWidth > document.documentElement.clientWidth };
           }, PANEL);
           if (iso === 'JP') {

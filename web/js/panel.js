@@ -163,16 +163,17 @@ export function createPanel({ root, map }) {
       : `<span class="chip chip-auto">${esc(t('panel_auto_chip'))}</span>`;
   }
 
-  /** Both official ratings side by side (never merged): CDC health advisory | MOFA/MAC travel warning. */
+  /** The other official rating (never merged with the one at the top): the head's badge and kicker already show the
+   *  active one, so this line is the MOFA/MAC travel warning in health mode and the CDC level in travel-warning mode. */
   function renderRates() {
     if (!state.data.warnings) return '';
     const lvl = levelNum(levelOf(iso));
     const mac = warnMac(iso);
     const wl = warnLevel(iso);
     const part = warnPartial(iso);
-    const cdc = `<div class="rate${mofaMode() ? '' : ' is-active'}"><span class="rate-src">${esc(t('panel_cdc_head'))}</span>${cdcBadge(lvl, 'badge-sm')}</div>`;
-    const mofa = `<div class="rate${mofaMode() ? ' is-active' : ''}"><span class="rate-src">${esc(t('panel_wl_head', { src: t(mac ? 'tip_mac' : 'tip_mofa') }))}</span>${warnBadge(wl, mac, 'badge-sm')}${part ? `<span class="rate-part">${esc(t('tip_wl_partial', { l: '' }))}${wbadge(part, wLevelShort(part), 'badge-xs')}</span>` : ''}</div>`;
-    return `<div class="panel-rates">${mofaMode() ? mofa + cdc : cdc + mofa}</div>`;
+    const cdc = `<div class="rate"><span class="rate-src">${esc(t('panel_cdc_head'))}</span>${cdcBadge(lvl, 'badge-sm')}</div>`;
+    const mofa = `<div class="rate"><span class="rate-src">${esc(t('panel_wl_head', { src: t(mac ? 'tip_mac' : 'tip_mofa') }))}</span>${warnBadge(wl, mac, 'badge-sm')}${part ? `<span class="rate-part">${esc(t('tip_wl_partial', { l: '' }))}${wbadge(part, wLevelShort(part), 'badge-xs')}</span>` : ''}</div>`;
+    return `<div class="panel-rates">${mofaMode() ? cdc : mofa}</div>`;
   }
 
   /** Travel-warning badge; for a place WITHOUT an entry "none" only when the list's download record is trusted
@@ -209,7 +210,7 @@ export function createPanel({ root, map }) {
     let instr = '';
     if (!mofa && !levelsKnown()) instr = levelsFailedNote('panel-instr');
     else if (mofa && wl) instr = `<p class="panel-instr wl-text-${wl}">${esc(wLevelFull(wl, mac))}</p>`;
-    else if (!mofa && lvl) instr = `<p class="panel-instr lvl-text-${lvl}">${esc(levelFull(lvl))} — ${esc(levelInstruction(lvl))}</p>`;
+    else if (!mofa && lvl) instr = `<p class="panel-instr lvl-text-${lvl}">${esc(levelInstruction(lvl))}</p>`; // the badge above names the level
     head.innerHTML = `
       <div class="panel-kicker"><span class="mono">ISO ${esc(iso)}</span><span class="sep">//</span><span>${esc(mofa ? t(mac ? 'wl_legend_title_mac' : 'wl_legend_title') : t('panel_max_level'))}</span></div>
       <div class="panel-title-row">
@@ -475,9 +476,10 @@ export function createPanel({ root, map }) {
     }
     return `
         <li class="adv lvl-${levelNum(g.level)}${gi >= GROUPS_SHOWN && !showAllGroups ? ' is-extra' : ''}">
-          <div class="adv-top">${badge(g.level)}<span class="adv-age mono">${esc(fmtAge(g.effective))}</span></div>
-          <div class="adv-disease">${esc(diseaseName(g.disease))}${lone ? `<span class="adv-area">${esc(areaLabel(lone))}${lone.iso_sub ? ` <span class="mono">${esc(lone.iso_sub)}</span>` : ''}</span>` : ''}${showChips ? `<span class="adv-count mono">${esc(t('panel_areas', { n: g.areas.length }))}</span>` : ''}</div>
-          <div class="adv-foot"><span class="adv-instr">${esc(levelInstruction(g.level))}</span><span class="adv-meta">${esc(t('panel_effective'))} <time class="mono" datetime="${esc(g.effective)}">${esc(fmtDay(g.effective, 'short'))}</time></span></div>
+          <div class="adv-disease">${levelNum(g.level) === 1 ? `<span class="adv-l1" title="${esc(levelShort(1))}"><i class="dot lvl-1"></i><span class="sr-only">${esc(levelShort(1))}</span></span>` : badge(g.level, undefined, 'badge-sm')}${esc(diseaseName(g.disease))}${lone ? `<span class="adv-area">${esc(areaLabel(lone))}${lone.iso_sub ? ` <span class="mono">${esc(lone.iso_sub)}</span>` : ''}</span>` : ''}${showChips ? `<span class="adv-count mono">${esc(t('panel_areas', { n: g.areas.length }))}</span>` : ''}</div>
+          <div class="adv-foot"><span class="adv-meta">${esc(t('panel_effective'))} <time class="mono" datetime="${esc(g.effective)}">${esc(fmtDay(g.effective, 'short'))}</time><span class="adv-age"> · ${esc(fmtAge(g.effective))}</span></span>${
+            // the head already gives the advice of the country's own level
+            !mofaMode() && levelNum(g.level) === levelNum(levelOf(iso)) ? '' : `<span class="adv-instr">${esc(levelInstruction(g.level))}</span>`}</div>
           ${advSource(g)}
           ${chips}
         </li>`;

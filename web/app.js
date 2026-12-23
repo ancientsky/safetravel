@@ -589,11 +589,14 @@ async function main() {
       const no = document.createElement('button');
       no.type = 'button';
       no.className = 'm-promo-no';
-      no.textContent = t('m_promo_close');
+      no.textContent = '×';
+      no.setAttribute('aria-label', t('m_promo_close'));
       no.addEventListener('click', () => { storageSet(PROMO_KEY, 'off'); bar.remove(); });
       goLink.addEventListener('click', () => storageSet(PROMO_KEY, 'off'));
       bar.append(txt, goLink, no);
       document.body.append(bar);
+      const legend = $('#legend')?.getBoundingClientRect(); // one line under the level chips, clear of the focus card
+      if (legend?.height) bar.style.top = `${Math.round(legend.bottom + 8)}px`;
       // a suggestion, not a banner: it leaves when the visitor starts using the map (it used to sit on the panel)
       const leave = () => bar.remove();
       on('panel:open', leave);

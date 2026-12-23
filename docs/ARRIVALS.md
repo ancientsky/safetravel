@@ -170,8 +170,9 @@ Rules:
 Checkpoints (`cfg.cps`, a set; empty = all; `?arr=TPE-BC` for several): one button opens a list of toggles. The update time sits in the kicker next to "INBOUND"; the TDX API quota goes to the end of the map page's menu (`[data-arr-quota]`) or the status tooltip. "Only L2+" can be preset for one visit with `&l2=1` (`l2=0` off; not stored; paused while levels are unknown); the full-screen link (`boardPageHref`) always writes `l2=1|0`, because arrivals.html keeps its own stored settings. Time window (`cfg.win`, remembered; `&win=30|60|120|all`): ±30, ±60 (default) or ±120 minutes around now, or the
 whole file window (−2 h … +4 h). Flights from level 2+ areas get a tinted row and a thicker level bar; the summary's
 compact "L2+ N" button (`.arr-l2`, inserted after the checkpoint control; the only control left on a collapsed board) filters to them (`cfg.risk`); a banner (`.arr-stale-bar`) says when the feed stopped once it is older than twice the refresh interval plus 5 minutes. `arrivals.html` runs the same board standalone
-(`createArrivals({ standalone: true })`, js/board.js): full page, no map layer / dock / drag / close, two columns of
-rows from 1000 px, rows open `trip.html#<ISO>`; it loads only alerts.json and countries.json besides arrivals.json.
+(`createArrivals({ standalone: true })`, js/board.js): full page, no map layer / dock / drag / close, one line per
+flight under column titles (`.arr-cols`) when the board is at least 82em of its own text size wide (container query), else two
+columns from 1000 px; only delayed / changed / cancelled flights get a marked status; rows open `trip.html#<ISO>`; it loads only alerts.json and countries.json besides arrivals.json.
 
 - **Toggle:** header button `arrivals-toggle` (plane-landing icon, 「入境航班 / Arrivals」), `aria-pressed`,
   persisted in `localStorage['safetravel.arrivals']`; **default off**.
