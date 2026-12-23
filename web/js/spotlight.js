@@ -98,18 +98,24 @@ export function createSpotlight({ root, map, panel }) {
     if (fly && !panel.isOpen() && !state.mapPinned) map.flyTo(code, { pad: pad(), maxScale: 4, ms: 2000 });
   }
 
+  /** Auto-open: the panel does the fly-to (padded for the panel) and keeps focus where it is. `push`: a person asked
+   *  for it (the switch), so Back closes it again. */
+  function openTourPanel(code, { push = false } = {}) {
+    autoIso = code;
+    scrollCancelled = false;
+    hovering = false; // the card leaves the screen, without a pointerleave / focusout of its own
+    selfOpening = true;
+    try { panel.open(code, { focus: false, push, fly: !reducedMotion() && !state.mapPinned }); } finally { selfOpening = false; }
+    ensureScroll();
+  }
+
   function next(forced) {
     const code = forced || choose();
     if (!code) return;
     emit('spotlight:move', code); // e.g. the sonar ping
     if (state.spotlight.autoOpen) {
-      // Auto-open: the panel does the fly-to (padded for the panel) and keeps focus where it is.
       show(code, { fly: false });
-      autoIso = code;
-      scrollCancelled = false;
-      selfOpening = true;
-      try { panel.open(code, { focus: false, fly: !reducedMotion() && !state.mapPinned }); } finally { selfOpening = false; }
-      ensureScroll();
+      openTourPanel(code);
     } else {
       // Under reduced motion the carousel only swaps the card + outline, never moves the map.
       show(code, { fly: !reducedMotion() });
@@ -126,6 +132,9 @@ export function createSpotlight({ root, map, panel }) {
   function glideMs(max) {
     return Math.min(MAX_GLIDE, (max / AUTO_SCROLL_PX_S) * 1000);
   }
+
+  /** How far the glide goes: constant pace, so it stops where the time runs out. */
+  const reachOf = (max) => Math.min(max, (AUTO_SCROLL_PX_S * MAX_GLIDE) / 1000);
 
   function cycleLength() {
     if (!scrollActive()) return INTERVAL;
@@ -152,7 +161,7 @@ export function createSpotlight({ root, map, panel }) {
     if (max > 2) { // content that fits needs no scrolling
       // interpolate between 100 ms ticks for a smooth, linear glide
       const e = elapsed + (paused() ? 0 : Math.min(TICK, performance.now() - lastTickAt));
-      const reach = Math.min(max, (AUTO_SCROLL_PX_S * MAX_GLIDE) / 1000); // constant pace: stop where time runs out
+      const reach = reachOf(max);
       let p = clamp((e - SCROLL_DELAY) / glideMs(max), 0, 1);
       const still = reducedMotion();
       if (still) p = Math.floor(p * 3 + 1e-6) / 3; // three discrete jumps, no glide
@@ -267,6 +276,11 @@ export function createSpotlight({ root, map, panel }) {
         len = INTERVAL; // new country starts at the top; its glide length is re-measured next tick
       }
     }
+    renderTour(p, len);
+  }
+
+  /** Paused look, progress and label of the card and the panel's tour bar. */
+  function renderTour(p = paused(), len = cycleLength()) {
     root.classList.toggle('is-paused', p);
     const progress = `scaleX(${Math.min(1, (lowFx() ? Math.floor(elapsed / 1000) * 1000 : elapsed) / len)})`;
     bar.style.transform = progress;
@@ -277,9 +291,8 @@ export function createSpotlight({ root, map, panel }) {
       if (showBar) autobarFill.style.transform = progress;
       // the label says why the tour stands still and when it goes on
       const left = showBar ? manualHoldLeft() : 0;
-      const label = left > 0 ? t('panel_auto_hold', { s: left }) : t('panel_auto_running');
+      const label = left > 0 ? t('panel_auto_hold', { s: left }) : t(p ? 'panel_auto_paused' : 'panel_auto_running');
       if (autobarLabel && autobarLabel.textContent !== label) autobarLabel.textContent = label;
-      autobar.classList.toggle('is-held', left > 0);
     }
     ensureScroll();
   }
@@ -289,39 +302,53 @@ export function createSpotlight({ root, map, panel }) {
     if (state.spotlight.autoOpen) cooldown();
     panel.open(iso);
   });
-  autoBtn.addEventListener('click', () => {
-    state.spotlight.autoOpen = !state.spotlight.autoOpen;
-    storageSet(AUTO_KEY, state.spotlight.autoOpen ? 'on' : 'off');
+  /** The switch shows its effect at once: on opens the country of the card, off closes the panel the tour opened
+   *  (`closeAny`: also one opened by hand) and the corner card goes on. */
+  function setAutoOpen(v, { closeAny = false } = {}) {
+    state.spotlight.autoOpen = v;
+    storageSet(AUTO_KEY, v ? 'on' : 'off');
     syncButtons();
-  });
+    if (v) {
+      if (iso && !panel.isOpen()) {
+        userUntil = 0;
+        elapsed = 0;
+        openTourPanel(iso, { push: true });
+      }
+    } else {
+      const own = autoIso && !manualIso && panel.current() === autoIso;
+      autoIso = null;
+      if (panel.isOpen() && (own || closeAny)) {
+        panel.close();
+        userUntil = 0; // no hand-close hold: the compact tour simply continues
+      }
+    }
+    renderTour();
+  }
+  autoBtn.addEventListener('click', () => setAutoOpen(!state.spotlight.autoOpen));
   function toggleScroll() {
     state.spotlight.autoScroll = !state.spotlight.autoScroll;
     storageSet(SCROLL_KEY, state.spotlight.autoScroll ? 'on' : 'off');
     syncButtons();
-  }
-  scrollBtn.addEventListener('click', toggleScroll);
-  paScrollBtn?.addEventListener('click', () => {
-    toggleScroll();
-    // pressing a control in the panel counts as "user touched the panel" (pointerdown): undo that here,
-    // so turning auto-scroll on resumes the glide right away instead of after the cooldown
+    // pressing a control in the panel counts as "user touched the panel" (pointerdown): undo that here
     scrollCancelled = false;
     userUntil = 0;
-    ensureScroll();
-  });
+    const el = scrollActive() ? panel.scroller() : null;
+    const max = el ? el.scrollHeight - el.clientHeight : 0;
+    // on: go on from the line now on screen; off: a full cycle to read this country (the time already spent gliding
+    // is usually longer than a cycle without scrolling, and the tour would leave at once)
+    elapsed = max > 2 ? SCROLL_DELAY + Math.min(1, el.scrollTop / reachOf(max)) * glideMs(max) : 0;
+    renderTour();
+  }
+  scrollBtn.addEventListener('click', toggleScroll);
+  paScrollBtn?.addEventListener('click', toggleScroll);
   // "Compact": back to the default view — full details off, panel closed, the corner card keeps touring
-  paCompactBtn?.addEventListener('click', () => {
-    state.spotlight.autoOpen = false;
-    storageSet(AUTO_KEY, 'off');
-    autoIso = null;
-    syncButtons();
-    panel.close();
-    userUntil = 0; // no hand-close hold: the compact tour simply continues
-  });
+  paCompactBtn?.addEventListener('click', () => setAutoOpen(false, { closeAny: true }));
   autobarBtn?.addEventListener('click', () => {
     if (manualHoldLeft() > 0 && state.spotlight.playing) { manualIso = null; userUntil = 0; return; } // "go on now"
     state.spotlight.playing = !state.spotlight.playing;
     userUntil = 0;
     syncButtons();
+    renderTour();
   });
   playBtn.addEventListener('click', () => {
     state.spotlight.playing = !state.spotlight.playing;

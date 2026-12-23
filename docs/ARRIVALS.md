@@ -201,7 +201,10 @@ rows from 1000 px, rows open `trip.html#<ISO>`; it loads only alerts.json and co
   - *Phone* (≤ 760 px): bottom sheet.
   - Map zooms (spotlight tour, country panel) keep the target country clear of a docked board; in portrait the board
     narrows beside the open country panel so the gate column stays visible.
+- **Moved board** (`is-floating`): it is kept above the footer and made shorter on a small screen (the remembered place
+  and size stay as they were). `clearHud()` moves the legend and the route box out of its way (`arr-float-beside`: one
+  column at the left edge, else right of the board); with no room for them the board lies on top.
 - **Auto-scroll** (「自動捲動」 button next to 「大字」 in the board header, default on, remembered): the list glides
-  down at ≈ 30 px/s, rests 5 s at the top and 6 s at the bottom, then returns to the top. It pauses for 8 s after the
+  down at ≈ 30 px/s (the same with large type), rests 5 s at the top and 6 s at the bottom, then returns to the top. It pauses for 8 s after the
   mouse last moved over the list (a parked cursor does not block it — wall PCs often leave the pointer there) and for
   15 s after a touch / wheel / click. Reduced-motion users get page-by-page steps instead.

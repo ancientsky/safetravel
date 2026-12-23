@@ -30,6 +30,7 @@ export function boardDiseases(iso, n = 3) {
 const ON_KEY = 'safetravel.arrivals';
 const CFG_KEY = 'safetravel.arrivals.cfg';
 const POS_KEY = 'safetravel.arrivals.pos';
+const MIN_FLOAT_H = 240; // a floating board always shows its controls and a flight
 const WINDOWS = [30, 60, 120, 0]; // ± minutes around now; 0 = the whole published window (2 h back … 4 h ahead)
 const POLL_MS = 60 * 1000;
 const TICK_MS = 20 * 1000;
@@ -260,6 +261,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
   delete cfg.cp;
   if (url) Object.assign(cfg, Object.fromEntries(Object.entries(url).filter(([, v]) => v !== undefined)));
   let positions = readJSON(POS_KEY) || {};
+  let fitted = null; // size applyLayout() gave a floating board (smaller than the remembered one on a small screen)
   let on = standalone || (url ? true : storageGet(ON_KEY) === 'on');
   let minimized = false;
   let data = null;
@@ -289,14 +291,42 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     if (fl) {
       const p = positions[m];
       const w = clamp(p.w || 420, 300, window.innerWidth - 16);
-      const h = clamp(p.h || 520, 160, window.innerHeight - 16);
+      // a place remembered from a larger screen: the whole board stays above the footer, shorter if need be
+      const floor = (document.querySelector('.foot')?.getBoundingClientRect().top || window.innerHeight) - 8;
+      const top = clamp(p.y, 8, Math.max(8, floor - (minimized ? 60 : MIN_FLOAT_H)));
+      const h = clamp(p.h || 520, MIN_FLOAT_H, Math.max(MIN_FLOAT_H, floor - top));
+      fitted = { w, h };
       root.style.width = `${w}px`;
       root.style.height = minimized ? '' : `${h}px`;
       root.style.left = `${clamp(p.x, 8, window.innerWidth - w - 8)}px`;
-      root.style.top = `${clamp(p.y, 8, window.innerHeight - 60)}px`;
+      root.style.top = `${top}px`;
     } else {
       root.style.width = root.style.height = root.style.left = root.style.top = '';
     }
+    clearHud();
+  }
+
+  /** A floating board over the legend / route box: stack the two in one column at the left edge, else right of the board.
+   *  With no room for either the board stays on top of them (styles.css). */
+  function clearHud() {
+    if (standalone) return;
+    const cls = document.body.classList;
+    cls.remove('arr-float-beside');
+    if (!on || !floating()) return;
+    const b = root.getBoundingClientRect();
+    const free = () => ['#legend', '#flight-hud'].every((id) => {
+      const r = document.querySelector(id)?.getBoundingClientRect();
+      if (!r?.width) return true;
+      return r.right <= window.innerWidth - 8 && (r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom);
+    });
+    if (free()) return;
+    cls.add('arr-float-beside');
+    const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter')) || 16;
+    for (const left of [gap, b.right + gap]) {
+      document.documentElement.style.setProperty('--arr-clear', `${Math.round(left)}px`);
+      if (free()) return;
+    }
+    cls.remove('arr-float-beside');
   }
 
   /** Map insets so the world refits around a docked board (null = no board / floating / phone). */
@@ -366,7 +396,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
       glide.until = ts + (glide.phase === 'rest-bottom' ? REST_BOTTOM_MS : REST_TOP_MS);
       return;
     }
-    glide.pos = Math.min(max, glide.pos + glideStep(dt, SCROLL_PX_S * (cfg.big ? 1.3 : 1)));
+    glide.pos = Math.min(max, glide.pos + glideStep(dt, SCROLL_PX_S));
     body.scrollTop = glide.pos;
     if (glide.pos >= max - 0.5) { glide.phase = 'rest-bottom'; glide.until = ts + REST_BOTTOM_MS; }
   }
@@ -383,7 +413,9 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((ev) => body.addEventListener(ev, () => holdGlide(), { passive: true }));
   body.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') holdGlide(HOVER_HOLD_MS); }, { passive: true });
   function renderScrollSwitch() {
-    swScroll?.setAttribute('aria-pressed', String(!!cfg.scroll));
+    if (!swScroll) return;
+    swScroll.setAttribute('aria-pressed', String(!!cfg.scroll));
+    swScroll.title = `${t('arr_autoscroll')}${isEn() ? ': ' : '：'}${t(cfg.scroll ? 'menu_on' : 'menu_off')} — ${t('arr_autoscroll_title')}`;
   }
 
   function stopPolling() {
@@ -765,7 +797,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     render();
   });
   qInput?.addEventListener('keydown', (e) => { if (e.key === 'Escape' && qInput.value) { e.stopPropagation(); qInput.value = ''; query = ''; render(); } });
-  swScroll?.addEventListener('click', () => { cfg.scroll = !cfg.scroll; saveCfg(); renderScrollSwitch(); glide.holdUntil = 0; });
+  swScroll?.addEventListener('click', () => { cfg.scroll = !cfg.scroll; saveCfg(); renderScrollSwitch(); glide.holdUntil = 0; glide.until = 0; }); // on: moves at once, without the rest at the top
   btnMin?.addEventListener('click', () => {
     minimized = !minimized;
     root.classList.toggle('is-min', minimized);
@@ -870,11 +902,18 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
       const m = mode();
       if (!floating() || minimized || root.hidden) return;
       const r = root.getBoundingClientRect();
+      if (fitted && Math.abs(r.width - fitted.w) < 2 && Math.abs(r.height - fitted.h) < 2) return; // made to fit this screen, not resized by hand
       if (Math.abs(r.width - (positions[m].w || 0)) < 2 && Math.abs(r.height - (positions[m].h || 0)) < 2) return;
       positions[m] = { ...positions[m], w: Math.round(r.width), h: Math.round(r.height) };
       storageSet(POS_KEY, JSON.stringify(positions));
     }, 300);
     new ResizeObserver(save).observe(root);
+    // the legend opened / closed, the route box came or went, the board was resized: look for room again
+    if (!standalone) {
+      const clear = new ResizeObserver(debounce(() => { if (on && floating()) clearHud(); }, 60));
+      ['#legend', '#flight-hud'].forEach((id) => { const n = document.querySelector(id); if (n) clear.observe(n); });
+      clear.observe(root);
+    }
     // re-fit the third disease chip when the list's width changes (window, board resize, docking)
     let lastW = 0;
     const refit = debounce(() => { if (on && body.clientWidth !== lastW) { lastW = body.clientWidth; fitChips(); } }, 150);

@@ -641,6 +641,7 @@ async function main() {
     map.setDotsVisible(state.flightsOn);
     renderFlightHud($('#flight-hud'));
     renderLegend(legendNode);
+    renderHubMenu();
   });
   // route direction: arrivals only (default, what quarantine watches) or both directions
   $('#flight-hud').addEventListener('click', (e) => {
@@ -666,15 +667,23 @@ async function main() {
       if (!src || !st) return;
       let txt = '';
       let isOn = false;
+      let sw = false;
       if (b.dataset.proxy === 'textsize-toggle') txt = t(`ts_${document.documentElement.dataset.ts || 'm'}`);
       else if (b.dataset.proxy === 'theme-toggle') txt = t(state.theme === 'dark' ? 'menu_dark' : 'menu_light');
-      else if (b.dataset.proxy !== 'lang-toggle') {
-        isOn = b.dataset.proxy === 'watch-toggle' ? src.classList.contains('is-active')
-          : (src.getAttribute('aria-pressed') ?? src.getAttribute('aria-checked')) === 'true'; // buttons and switches
+      else if (b.dataset.proxy === 'watch-toggle') { // opens a list to choose from: not a switch
+        isOn = src.classList.contains('is-active');
+        txt = `${t(isOn ? 'menu_watch_on' : 'menu_watch_off')} ›`;
+      } else if (b.dataset.proxy !== 'lang-toggle') {
+        sw = true;
+        isOn = (src.getAttribute('aria-pressed') ?? src.getAttribute('aria-checked')) === 'true'; // buttons and switches
         txt = t(isOn ? 'menu_on' : 'menu_off');
+        b.setAttribute('role', 'switch');
+        b.setAttribute('aria-checked', String(isOn));
+        st.setAttribute('aria-hidden', 'true'); // said by aria-checked
       }
-      st.textContent = txt;
+      if (st.textContent !== txt) st.textContent = txt;
       st.hidden = !txt;
+      st.classList.toggle('is-sw', sw);
       st.classList.toggle('is-on', isOn);
     });
     // the two pages with a country view open the country whose panel is open here (as js/site-menu.js does)
@@ -689,6 +698,9 @@ async function main() {
       st.classList.toggle('is-on', state.patterns);
     }
   }
+  // the items follow their buttons while the menu is open, whatever changed them (another control, a finished load)
+  const pmWatch = new MutationObserver(() => { if (!pm.hidden) pmRefresh(); });
+  pm.querySelectorAll('[data-proxy]').forEach((b) => { const src = proxyOf(b); if (src) pmWatch.observe(src, { attributes: true, attributeFilter: ['aria-pressed', 'aria-checked', 'class'] }); });
   /** Patterns on the two highest levels (map and legend swatches), for people who cannot tell the colours apart. */
   function setPatterns(v) {
     state.patterns = !!v;
@@ -728,7 +740,7 @@ async function main() {
     const keep = KEEP_OPEN.has(b.dataset.proxy);
     if (!keep) pmOpen(false); // the board and the outbreak-route menu need the screen
     proxyOf(b)?.click(); // runs the button's own handler right away
-    if (keep) pmRefresh();
+    if (keep) { pmRefresh(); b.focus({ preventScroll: true }); } // closing the tour's panel puts the focus elsewhere
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pm.hidden) { e.stopPropagation(); pmOpen(false); } }, true);
 
@@ -739,7 +751,7 @@ async function main() {
     const have = new Set(availableHubs());
     hubList.innerHTML = HUB_ORDER.map((code) => {
       const d = hubData(code);
-      const isOn = state.hubs.includes(code) && have.has(code);
+      const isOn = state.flightsOn && state.hubs.includes(code) && have.has(code); // routes off: no airport is shown
       const last = isOn && state.hubs.filter((c) => have.has(c)).length === 1;
       const today = todayTaipei()?.toISOString().slice(0, 10);
       const dated = d && d.date !== today ? fmtDay(d.date, 'short') : '';
@@ -752,7 +764,7 @@ async function main() {
         <button type="button" class="pm-item" role="switch" aria-checked="${isOn}" data-hub="${code}"${can ? '' : ' aria-disabled="true"'}${last ? ` title="${esc(t('hub_menu_last'))}"` : ''}>
           <i class="hub-dot hub-${code.toLowerCase()}" aria-hidden="true"></i>
           <span class="pm-text"><b>${esc(t(`hub_${code}`))} ${code}</b><small>${esc(sub)}</small></span>
-          <span class="pm-state${isOn ? ' is-on' : ''}">${esc(t(isOn ? 'menu_on' : 'menu_off'))}</span>
+          <span class="pm-state is-sw${isOn ? ' is-on' : ''}" aria-hidden="true">${esc(t(isOn ? 'menu_on' : 'menu_off'))}</span>
         </button>
         ${d ? `<div class="pm-hub-links"><button type="button" data-hub-board="${code}">${esc(t('hub_board'))} →</button>${site ? `<a href="${esc(site)}" target="_blank" rel="noopener noreferrer">${esc(t('hub_site'))} ↗</a>` : ''}</div>` : ''}
       </li>`;
@@ -781,7 +793,13 @@ async function main() {
     const sw = e.target.closest('[data-hub]');
     if (sw && sw.getAttribute('aria-disabled') !== 'true') {
       const code = sw.dataset.hub;
-      setHub(code, !state.hubs.includes(code));
+      if (state.flightsOn) setHub(code, !state.hubs.includes(code));
+      else { // routes are off, so every airport reads "off": switching one on shows that one
+        const others = state.hubs.filter((c) => c !== code);
+        setHub(code, true);
+        others.forEach((c) => setHub(c, false));
+        if (!state.flightsOn) $('.fh-toggle').click();
+      }
       hubList.querySelector(`[data-hub="${code}"]`)?.focus();
       return;
     }

@@ -1247,26 +1247,26 @@ async function run(browser) {
     const pg = await ctxF.newPage();
     const ug = new URL(BASE_URL);
     ug.search = '?osk=1&reset=5&arr=TPE-ABCD&win=all';
+    await pg.addInitScript(() => { // every step at the moment the page makes it, with the time of its frame
+      window.__steps = [];
+      const d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+      Object.defineProperty(Element.prototype, 'scrollTop', {
+        configurable: true,
+        get() { return d.get.call(this); },
+        set(v) { const a = d.get.call(this); d.set.call(this, v); const z = d.get.call(this); if (z !== a && this.closest('#arrivals')) window.__steps.push([z - a, document.timeline.currentTime]); },
+      });
+    });
     await pg.goto(ug.href, { waitUntil: 'load' });
+    await pg.waitForFunction(() => window.__steps.length > 5, null, { timeout: 25000 }).catch(() => {});
     const glide = await pg.evaluate(async () => {
-      const find = () => [...document.querySelectorAll('#arrivals, #arrivals *')].find((n) => n.scrollTop > 0);
-      const t0 = performance.now();
-      while (!find() && performance.now() - t0 < 20000) await new Promise((r) => { setTimeout(r, 100); });
-      const el = find();
-      if (!el) return null;
-      const steps = [];
-      let last = el.scrollTop;
-      let at = 0;
-      const end = performance.now() + 2500;
-      while (performance.now() < end) {
-        const ts = await new Promise((r) => { requestAnimationFrame(r); });
-        if (el.scrollTop !== last) { steps.push([el.scrollTop - last, ts - at]); last = el.scrollTop; at = ts; }
-      }
-      const inTime = steps.filter(([, gap]) => gap < 40);
-      return { n: inTime.length, one: inTime.filter(([d]) => Math.abs(d - 1) < 0.01).length, all: steps.length, whole: steps.every(([d]) => Math.abs(d - Math.round(d)) < 0.01), px: steps.reduce((x, [d]) => x + d, 0) };
+      window.__steps.length = 0;
+      await new Promise((r) => { setTimeout(r, 2500); });
+      const all = window.__steps.map(([d, ts], i, a) => [d, i ? ts - a[i - 1][1] : Infinity]);
+      const inTime = all.filter(([, gap]) => gap < 40);
+      return { n: inTime.length, one: inTime.filter(([d]) => d === 1).length, all: all.length, whole: all.every(([d]) => Number.isInteger(d)), px: all.reduce((x, [d]) => x + d, 0) };
     });
     await pg.close();
-    assert(glide && glide.n >= 10 && glide.whole && glide.one >= glide.n * 0.6 && glide.px >= 45 && glide.px <= 95, `board glide ${JSON.stringify(glide)}`);
+    assert(glide.n >= 10 && glide.whole && glide.one >= glide.n * 0.95 && glide.px >= 45 && glide.px <= 95, `board glide ${JSON.stringify(glide)}`);
     const full = await look('?osk=1&fx=full');
     const plain = await look('');
     await ctxF.close();
@@ -2910,7 +2910,8 @@ async function run(browser) {
     const pp = await ctx.newPage();
     await pp.goto(`${BASE_URL}#/country/JP`, { waitUntil: 'load' });
     await pp.waitForFunction(() => document.querySelector('#panel')?.classList.contains('is-open'), null, { timeout: 30000 });
-    await pp.waitForTimeout(600);
+    // the slide-in has ended (a fixed wait is too short on a busy machine)
+    await pp.waitForFunction(() => { const p = document.querySelector('#panel'); return !p.getAnimations().length && /^(none|matrix\(1, 0, 0, 1, 0, 0\))$/.test(getComputedStyle(p).transform); }, null, { timeout: 10000 });
     const r0 = await pp.locator('#panel').boundingBox();
     await pp.mouse.move(r0.x + 140, r0.y + 18);
     await pp.mouse.down();
@@ -3257,6 +3258,87 @@ async function run(browser) {
     assert(after.hidden && after.auto === 'false' && after.stored === 'off', `compact ${JSON.stringify(after)}`);
     assert(!errs.length, errs[0]);
     return 'switch mirrors the card setting; compact closes the panel and the tour continues on the card';
+  });
+
+  await check('moved arrivals board: stays above the footer, legend and route box step aside (laptop 1707x960, 1280x720)', async () => {
+    const seen = [];
+    for (const [w, h, pos] of [[1707, 960, { x: 16, y: 285, w: 610, h: 700 }], [1280, 720, { x: 16, y: 285, w: 610, h: 700 }], [1707, 960, { x: 520, y: 900, w: 560, h: 900 }]]) {
+      const ctx = await page.context().browser().newContext({ viewport: { width: w, height: h } });
+      await ctx.addInitScript((p) => { localStorage.setItem('safetravel.arrivals.pos', JSON.stringify({ landscape: p })); }, pos);
+      const pm = await ctx.newPage();
+      await pm.goto(new URL('?lang=zh&arr=TPE&win=all', BASE_URL).href, { waitUntil: 'load' });
+      const read = () => pm.evaluate(() => {
+        const box = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+        const [a, l, f, foot] = ['#arrivals', '#legend', '#flight-hud', '.foot'].map(box);
+        const hit = (x, y) => x.r > y.l + 1 && x.l < y.r - 1 && x.b > y.t + 1 && x.t < y.b - 1;
+        return { legend: hit(a, l), route: hit(a, f), each: hit(l, f), low: a.b > foot.t, h: Math.round(a.b - a.t), shown: l.r > l.l && f.r > f.l };
+      });
+      await pm.waitForFunction(() => window.__safetravel?.spotlight && document.querySelector('.arr-row') && document.querySelector('#flight-hud').getBoundingClientRect().width > 0, null, { timeout: 40000 });
+      const good = (x) => x.shown && !x.legend && !x.route && !x.each && !x.low && x.h >= 240;
+      let r = await read();
+      for (let i = 0; i < 20 && !good(r); i++) { await pm.waitForTimeout(150); r = await read(); }
+      await pm.waitForTimeout(500);
+      const saved = await pm.evaluate(() => JSON.parse(localStorage.getItem('safetravel.arrivals.pos')).landscape);
+      await ctx.close();
+      assert(good(r), `${w}x${h} ${JSON.stringify(pos)}: ${JSON.stringify(r)}`);
+      assert(saved.h === pos.h && saved.y === pos.y, `remembered place changed: ${JSON.stringify(saved)}`);
+      seen.push(`${w}x${h} board ${r.h}px`);
+    }
+    return seen.join(', ');
+  });
+
+  await check('switches say on / off in words and take effect at once: auto-open, auto-scroll, routes and airports in the menu', async () => {
+    const ctx = await page.context().browser().newContext({ viewport: { width: 1440, height: 900 } });
+    const pr = await ctx.newPage();
+    const errs = [];
+    pr.on('pageerror', (e) => errs.push(e.message));
+    await pr.goto(new URL('?lang=zh&full=0', BASE_URL).href, { waitUntil: 'load' });
+    await pr.waitForFunction(() => window.__safetravel?.spotlight, null, { timeout: 40000 });
+    const word = (sel) => pr.evaluate((q) => getComputedStyle(document.querySelector(q), '::after').content.replace(/"/g, ''), sel);
+    const isOpen = () => pr.evaluate(() => document.querySelector('#panel').classList.contains('is-open'));
+    // auto-open: the panel opens and closes with the switch, not with the next country
+    const words = [await word('#spot-autoopen')];
+    await pr.click('#spot-autoopen');
+    await pr.waitForFunction(() => document.querySelector('#panel').classList.contains('is-open'), null, { timeout: 3000 });
+    words.push(await word('#spot-autoopen'));
+    await pr.evaluate(() => document.querySelector('#spot-autoopen').click());
+    assert(!(await isOpen()), 'panel still open after auto-open was switched off');
+    // auto-scroll: off keeps the country and the place, on goes on from there
+    await pr.evaluate(() => document.querySelector('#spot-autoopen').click());
+    await pr.waitForFunction(() => document.querySelector('#panel .panel-body').scrollTop > 40, null, { timeout: 40000 });
+    const at = () => pr.evaluate(() => ({ hash: location.hash, top: document.querySelector('#panel .panel-body').scrollTop }));
+    await pr.click('#pa-autoscroll');
+    words.push(await word('#pa-autoscroll'));
+    const off = await at();
+    await pr.waitForTimeout(1500);
+    const still = await at();
+    await pr.click('#pa-autoscroll');
+    await pr.waitForTimeout(1500);
+    const again = await at();
+    assert(still.hash === off.hash && Math.abs(still.top - off.top) <= 3, `off: ${JSON.stringify([off, still])}`);
+    assert(again.hash === off.hash && again.top > still.top + 5 && again.top < still.top + 120, `on again: ${JSON.stringify([still, again])}`);
+    // paused: the bar says so
+    await pr.click('.pa-toggle');
+    const label = await pr.textContent('.pa-label');
+    assert(/暫停/.test(label), `paused bar says ${label}`);
+    // a country opened by hand: the bar with its countdown is on screen (a class name clash used to hide it)
+    await pr.click('.pa-toggle');
+    await pr.evaluate(() => window.__safetravel.openCountry('JP'));
+    await pr.waitForFunction(() => /無操作後繼續輪播/.test(document.querySelector('.pa-label').textContent), null, { timeout: 5000 });
+    assert(await pr.evaluate(() => getComputedStyle(document.querySelector('.pa-label')).visibility) === 'visible', 'countdown bar is hidden');
+    // the menu: state words, and airports follow the routes
+    await pr.click('[data-testid="menu-toggle"]');
+    const menu = () => pr.evaluate(() => ['[data-testid="menu-routes"]', '[data-hub="TPE"]', '[data-testid="menu-weather"]'].map((q) => { const b = document.querySelector(q); return `${b.getAttribute('aria-checked')}${b.querySelector('.pm-state').textContent}`; }).join());
+    const m = [await menu()];
+    await pr.click('[data-testid="menu-routes"]'); m.push(await menu());
+    await pr.click('[data-hub="TPE"]'); m.push(await menu());
+    await pr.evaluate(() => window.__safetravel.weather.set(true)); // changed somewhere else while the menu is open
+    await pr.waitForTimeout(100); m.push(await menu());
+    await ctx.close();
+    assert(words.join() === '關,開,關', `switch words ${words}`);
+    assert(m.join(' ') === 'true開,true開,false關 false關,false關,false關 true開,true開,false關 true開,true開,true開', `menu ${m.join(' ')}`);
+    assert(!errs.length, errs[0]);
+    return `${words.join(' → ')}; scroll ${Math.round(off.top)} → ${Math.round(still.top)} (off) → ${Math.round(again.top)} (on); menu ${m.join(' ')}`;
   });
 
   await check('framed by another origin: the page leaves for the static notice; a same-origin frame is left alone', async () => {

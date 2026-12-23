@@ -1106,17 +1106,22 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 .spot-switches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 14px; margin-top: 6px; }
 .spot-auto { display: inline-flex; align-items: center; gap: 6px; }
 .spot-auto label { font-size: calc(11px * var(--ts)); color: var(--fg-dim); white-space: nowrap; cursor: pointer; user-select: none; }
-.switch {
-  position: relative; flex: none; width: 30px; height: 17px; padding: 0;
-  border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; cursor: pointer;
-  transition: background .2s, border-color .2s, box-shadow .2s;
+/* On / off switches say their state in words: on = filled, "開 / On" and the knob on the right; off = hollow, the knob on
+   the left and "關 / Off". The word comes from aria-checked itself, so it can never differ from the state. The menu's
+   switches (.pm-state.is-sw) look the same. */
+.switch, .pm-state.is-sw {
+  position: relative; flex: none; display: inline-flex; align-items: center; box-sizing: border-box;
+  min-width: 3.9em; height: 1.85em; padding: 0 .3em; border: 1.5px solid var(--fg-mute); border-radius: 999px;
+  background: transparent; color: var(--fg-dim); font: 700 calc(11.5px * var(--ts))/1 var(--sans); text-align: center;
 }
-.switch i {
-  position: absolute; left: 2px; top: 2px; width: 11px; height: 11px; border-radius: 50%;
-  background: var(--fg-mute); transition: transform .2s var(--ease), background .2s;
-}
-.switch[aria-checked="true"] { background: rgba(var(--accent-rgb), .25); border-color: var(--accent); box-shadow: 0 0 10px rgba(var(--accent-rgb), .35); }
-.switch[aria-checked="true"] i { transform: translateX(13px); background: var(--accent); }
+.switch { cursor: pointer; }
+.switch i, .pm-state.is-sw::before { content: ""; flex: none; width: 1.15em; height: 1.15em; border-radius: 50%; background: var(--fg-mute); }
+.switch::after { content: "關"; flex: 1; }
+.switch[aria-checked="true"]::after { content: "開"; }
+:root:lang(en) .switch::after { content: "Off"; }
+:root:lang(en) .switch[aria-checked="true"]::after { content: "On"; }
+.switch[aria-checked="true"], .pm-state.is-sw.is-on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.switch[aria-checked="true"] i, .pm-state.is-sw.is-on::before { order: 2; background: var(--bg); }
 .switch[aria-checked="true"] + label { color: var(--accent); }
 
 /* auto-tour strip at the top of the panel */
@@ -1127,6 +1132,7 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 }
 .panel-autobar + .panel-head { border-radius: 0; }
 .pa-label { display: inline-flex; align-items: center; gap: 8px; font-size: calc(11px * var(--ts)); letter-spacing: .08em; color: var(--accent); }
+.pa-label .rec { flex: none; }
 .panel-autobar.is-paused .rec { animation: none; background: var(--fg-mute); box-shadow: none; }
 .pa-toggle { min-width: 26px; height: 26px; padding: 0 4px; }
 .pa-toggle svg { width: 13px; height: 13px; }
@@ -1136,7 +1142,8 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 .pa-progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; }
 .pa-progress b { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, var(--accent), var(--cyan)); transition: transform .1s linear; }
 .panel:has(.panel-autobar:not([hidden])) .panel-close { top: 4px; }
-.pa-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.pa-tools { margin-left: auto; display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
+@media (max-width: 760px) { .panel-autobar { flex-wrap: wrap; row-gap: 6px; } } /* large text: the tools go to a second line instead of out of the panel */
 .pa-scroll label { font-size: calc(11px * var(--ts)); }
 .pa-compact { width: auto; height: 24px; margin: 0; padding: 0 9px; font-size: calc(11px * var(--ts)); line-height: normal; white-space: nowrap; }
 
@@ -1241,6 +1248,8 @@ body.panel-open:not(.panel-floating) .arrivals[data-mode="portrait"]:not(.is-flo
 .arrivals.is-min .arr-min svg { transform: rotate(180deg); }
 /* shift the legend + route HUD to the right of a left-docked board */
 body.arr-dock-left .legend { left: calc(var(--gutter) * 2 + var(--arr-w)); }
+body.arr-float-beside .legend { left: var(--arr-clear); }
+.arrivals.is-floating { z-index: 11; } /* no room beside it: over the legend and route box, never their text mixed */
 body.arr-dock-left .flight-hud { left: calc(var(--gutter) * 2 + var(--arr-w) + var(--legend-w) + 12px); }
 body.arr-open .flights-canvas { opacity: .35; }
 
@@ -1259,7 +1268,12 @@ body.arr-open .flights-canvas { opacity: .35; }
 .arr-actions .btn-icon { min-width: 30px; height: 30px; padding: 0 7px; font-size: calc(11px * var(--ts)); }
 .arr-actions .btn-icon svg { width: 15px; height: 15px; transition: transform .2s; }
 .arr-big[aria-pressed="true"], .arr-scroll[aria-pressed="true"] { color: var(--cyan); border-color: rgba(var(--cyan-rgb), .7); }
-.arr-scroll[aria-pressed="false"] svg { opacity: .45; }
+.arr-scroll { position: relative; }
+.arr-scroll[aria-pressed="false"] { color: var(--fg-dim); }
+.arr-scroll[aria-pressed="false"]::after { /* off: the arrow is struck through */
+  content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 2px; margin: -1px 0 0 -11px; background: currentColor;
+  transform: rotate(-45deg);
+}
 .arr-scroll { gap: 4px; }
 .arrivals:not(.is-floating) .arr-dock { display: none; }
 .arrivals[data-mode="phone"] .arr-dock { display: none; }
@@ -1403,13 +1417,19 @@ body.arr-open .flights-canvas { opacity: .35; }
 
 /* beside a left-docked arrivals board: the legend starts as its title bar and the route box shrinks to its switch,
    stacked above the legend in one narrow column (--legend-h is measured in app.js) */
-body.arr-dock-left .legend.is-min { width: auto; }
+body:is(.arr-dock-left, .arr-float-beside) .legend.is-min { width: auto; }
 /* Stacked column (beside a left-docked board; portrait walls): the route box sits on the legend and the two have the
    same width — the box takes the legend's measured width, the legend is at least as wide as the box's figures need
    (--legend-real-w, --hud-min-w: app.js) */
-body.arr-dock-left .legend { min-width: max(calc(200px * var(--ts)), var(--hud-min-w, 0px)); }
+body:is(.arr-dock-left, .arr-float-beside) .legend { min-width: max(calc(200px * var(--ts)), var(--hud-min-w, 0px)); }
 body.arr-dock-left .flight-hud {
   left: calc(var(--gutter) * 2 + var(--arr-w)); bottom: calc(var(--foot-h) + 22px + var(--legend-h, 48px));
+  min-width: 0; width: var(--legend-real-w, max-content); padding: 8px 12px;
+}
+/* the route box stands on the legend: the legend leaves it that room and scrolls inside */
+body.arr-float-beside .legend { max-height: calc(100vh - var(--foot-h) - 32px - var(--hud-h, 0px) - var(--toolbar-b, 150px)); }
+body.arr-float-beside .flight-hud {
+  left: var(--arr-clear); bottom: calc(var(--foot-h) + 22px + var(--legend-h, 48px));
   min-width: 0; width: var(--legend-real-w, max-content); padding: 8px 12px;
 }
 /* portrait wall screens (1080x1920): the spotlight card spans most of the width, so the route box sits on top of the
@@ -1457,8 +1477,7 @@ body.arr-dock-left .flight-hud {
 .wt-empty, .wt-hint { margin: 6px 0; font-size: calc(12px * var(--ts)); color: var(--fg-mute); }
 .wt-set + .wt-set { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .wt-row { display: flex; align-items: center; gap: 10px; }
-.wt-set .switch[aria-checked="true"] { background: rgba(var(--watch-rgb), .25); border-color: var(--watch); box-shadow: 0 0 10px rgba(var(--watch-rgb), .35); }
-.wt-set .switch[aria-checked="true"] i { background: var(--watch); }
+.wt-set .switch[aria-checked="true"] { background: var(--watch); border-color: var(--watch); }
 .wt-name { display: flex; flex-direction: column; cursor: pointer; user-select: none; min-width: 0; }
 .wt-name b { font-size: calc(14px * var(--ts)); }
 .wt-name b .mono { font-size: calc(11px * var(--ts)); color: var(--fg-dim); font-weight: 400; }
@@ -2039,6 +2058,9 @@ body.panel-open .wx-bar { transform: translateX(calc(-1 * (var(--panel-w) + var(
 .pm-go { font-size: 1.4em; color: var(--fg-mute); }
 .pm-state { padding: 2px 10px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: calc(12.5px * var(--ts)); color: var(--fg-dim); white-space: nowrap; }
 .pm-state.is-on { border-color: var(--accent); color: var(--accent); }
+.pm-state.is-sw { gap: .3em; justify-content: space-between; font-size: calc(13px * var(--ts)); }
+.pm-state.is-sw.is-on { padding: 0 .3em 0 .7em; }
+.pm-state.is-sw:not(.is-on) { padding: 0 .7em 0 .3em; }
 .pm-hot { border-color: var(--accent); background: rgba(var(--accent-rgb), .08); }
 /* airport route switches: colour dot, name + today's counts, on/off; links to the board and the airport's own page */
 .pm-hub .pm-item > .hub-dot { width: 14px; height: 14px; flex: none; margin: 0 5px; box-shadow: 0 0 8px currentColor; }
@@ -2133,7 +2155,7 @@ body.panel-open.panel-floating .zoom-ctrl, body.panel-open.panel-floating .wx-ba
   .pm-hub-links { gap: 4px 18px; }
   .pm-hub-links button, .pm-hub-links a { padding: 10px 2px; }
   .area-more, .show-all-groups, .more-btn, .tl-widen, .fl-board { min-height: 44px; }
-  /* small switches (30 x 17) keep their look; the tappable area grows around them */
+  /* small switches keep their look; the tappable area grows around them */
   .switch { overflow: visible; }
   .switch::before { content: ""; position: absolute; inset: -14px -10px; }
 }
