@@ -1086,6 +1086,24 @@ def add_country_excerpts(items: list[dict], details: dict[str, dict], names: dic
                 entry["excerpt"] = ex
 
 
+def widen_epidemics(index: dict, details: dict[str, dict]) -> None:
+    """Full-width punctuation in the Chinese texts people read. The last step before writing: the database, the
+    translation hashes and the fact checks keep the NFKC text."""
+    for it in index["items"]:
+        C.widen(it, "summary_zh", "summary_en")
+    for o in index["overviews"].values():
+        C.widen(o)
+    for body in details.values():
+        for entry in body.values():
+            raw = {k: entry.get(k) or "" for k in ("zh", "en")}
+            C.widen(entry)
+            for k, segs in (entry.get("excerpt") or {}).items():
+                # widths change, lengths do not: cut each segment out of the new text at its old place, so that it
+                # stays a part of that text (the English side is Chinese too while there is no translation)
+                at = [raw[k].find(s) for s in segs]
+                entry["excerpt"][k] = [entry[k][i:i + len(s)] if i >= 0 else s for i, s in zip(at, segs)]
+
+
 def write_epidemic_details(out_dir: Path, details: dict[str, dict]) -> None:
     """Write <out_dir>/epidemics/<KEY>.json and delete *.json files from earlier runs that were not rewritten."""
     d = Path(out_dir) / DETAILS_DIR.rstrip("/")
@@ -1319,9 +1337,10 @@ def export_all(conn, out_dir=None) -> dict:
     alerts["source"] = {k: meta["sources"]["alerts"].get(k) for k in ALERTS_SOURCE_KEYS}
 
     C.write_json(out_dir / "alerts.json", alerts)
+    add_country_excerpts(epid_full["items"], epid_details)  # #58
+    widen_epidemics(epid, epid_details)
     C.write_json(out_dir / "epidemics.json", epid)
     C.write_json(out_dir / "epidemics-recent.json", recent_epidemics(epid))
-    add_country_excerpts(epid_full["items"], epid_details)  # #58
     write_epidemic_details(out_dir, epid_details)
     if flights is not None:
         C.write_json(out_dir / "flights.json", flights)

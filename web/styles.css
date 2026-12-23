@@ -83,7 +83,7 @@
   --lift: rgba(190, 225, 207, 0.055);
   --lift-2: rgba(190, 225, 207, 0.1);
   --shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
-  --grid: rgba(25, 255, 138, 0.045);
+  --grid: rgba(25, 255, 138, 0.028);
 
   --lvl0: #0f1f17;
   --lvl1: #19ff8a;
@@ -92,12 +92,12 @@
   --badge-fg-1: #03140b;
   --badge-fg-2: #1d1100;
   --badge-fg-3: #1f0007;
-  --fo1: 0.26;
+  --fo1: 0.21; /* level 1 covers most of the map: it steps back so the routes stand out */
   --fo2: 0.5;
   --fo3: 0.78;
   --land-stroke: #1f4430;
   --land-0: #0f1f17;
-  --graticule: rgba(25, 255, 138, 0.07);
+  --graticule: rgba(25, 255, 138, 0.045);
   --sphere-stroke: rgba(25, 255, 138, 0.3);
 
   --flight-out: #19ff8a;
@@ -108,7 +108,7 @@
   --hub-rmq: #ff7ac8;
   --hub-tnn: #6aa8ff;
   --hub-khh: #ffe27a;
-  --scan-opacity: 1;
+  --scan-opacity: .4;
 }
 
 :root[data-theme="light"] {
@@ -1055,7 +1055,7 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
   .panel { background: var(--bg); }
   .swatch { width: 12px; height: 9px; }
   .flight-hud { display: none; } /* phones: the routes switch in the layer row is enough */
-  .zoom-ctrl { top: auto; bottom: calc(var(--foot-h) + 220px); }
+  .zoom-ctrl { top: auto; bottom: calc(var(--foot-h) + var(--spot-phone) + 12px); }
   body.panel-open .zoom-ctrl { transform: none; }
   .spotlight { left: var(--gutter); right: var(--gutter); width: auto; bottom: calc(var(--foot-h) + 8px); padding: 8px 10px 10px; height: 200px; overflow: hidden; }
   .spot-advs { flex-wrap: nowrap; overflow: hidden; margin-top: 8px; }
@@ -1190,6 +1190,10 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 /* large text on short screens: the card stops below the zoom buttons (top: --under-hud, ~120 px tall) */
 .spotlight { --spot-h: 318px; height: min(calc(var(--spot-h) * var(--ts)), calc(100vh - var(--foot-h) - 12px - var(--under-hud, 150px) - 132px)); display: flex; flex-direction: column; }
 :root:lang(en) .spotlight { --spot-h: 362px; } /* same content, longer lines */
+@media (min-width: 761px) { /* full-width punctuation: the Chinese overview may need a fourth line */
+  :root:not(:lang(en)) .spotlight { --spot-h: 341px; }
+  :root:not(:lang(en)) .spot-card:not(.is-tight) .spot-ai .spot-text { -webkit-line-clamp: 4; line-clamp: 4; }
+}
 .spot-card { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .spot-title { flex: none; }
 .spot-ai, .spot-recent, .spot-skeleton { flex: none; }
@@ -1199,8 +1203,12 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 .spot-skeleton { margin-top: 10px; }
 .spot-open { margin-top: auto; padding-top: 8px; flex: none; }
 @media (max-width: 760px) {
-  .spotlight { height: 208px; }
+  :root { --spot-phone: calc(208px * max(1, var(--ts) / 1.12)); } /* grows with the text size chosen (1.12 = the phone's own) */
+  .spotlight { height: var(--spot-phone); }
   .spot-ai, .spot-recent, .spot-skeleton { display: none; }
+  /* a long name or two rows of chips: the second name goes, the link below stays whole */
+  .is-tight .spot-alt { display: none; }
+  .is-tight .spot-name { font-size: var(--fs-3); line-height: 1.25; }
 }
 
 /* Reserve HUD sizes from first paint (no shifts when data / i18n text arrives). */
@@ -2240,6 +2248,9 @@ h1.board-h1 { margin: 0; font-weight: inherit; }
 .patterns path { stroke: none; }
 .patterns .pat-2 { fill: url(#pat-2); }
 .patterns .pat-3 { fill: url(#pat-3); }
+/* dark map: the marks step back behind the routes; the legend keeps them at full strength */
+:root[data-theme="dark"] .patterns .pat-2 { opacity: .55; }
+:root[data-theme="dark"] .patterns .pat-3 { opacity: .75; }
 pattern.pat circle { fill: var(--pat-ink); }
 pattern.pat path { fill: none; stroke: var(--pat-ink); stroke-width: 1.5; stroke-linecap: square; }
 /* the legend and the menu show the same patterns on their swatches */
@@ -2381,3 +2392,11 @@ pattern.pat path { fill: none; stroke: var(--pat-ink); stroke-width: 1.5; stroke
 @media (max-width: 760px) {
   .board-head .toggles > .trip-link, .board-head .toggles > .ts-toggle, .board-head .toggles > .theme-toggle { display: none; }
 }
+
+/* ---------- Chinese type: set solid ----------
+   Tracking is for Latin capitals (INBOUND, WX // CWA); between Chinese characters it only loosens the word. The figure
+   font's space is as wide as a digit, so 「第一級 注意」「3 分後」 get a narrower one. English is not touched. */
+:root:not(:lang(en)) :is(.clock-label, .tile-label, .chips-label, .badge, .legend-title, .fh-title, .fh-stats span, .spot-kicker, .spot-open, .panel-names h2, .psec h3, .foot-k, .pa-label, .arr-heading h2, .arr-sec h3, .wt-head h2, .wt-label, .seg-sub, .pm-sec, .ask-q, .pb-title, .board-h1) { letter-spacing: 0; }
+:root:not(:lang(en)) .panel-kicker { letter-spacing: .04em; }
+:root:not(:lang(en)) :is(.badge, .mono, .freshness, .panel-kicker, .foot-k) { word-spacing: -.28em; }
+:root:not(:lang(en)) :is(.brand-kicker, .clock-time, .arr-flight, .wt-kicker, .wxb-kicker) { word-spacing: 0; }

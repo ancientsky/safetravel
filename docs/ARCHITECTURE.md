@@ -99,7 +99,7 @@ development preview panes. The pages' own CSP allows `frame-src 'self'` only, fo
    Columns: `sent,source,effective,expires,senderName,headline,description,instruction,web,alert_title,severity_level,alert_disease,areaDesc,areaDesc_EN,circle,ISO3166,areaDetail,ISO3166_2`
    - ~2,600 rows, 2024-01 → today. `description` is a Chinese paragraph (median 140 chars, max 3.5k).
    - `ISO3166` is comma-separated (`ET,NE,SN`), may be empty (global / regional).
-   - Text contains Kangxi-radical look-alikes (`流⾏性` U+2F8F) → **apply `unicodedata.normalize('NFKC', …)`** to headline/description before storing or hashing.
+   - Text contains Kangxi-radical look-alikes (`流⾏性` U+2F8F) → **apply `unicodedata.normalize('NFKC', …)`** to headline/description before storing or hashing. NFKC also makes `，；：（）` half width: `common.zh_width` puts them back in the exported display texts (`export.widen_epidemics`, `mofa.widen`, `watch.build_set`), never in the database.
    - Stable id = `epidemicId` query param of `web` URL.
 
 3. **Taoyuan Airport (TPE) daily flights**
@@ -200,7 +200,8 @@ map). Data and refresh: `docs/TRAVELMED.md`.
 - **Level patterns** (`js/map.js` `renderPatterns`): a `g.patterns` layer above the countries repeats the paths of the two
   highest levels of the active layer with SVG pattern fills (dots, hatching); `patternTransform` is rescaled on zoom so the
   pattern keeps its size on screen. `state.patterns`, `localStorage` `safetravel.patterns` (`off` to disable), `?pat=0|1`,
-  class `pat-on` on `<html>` for the legend swatches.
+  class `pat-on` on `<html>` for the legend swatches. On the dark map the marks are at 55 % (dots) and 75 % (hatching), level 1
+  is filled at 21 % and the scan lines run at 40 %, so that the routes stand out; the legend keeps the full strength.
 - **Board filter button** (`js/arrivals.js`): the count of listed flights from level 2+ areas is a compact toggle beside the
   checkpoint control (also on a collapsed board); `.arr-stale-bar` appears when the feed is older than twice the refresh interval plus 5 minutes.
 - **Board disease chips** (`js/disease-routes.js`): up to three per row, level 3 → 2 → 1 with vector-borne and respiratory
@@ -339,8 +340,11 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   The smoke check "look: …" holds the sizes, the contrast and the gap between the stat tiles and the search box.
 - **Country panel head**: badge and kicker = the level of the current layer with its source; the `.rate` line = the other
   agency's. Notices of level 1 are a dot (`.adv-l1`, words for screen readers), levels 2 and 3 a full badge.
-- **Focus card** height is fixed (`--spot-h`, taller in English) so it does not jump while touring; the smoke check "look 2: …"
-  holds that nothing in it is cut. The phone's quick-check tip (`.m-promo`) sits under the level chips.
+- **Chinese type** is set solid: no letter spacing on Chinese labels and a narrower space in the figure font, both only
+  under `:root:not(:lang(en))` at the end of `styles.css`. A new label with letter spacing belongs in that list.
+- **Focus card** height is fixed (`--spot-h`, taller in English) so it does not jump while touring; a Chinese overview may take
+  four lines, three when the chips need two rows (`.is-tight`; on phones the second name goes instead). The smoke checks "look 2: …" and "look 3: …"
+  hold that nothing in it is cut. The phone's quick-check tip (`.m-promo`) sits under the level chips.
 - **Country card on hover** (`tooltip.js`): not when the map glides under a pointer that lies still, nor on the header bar.
 - **On / off switches** (`.switch`, menu `.pm-state.is-sw`): the word on them (開 / 關, On / Off) is CSS content taken from
   `aria-checked`, or text the menu copies from the button it presses (a `MutationObserver` keeps the open menu in step).

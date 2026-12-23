@@ -505,6 +505,16 @@ def import_translations(conn, items: list[dict], model: str) -> tuple[int, int]:
     return ok, skipped
 
 
+def widen(countries: dict, texts: dict) -> None:
+    """Full-width punctuation in the summaries and full texts (BOCA's own; NFKC made it half width). After the
+    translations are looked up, which goes by the NFKC text. Area names stay: they are keys of the change list."""
+    for c in countries.values():
+        for d in (c, *(c.get("areas") or [])):
+            C.widen(d, "summary_zh", "summary_en")
+    for k, v in texts.items():
+        texts[k] = C.zh_width(v)
+
+
 def export(conn, out_dir) -> dict | None:
     raw = read_raw()
     if raw is None:
@@ -514,6 +524,7 @@ def export(conn, out_dir) -> dict | None:
     untranslated = apply_translations(conn, b["countries"])
     if untranslated:
         C.log.info("travel warnings: %d BOCA texts without English yet (python -m pipeline pending)", untranslated)
+    widen(b["countries"], b["texts"])
     st = {r["name"]: dict(r) for r in conn.execute("SELECT * FROM source_state")} if conn is not None else {}
     since = C.today() - timedelta(days=CHANGE_DAYS)
     mofa_changes = [{"date": r["date"], "iso": r["iso"], "area_zh": r["area_zh"] or "", "from": r["from_level"], "to": r["to_level"]}

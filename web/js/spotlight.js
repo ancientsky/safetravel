@@ -221,6 +221,10 @@ export function createSpotlight({ root, map, panel }) {
       <span class="spot-advs">${top.map((g) => `<span class="spot-adv"><span class="dot lvl-${levelNum(g.level)}" aria-hidden="true"></span><span class="spot-lv mono">L${levelNum(g.level)}</span>${esc(diseaseName(g.disease))}${g.areas.length > 1 ? `<span class="spot-n mono">×${g.areas.length}</span>` : ''}</span>`).join('')}${groups.length > top.length ? `<span class="spot-adv more mono">+${groups.length - top.length}</span>` : ''}</span>
       ${ai}${recent}
       <span class="spot-open">${esc(t('spot_open'))} →</span>`;
+    // too much for the box (two rows of disease chips): the overview gives up its last line, on phones the second name
+    // goes, never the link below (.is-tight)
+    card.classList.remove('is-tight');
+    card.classList.toggle('is-tight', card.scrollHeight > card.clientHeight + 1);
   }
 
   /** Seconds left of the hold on a hand-opened country (0 = no hold). */

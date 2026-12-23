@@ -181,7 +181,7 @@ def test_end_to_end_import_then_export_shows_the_chinese(conn, tmp_path, bad):
     assert it["ai"] is False and it["headline_en"] == HEAD and it["summary_en"] == it["summary_zh"]
     assert "1,324" not in json.dumps(e, ensure_ascii=False) and "with deaths" not in json.dumps(e, ensure_ascii=False)
     detail = json.loads((out / "epidemics" / "JP.json").read_text(encoding="utf-8"))["e1"]
-    assert detail["en"] == DESC                     # the full text is CDC's Chinese, not a wrong English
+    assert detail["en"] == C.zh_width(DESC)                     # the full text is CDC's Chinese, not a wrong English
 
 
 @pytest.mark.parametrize("bad", [CHANGED_NUMBER, NEGATION])

@@ -3340,6 +3340,57 @@ async function run(browser) {
     return `head names each source once, board zh/en ${zh.n} rows in line, two columns at 1100, tip ${tip.map((r) => r.h).join('/')} px`;
   });
 
+  await check('look 3: full-width Chinese punctuation, Chinese labels set solid, level patterns still on the dark map, Chinese focus card holds its text', async () => {
+    const open = async (q) => {
+      const ctx = await page.context().browser().newContext({ viewport: { width: 1440, height: 900 } });
+      await ctx.addInitScript(() => { localStorage.setItem('safetravel.theme', 'dark'); localStorage.setItem('safetravel.spotlight.autoopen', 'off'); });
+      const pl = await ctx.newPage();
+      await pl.goto(new URL(q, BASE_URL).href, { waitUntil: 'load' });
+      await pl.waitForFunction((sel) => document.querySelectorAll(sel).length > 150 && window.__safetravel?.spotlight?.current?.(), MAP_SELECTOR, { timeout: 40000 });
+      return pl;
+    };
+    const [zh, en] = await Promise.all([open('?lang=zh'), open('?lang=en')]);
+    const track = (pl) => pl.evaluate(() => ['.legend-title', '.tile-label', '.fh-title'].map((q) => parseFloat(getComputedStyle(document.querySelector(q)).letterSpacing) || 0));
+    const [tz, te] = await Promise.all([track(zh), track(en)]);
+    assert(tz.every((v) => v === 0) && te.every((v) => v > 0), `letter spacing zh ${tz} en ${te}`);
+    const pat = await zh.evaluate(() => { const e = document.querySelector('.patterns .pat-2'); const c = e && getComputedStyle(e); return c && { op: +c.opacity, fill: c.fill, legend: getComputedStyle(document.querySelector('.legend .swatch.lvl-2')).backgroundImage }; });
+    assert(pat && pat.op >= 0.5 && /pat-2/.test(pat.fill) && /gradient/.test(pat.legend), `patterns ${JSON.stringify(pat)}`);
+    const card = await zh.evaluate(async () => {
+      const bad = [];
+      for (const c of ['MN', 'CD', 'CN', 'NG', 'SS', 'BR', 'KH', 'SG', 'TH']) {
+        window.__safetravel.spotlight.next(c);
+        await new Promise((r) => { setTimeout(r, 450); });
+        const k = document.querySelector('.spot-card');
+        if (k.scrollHeight > k.clientHeight + 1) bad.push(`${c} cut ${k.scrollHeight - k.clientHeight}px`);
+        if (/[\u3400-\u9fff],[\u3400-\u9fff]/.test(k.textContent)) bad.push(`${c} half-width comma`);
+      }
+      return bad;
+    });
+    assert(!card.length, `focus card: ${card.join(', ')}`);
+    // phones, at the usual and the largest text: two rows of chips or a long name never push the link out of the card
+    const phone = await Promise.all([zh, en].map(async (pl) => {
+      await pl.setViewportSize({ width: 390, height: 844 });
+      return pl.evaluate(async () => {
+        const box = (q) => document.querySelector(q).getBoundingClientRect();
+        const bad = [];
+        for (const size of ['m', 'xl']) {
+          document.documentElement.setAttribute('data-ts', size);
+          for (const c of ['CD', 'SH', 'VC', 'GS', 'UM']) {
+            window.__safetravel.spotlight.next(c);
+            await new Promise((r) => { setTimeout(r, 200); });
+            const cut = Math.round(box('.spot-open').bottom - box('.spot-card').bottom);
+            if (cut > 1) bad.push(`${size} ${c} ${cut}px`);
+          }
+          if (box('.zoom-ctrl').bottom > box('#spotlight').top) bad.push(`${size} zoom buttons over the card`);
+        }
+        return bad.join(', ');
+      });
+    }));
+    assert(!phone.join(''), `phone focus card: zh ${phone[0]} / en ${phone[1]}`);
+    await Promise.all([zh, en].map((pl) => pl.context().close()));
+    return `labels zh ${tz} / en ${te.map((v) => v.toFixed(1))} px, dots at ${pat.op}`;
+  });
+
   await check('look: no text under 12 px, few type sizes, stat tiles clear of the search box, readable contrast, counts in the menu, no country card over the header', async () => {
     const seen = [];
     for (const [w, h, theme, q] of [[1920, 1080, 'dark', '&osk=1&text=xl&arr=TPE&win=all'], [1440, 900, 'light', '&arr=TPE&win=all'], [390, 844, 'dark', '']]) {

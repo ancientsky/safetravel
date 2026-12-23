@@ -85,7 +85,9 @@ Rules:
 - `level` = the whole-country item's level (0 = "未發布旅遊警示分級"); when a country has only regional items,
   `level` is `null`. `max_level` = max over the country item and its areas (`null` only if no items at all).
 - `date` = newest `pubDate` (Asia/Taipei, `YYYY-MM-DD`) among the country's items; `summary_zh` = first numbered
-  paragraph of the description, tags stripped, NFKC, ≤ 220 chars (ellipsis when cut).
+  paragraph of the description, tags stripped, NFKC, ≤ 220 chars (ellipsis when cut). It and `warnings-text.json` are
+  written with full-width Chinese punctuation (`common.zh_width`; widths only, the words are BOCA's); translation hashes
+  go by the NFKC text, and `area_zh` stays NFKC because the change list uses it as a key.
 - `areas` sorted by level desc, then `area_zh`. `area_en` from the title when present, else `""`.
 - MAC entries (`CN`, `HK`, `MO`) come only from the manual file; any BOCA item for those codes is ignored.
 - All three MAC entries must be there with `source: "mac"`, and no other code may carry it: `pipeline validate`

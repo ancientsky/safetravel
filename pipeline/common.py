@@ -115,6 +115,31 @@ def zh_punct(s: str) -> str:
     return _ZH_PUNCT.sub(lambda m: {",": "，", ";": "；", ":": "："}[m.group(1)], s or "")
 
 
+_CJK = "\u3400-\u9fff\uf900-\ufaff"
+_WIDE = {",": "，", ";": "；", ":": "：", "!": "！", "?": "？"}
+_WIDE_PAIR = re.compile(rf"\(([^()\n]*[{_CJK}][^()\n]*)\)")
+_WIDE_AFTER = re.compile(rf"(?<=[{_CJK}」』）)》】〉%\]])([,;:!?])")
+_WIDE_BEFORE = re.compile(rf"([,;:!?])(?=[{_CJK}「『（《【〈])")
+
+
+def zh_width(s: str) -> str:
+    """Chinese display text with the full-width punctuation NFKC took away: , ; : ! ? beside a CJK character, and
+    round brackets that hold CJK text. CDC and BOCA write full width, so this is closer to their originals than the
+    stored text. Only widths change, nfkc(zh_width(s)) == nfkc(s): 1,234, URLs, phone numbers and (WHO) stay."""
+    s = _WIDE_PAIR.sub(r"（\1）", _WIDE_PAIR.sub(r"（\1）", s or ""))  # twice: a pair inside a pair
+    return _WIDE_BEFORE.sub(lambda m: _WIDE[m.group(1)], _WIDE_AFTER.sub(lambda m: _WIDE[m.group(1)], s))
+
+
+def widen(d: dict, zh: str = "zh", en: str = "en") -> None:
+    """zh_width() on d[zh]; an English field that only repeats the Chinese (no translation yet) stays its equal,
+    because the pages recognise a missing translation by that."""
+    if d.get(zh):
+        same = d.get(en) == d[zh]
+        d[zh] = zh_width(d[zh])
+        if same:
+            d[en] = d[zh]
+
+
 def sha1(*parts: str) -> str:
     h = hashlib.sha1()
     for p in parts:

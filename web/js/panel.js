@@ -610,7 +610,7 @@ export function createPanel({ root, map }) {
     return timelineItems().slice(from, to).map((it) => {
       const head = pick(it, 'headline');
       const sum = pick(it, 'summary');
-      const dis = isEn() ? clean(it.disease_en || it.disease_zh) : clean(it.disease_zh);
+      const dis = isEn() ? clean(it.disease_en || it.disease_zh) : clean(it.disease_zh).replace(/,\s*/g, '、');
       const href = safeUrl(it.url); // only https *.cdc.gov.tw; anything else renders no link
       const zhOnly = isEn() && (head.fallback || sum.fallback);
       // #53: English UI says whether a digest is an AI translation or (not translated yet, or held back by the

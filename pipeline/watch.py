@@ -78,7 +78,7 @@ def _routes(path: Path, countries: dict, coords: dict, airports: dict, notes: di
             }
             note = notes.get(iata)
             if note:
-                r["note_zh"], r["note_en"] = C.nfkc(note.get("zh", "")), C.nfkc(note.get("en", ""))
+                r["note_zh"], r["note_en"] = C.zh_width(C.nfkc(note.get("zh", ""))), C.nfkc(note.get("en", ""))
             out.append(r)
     # busiest first; routes without a stated frequency last
     out.sort(key=lambda r: (r["monthly"] is None, -(r["monthly"] or 0), r["iata"]))
@@ -112,7 +112,8 @@ def build_set(spec: dict, base: Path, airports: dict) -> dict:
         status = "unconfirmed"
     if status == "confirmed" and not (C.nfkc(spec.get("reviewed_by", "")).strip() and days["reviewed_on"]):
         C.log.warning("watch %s: confirmed but not reviewed (reviewed_by + reviewed_on): not drawn as current", spec["id"])
-    doc = {"id": spec["id"], **{k: C.nfkc(spec.get(k, "")) for k in TEXT_KEYS}, "as_of": spec.get("as_of", ""),
+    texts = {k: C.nfkc(spec.get(k, "")) for k in TEXT_KEYS}
+    doc = {"id": spec["id"], **{k: C.zh_width(v) if k.endswith("_zh") else v for k, v in texts.items()}, "as_of": spec.get("as_of", ""),
            **({"source_url": url} if url.startswith("https://") else {}),
            **({"outbreak_url": ourl} if ourl.startswith("https://") else {}), **days, "status": status,
            "hub": {"iata": hub, "country": spec.get("hub_country") or ap.get("country", ""),
