@@ -99,7 +99,7 @@ export function renderTiles(node, { animate = false } = {}) {
   renderDigestCounts(counts);
 }
 
-/** Footer source line: "Epidemic digests 1,804 · AI translated 1,804" (small print; hidden until known). */
+/** End of the menu: "Epidemic digests 1,804 · AI translated 1,804" (small print; hidden until known). */
 function renderDigestCounts(counts) {
   const slot = document.querySelector('[data-digest-counts]');
   if (!slot) return;

@@ -145,7 +145,7 @@ development preview panes. The pages' own CSP allows `frame-src 'self'` only, fo
 - Everything the map needs is loaded from `web/data/*.json` with `fetch()` relative to `index.html` (works under `/safetravel/` sub-path).
 - Text size: `js/textsize-boot.js` (classic script in `<head>` of `index.html` and `trip.html`, so no CSP hash) sets
   `data-ts` (s / m / l / xl = 100 / 112 / 125 / 140 %; `?text=` > localStorage `safetravel.textSize` > `xl`, or `s` on
-  ≤ 760 px) before first paint; every font size in `styles.css` / `trip.css` is `calc(Npx * var(--ts))`, and the
+  ≤ 760 px) before first paint; every font size in `trip.css` is `calc(Npx * var(--ts))`, in `styles.css` one of six steps that follow it (below), and the
   panel, legend, spotlight, search and arrivals board widen with it. The header stops at 112 % (100 % below 1500 px);
   the toolbar / panel / zoom / weather bar follow its measured bottom edge (`--hud-top-b`, `--hud-b` from a
   ResizeObserver in `app.js`). `slide.html` posters are fixed canvases and do not scale.
@@ -332,6 +332,12 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   light along the lines (`createComets()`) is a separate canvas between the lines and the stops / names: at most 5 at
   once, every route in turn (direction only, not flight counts), 30 fps, none on idle or archived routes, none under
   `prefers-reduced-motion`, no frame loop while nothing is drawn. An archived event stays grey, dotted and still.
+- **Look of the map page and the arrivals board** (`styles.css`). Text: six steps `--fs-1` … `--fs-6` (the board's own zoom:
+  `--af-*`), never under 12 px. Corners: `--r-s` (labels, fields), `--radius` (cards, buttons), 999px (pills). Bright green
+  (`--accent`) is for level 1, the title and the main action; headings, labels and frames are grey-green. One frame per window:
+  a box inside it is told apart by `--lift`, not by a border; a box that lies straight on the map gets `--lift` over `--glass`.
+  The smoke check "look: …" holds the sizes, the contrast and the gap between the stat tiles and the search box.
+- **Country card on hover** (`tooltip.js`): not when the map glides under a pointer that lies still, nor on the header bar.
 - **On / off switches** (`.switch`, menu `.pm-state.is-sw`): the word on them (開 / 關, On / Off) is CSS content taken from
   `aria-checked`, or text the menu copies from the button it presses (a `MutationObserver` keeps the open menu in step).
   Give a new switch the same class; never show state by colour alone. A switch must show its effect at once: auto-open

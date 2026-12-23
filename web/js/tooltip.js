@@ -6,6 +6,21 @@ let pos = [0, 0];
 
 export function initTooltip(node) { el = node; }
 
+// Where the pointer last really moved to. The browser also reports "enter" when the map glides under a pointer that
+// lies still (tour, kiosk after a touch), and the header lets the pointer through to the map beneath it.
+let last = [0, 0];
+if (typeof window !== 'undefined') {
+  const keep = (ev) => { last = [ev.clientX, ev.clientY]; };
+  // bubble phase: the map's own handlers compare with the place before this event
+  window.addEventListener('pointermove', keep, { passive: true });
+  window.addEventListener('pointerdown', keep, { passive: true });
+}
+
+/** The pointer has not moved: the map went under it. */
+export const liesStill = (ev) => ev.clientX === last[0] && ev.clientY === last[1];
+/** On the header bar, whose empty parts let the pointer through. */
+export const onHeader = (ev) => ev.clientY <= (document.querySelector('.hud-top')?.getBoundingClientRect().bottom || 0);
+
 export function showTip(html, x, y) {
   if (!el) return;
   el.innerHTML = html;

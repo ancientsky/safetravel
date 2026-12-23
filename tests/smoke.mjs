@@ -3260,6 +3260,63 @@ async function run(browser) {
     return 'switch mirrors the card setting; compact closes the panel and the tour continues on the card';
   });
 
+  await check('look: no text under 12 px, few type sizes, stat tiles clear of the search box, readable contrast, counts in the menu, no country card over the header', async () => {
+    const seen = [];
+    for (const [w, h, theme, q] of [[1920, 1080, 'dark', '&osk=1&text=xl&arr=TPE&win=all'], [1440, 900, 'light', '&arr=TPE&win=all'], [390, 844, 'dark', '']]) {
+      const ctx = await page.context().browser().newContext({ viewport: { width: w, height: h } });
+      await ctx.addInitScript((th) => { localStorage.setItem('safetravel.theme', th); localStorage.setItem('safetravel.spotlight.autoopen', 'off'); }, theme);
+      const pl = await ctx.newPage();
+      await pl.goto(new URL(`?lang=zh${q}`, BASE_URL).href, { waitUntil: 'load' });
+      await pl.waitForFunction((sel) => document.querySelectorAll(sel).length > 150 && window.__safetravel?.spotlight?.current?.(), MAP_SELECTOR, { timeout: 40000 });
+      await pl.waitForTimeout(700);
+      const r = await pl.evaluate(() => {
+        const rgba = (c) => { const m = c.match(/[\d.]+/g).map(Number); const k = c.startsWith('color(') ? 255 : 1; return [m[0] * k, m[1] * k, m[2] * k, m[3] ?? 1]; };
+        const over = (x, y) => [0, 1, 2].map((i) => x[i] * x[3] + y[i] * (1 - x[3]));
+        const lum = (c) => { const f = c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+        const probe = document.createElement('i'); probe.style.color = 'var(--bg)'; document.body.append(probe);
+        const page0 = rgba(getComputedStyle(probe).color).slice(0, 3); probe.remove();
+        const sizes = new Set(); const small = []; const faint = [];
+        for (const e of document.querySelectorAll('body *')) {
+          const b = e.getBoundingClientRect(); const c = getComputedStyle(e);
+          if (!b.width || b.bottom < 0 || b.top > innerHeight || e.closest('svg, .ts-a') || c.visibility === 'hidden') continue;
+          if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+          const f = Math.round(parseFloat(c.fontSize) * 10) / 10; sizes.add(f);
+          if (f < 12) small.push(`${e.className}:${f}`);
+          if (!e.matches('.arr-iata, .arr-dz, .arr-gate b, .arr-sub, .arr-belt, .tile-label, .legend-title, .btn-icon *, .foot a, .foot span, .spot-label, .arr-gate > span')) continue;
+          let op = 1; const chain = []; for (let n = e; n && n !== document.body; n = n.parentElement) { const s = getComputedStyle(n); op *= +s.opacity; chain.push(rgba(s.backgroundColor)); }
+          if (op < 0.99) continue;
+          const bg = chain.reverse().reduce((y, x) => over(x, y), page0);
+          const [x, y] = [lum(over(rgba(c.color), bg)), lum(bg)]; const k = (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+          if (k < 4.4) faint.push(`${e.className || e.tagName}:${k.toFixed(1)}`);
+        }
+        const tiles = [...document.querySelectorAll('#stat-tiles .tile')].map((t) => t.getBoundingClientRect()).filter((t) => t.height);
+        const h1 = document.querySelector('.brand h1');
+        return { sizes: sizes.size, small, faint: [...new Set(faint)], tileB: tiles.length ? Math.max(...tiles.map((t) => t.bottom)) : 0, toolT: document.querySelector('.toolbar').getBoundingClientRect().top, cut: h1.scrollWidth > h1.clientWidth + 1,
+          link: (() => { const o = document.querySelector('.spot-open'); let n = o; let low = o.getBoundingClientRect().bottom; const end = low; while ((n = n.parentElement) && n !== document.body) if (getComputedStyle(n).overflowY !== 'visible') low = Math.min(low, n.getBoundingClientRect().bottom); return end - low; })() };
+      });
+      const at = `${w}x${h} ${theme}`;
+      assert(!r.small.length, `${at}: text under 12 px: ${r.small.slice(0, 6).join(', ')}`);
+      assert(r.sizes <= 16, `${at}: ${r.sizes} type sizes`);
+      assert(!r.faint.length, `${at}: low contrast ${r.faint.slice(0, 6).join(', ')}`);
+      assert(!r.tileB || r.tileB < r.toolT, `${at}: tiles end at ${r.tileB}, search box starts at ${r.toolT}`);
+      assert(!r.cut, `${at}: title cut off`);
+      assert(r.link <= 1, `${at}: the focus card's link is cut off by ${r.link}px`);
+      if (theme === 'light') {
+        // the map lies under the header too: zoomed in, a pointer on the header's empty part must not open a country card
+        const spot = await pl.evaluate(() => { window.__safetravel.openCountry('CN'); const c = document.querySelector('.clock').getBoundingClientRect(); return { x: Math.round(c.left - 30), y: Math.round(c.top + c.height / 2) }; });
+        await pl.waitForTimeout(2500);
+        await pl.mouse.move(spot.x - 12, spot.y); await pl.mouse.move(spot.x, spot.y, { steps: 3 });
+        await pl.waitForTimeout(200);
+        assert(await pl.evaluate(() => document.querySelector('#tooltip').hidden), 'country card opened from the header');
+        await pl.click('.menu-toggle');
+        await pl.waitForFunction(() => { const n = document.querySelector('.pm-sheet [data-digest-counts]'); return n && !n.hidden && /\d/.test(n.textContent) && n.getBoundingClientRect().width > 0; }, null, { timeout: 8000 });
+      }
+      await ctx.close();
+      seen.push(`${at} ${r.sizes} sizes`);
+    }
+    return seen.join(', ');
+  });
+
   await check('moved arrivals board: stays above the footer, legend and route box step aside (laptop 1707x960, 1280x720)', async () => {
     const seen = [];
     for (const [w, h, pos] of [[1707, 960, { x: 16, y: 285, w: 610, h: 700 }], [1280, 720, { x: 16, y: 285, w: 610, h: 700 }], [1707, 960, { x: 520, y: 900, w: 560, h: 900 }]]) {
@@ -3691,7 +3748,9 @@ async function run(browser) {
     await wp.click('#panel .panel-close');
     await wp.waitForTimeout(400);
     await wp.goBack();
-    await wp.waitForTimeout(600);
+    // the page steps over the closed panel's entry by itself: wait for that step to land (longer on a busy machine)
+    await wp.waitForFunction(() => location.hash === '' && document.querySelector('#arrivals').hidden, null, { timeout: 8000 }).catch(() => {});
+    await wp.waitForTimeout(300);
     out.wide = await wp.evaluate(() => ({ page: location.pathname.split('/').pop(), hash: location.hash, board: !document.querySelector('#arrivals').hidden, panel: document.body.classList.contains('panel-open') }));
     await wp.goBack();
     await wp.waitForTimeout(600);

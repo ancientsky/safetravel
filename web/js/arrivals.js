@@ -557,7 +557,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
       staleBar.textContent = barText;
       if (stale) staleBar.append(' ', officialLink());
     }
-    // TDX API usage is for whoever runs the site: a quiet footer note (map page), else the status tooltip
+    // TDX API usage is for whoever runs the site: a quiet line at the end of the menu (map page), else the status tooltip
     const q = data.quota;
     const quota = q?.cap_month ? t('arr_quota', { used: q.calls_month ?? 0, cap: q.cap_month }) : '';
     const slot = document.querySelector('[data-arr-quota]');

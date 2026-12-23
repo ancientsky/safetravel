@@ -6,7 +6,7 @@ import {
 import {
   t, countryName, countryAltName, levelShort, badge, fmtNum, wLevelShort, wbadge,
 } from './i18n.js';
-import { showTip, moveTip, hideTip } from './tooltip.js';
+import { showTip, moveTip, hideTip, liesStill, onHeader } from './tooltip.js';
 import { esc, clamp, reducedMotion } from './util.js';
 
 /** Short CDC level text for level 0: "none" only when the levels are trusted (state.js levelsState 'ok', #41 r5). */
@@ -276,8 +276,11 @@ export function createMap({ svgEl, onOpen, getInsets }) {
       .attr('data-iso', (d) => d.id)
       .attr('d', (d) => d._d)
       .attr('role', 'button')
-      .on('pointerenter', (ev, d) => hover(d, ev))
-      .on('pointermove', (ev) => moveTip(ev.clientX, ev.clientY))
+      .on('pointerenter pointermove', (ev, d) => {
+        if (liesStill(ev)) return;
+        if (onHeader(ev)) unhover();
+        else if (hovered === d.id) moveTip(ev.clientX, ev.clientY); else hover(d, ev);
+      })
       .on('pointerleave', () => unhover())
       .on('focus', (ev, d) => {
         const b = ev.target.getBoundingClientRect();
@@ -361,7 +364,9 @@ export function createMap({ svgEl, onOpen, getInsets }) {
     return mofaMode() ? mofa + cdc : cdc + mofa;
   }
 
+  let hovered = null;
   function hover(d, ev) {
+    hovered = d.id;
     const lvl = levelOf(d.id);
     const hl = mofaMode() ? `wl-${warnLevel(d.id)}` : `lvl-${lvl}`;
     hoverOutline.attr('d', d._d).attr('class', `outline hover-outline ${hl}${d.id === 'TW' ? ' home' : ''}`).classed('on', true);
@@ -384,6 +389,7 @@ export function createMap({ svgEl, onOpen, getInsets }) {
     emit('map:hover', d.id);
   }
   function unhover() {
+    hovered = null;
     hoverOutline.classed('on', false);
     hideTip();
     emit('map:hover', null);
