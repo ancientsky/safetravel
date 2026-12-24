@@ -132,7 +132,7 @@ jobs:
         run: |
           test -s web/index.html
           curl -fsS "${BASE_URL}/data/arrivals.json?t=$(date +%s)" -o web/data/arrivals.json && python3 -m json.tool web/data/arrivals.json >/dev/null || rm -f web/data/arrivals.json
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: web
       # GitHub sometimes lists the artifact uploaded a moment ago a few seconds late, and deploy-pages then stops at
