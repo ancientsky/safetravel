@@ -155,7 +155,7 @@ jobs:
       - name: Leave out poster PNGs that no longer match their poster (renewed or expired measure, #63)
         if: steps.guard.outputs.fetch == 'true'
         run: python3 -m pipeline.validate web --prune-exports
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: steps.guard.outputs.fetch == 'true'
         with:
           path: web
