@@ -492,6 +492,30 @@ function mofaCsv(w, now) {
     check('r8 MAC: no warnings.json', col(r, 'mofa_status') === 'unavailable' && col(r, 'mofa_reason') === 'warnings_load_failed' && m.dests.get('HK').source === 'mac' && m.dests.get('HK').mofaUnknown, col(r, 'mofa_status'));
   }
 }
+// #56 r9: the stamps judge the alerts.json on screen, by the same record as the "none" sentences and the CSV. Every
+// record of the table as the file's OWN record, next to a meta.json that says all is well — and the other way round.
+{
+  const Mt = (r, extra = {}) => ({ sources: { alerts: r, epidemics: good() }, ...extra });
+  const doc = (r, full = true) => ({ ...alertsDoc(full, genFor(r)), source: r });
+  for (const [name, r, why] of CASES) {
+    for (const [how, meta, a] of [['own record', Mt(good()), doc(r)], ['own record, empty file', Mt(good()), doc(r, false)], ['meta record', Mt(r), { ...doc(good()), generated_at: genFor(r) }]]) {
+      const s = cdcSourceState(meta, NOW, a);
+      const f = alertsFreshness(meta, a, NOW);
+      check(`r9 stamp ${name} (${how})`, s.failed === !f.trusted && s.failed === !!why && s.future === (f.why === 'future') && s.unverified === (f.why === 'unverified'), JSON.stringify({ s, f }));
+    }
+  }
+  // the older of the levels' and the outbreak news' downloads is still the time shown
+  const older = rec((r) => { r.fetched_at = t8(NOW - 5 * H); r.attempted_at = t8(NOW - 5 * H); });
+  check('r9 stamp: older own record gives the time', isoTime(cdcSourceState(Mt(good()), NOW, doc(older)).at) === NOW - 5 * H, '');
+  check('r9 stamp: older epidemics give the time', isoTime(cdcSourceState({ sources: { alerts: good(), epidemics: older } }, NOW, doc(good())).at) === NOW - 5 * H, '');
+  // a page still showing the previous file when meta.json is already newer: the time of the file on screen
+  const prev = { ...alertsDoc(true, t8(NOW - 5 * H)), source: older };
+  const s = cdcSourceState(Mt(good()), NOW, prev);
+  check('r9 stamp: previous file on screen', !s.failed && isoTime(s.at) === NOW - 5 * H, JSON.stringify(s));
+  check('r9 stamp: levels without any record', cdcSourceState({ sources: { epidemics: good() } }, NOW, alertsDoc(true)).unverified === true, '');
+  check('r9 stamp: no alerts.json at hand = meta.json alone', JSON.stringify(cdcSourceState(Mt(good()), NOW, null)) === JSON.stringify(cdcSourceState(Mt(good()), NOW)) && !cdcSourceState(Mt(good()), NOW).failed, '');
+  check('r9 stamp: listed in meta.degraded', cdcSourceState(Mt(good(), { degraded: ['alerts'] }), NOW, doc(good())).degraded === true, '');
+}
 // the record check on its own: a non-object record never vouches
 check('null record', !cdcRecordCheck(null, NOW).trusted && !cdcRecordCheck(undefined, NOW).trusted, 'trusted');
 

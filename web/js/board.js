@@ -11,6 +11,7 @@ import { startClock } from './hud.js';
 import { createArrivals, dayHm } from './arrivals.js';
 import { autoReload } from './autoreload.js';
 import { poller } from './poll.js';
+import { stampAlerts } from './source-stamp.js';
 
 // js/boot-guard.js: this module and all its imports loaded and linked (no half-updated cache)
 document.documentElement.dataset.booted = '1';
@@ -31,6 +32,7 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 // of …" after a failed check, until the next good check.
 const dstat = { checkedAt: 0, notice: '', noticeAt: 0, checking: false };
 function renderDataBar() {
+  stampAlerts(state.data.alerts); // the warning line judges the same file (#56 r9)
   const bar = $('#board-data');
   if (!bar) return;
   const now = Date.now();

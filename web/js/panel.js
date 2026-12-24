@@ -495,7 +495,7 @@ export function createPanel({ root, map }) {
     return `
       <section class="psec" aria-labelledby="psec-${idx.toLowerCase()}">
         ${secHead(idx, 'panel_sec_advisories', levelsKnown() ? `<span class="count mono">${fmtNum(groups.length)}</span>` : '')}
-        ${cdcStampHtml(state.data.meta, { cls: 'cdc-stamp empty', always: false }) /* #56: reused CDC snapshot */}
+        ${cdcStampHtml(state.data.meta, { cls: 'cdc-stamp empty', always: false, alerts: state.data.alerts }) /* #56: reused CDC snapshot */}
         ${!levelsKnown() ? levelsFailedNote('empty') : list.length ? `<ol class="adv-list">${items}</ol>` : `<p class="empty" data-testid="panel-no-advisory">${esc(noneSentence('panel_no_advisory'))}</p>`}
         ${hidden ? `<button type="button" class="btn show-all-groups">${esc(t('panel_show_all', { n: groups.length }))}</button>` : ''}
       </section>`;

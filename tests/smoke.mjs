@@ -3919,12 +3919,18 @@ async function run(browser) {
     const failed = { ...real, generated_at: now, sources: { ...real.sources, alerts: src(false, old), epidemics: src(false, old) } };
     const fine = { ...real, generated_at: now, sources: { ...real.sources, alerts: src(true, now), epidemics: src(true, now) } };
     const out = {};
-    for (const lang of ['zh', 'en', 'ok']) {
-      const meta = lang === 'ok' ? fine : failed;
+    // 'ok': the alerts.json of the same publish as meta.json; 'behind': meta.json is newer than the file on screen (the
+    // real one on disk) → the time of that file's own download, never meta.json's (#56 r9)
+    const disk = JSON.parse(readFileSync(new URL('../web/data/alerts.json', import.meta.url), 'utf8'));
+    const t6 = new Date(Date.now() - 6 * 3600e3).toISOString();
+    const own = (at) => ({ ...disk, generated_at: at, source: { fetched_at: at, attempted_at: at, ok: true, degraded: false } });
+    for (const lang of ['zh', 'en', 'ok', 'behind']) {
+      const meta = lang === 'ok' || lang === 'behind' ? fine : failed;
       const pf = await context.newPage();
       const errs = [];
       pf.on('pageerror', (e) => errs.push(e.message));
       await pf.route('**/data/meta.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(meta) }));
+      if (meta === fine) await pf.route('**/data/alerts.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(own(lang === 'ok' ? now : t6)) }));
       await pf.goto(new URL(`?lang=${lang === 'en' ? 'en' : 'zh'}`, BASE_URL).href, { waitUntil: 'load' });
       await pf.waitForFunction(() => document.querySelector('#freshness')?.dataset.cdc, null, { timeout: 15000 });
       out[lang] = await pf.$eval('#freshness', (n) => ({ cls: n.className, text: n.textContent.trim(), title: n.title, cdc: n.dataset.cdc }));
@@ -3937,6 +3943,7 @@ async function run(browser) {
     assert(zh.title.startsWith('疾管署資料更新失敗，顯示') && zh.title.endsWith('的資料'), `zh title "${zh.title}"`);
     assert(en.title.startsWith('Taiwan CDC data could not be refreshed; showing data from') && /2 Jan/.test(en.title), `en title "${en.title}"`);
     assert(out.ok.cdc === 'ok' && /fresh-live/.test(out.ok.cls), `fresh download ${JSON.stringify(out.ok)}`);
+    assert(out.behind.cdc === 'ok' && /fresh-ok/.test(out.behind.cls) && /6 小時前/.test(out.behind.text), `meta.json newer than the file ${JSON.stringify(out.behind)}`);
     return `${zh.text} | ${en.text}`;
   });
 

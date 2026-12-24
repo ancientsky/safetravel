@@ -28,6 +28,7 @@ const root = document.documentElement;
 
 const app = {
   model: buildModel({}),
+  alerts: null,     // a valid data/alerts.json, for the stamp
   meta: null,       // data/meta.json (CDC download state, #56); null when it did not load
   tab: 'mofa',
   map: null,
@@ -99,7 +100,7 @@ function notice(key) {
 function renderStamps() {
   const W = app.model.warnings;
   // CDC: the last successful download from meta.json, not when alerts.json was re-exported (#56)
-  const cdc = cdcSourceState(app.meta);
+  const cdc = cdcSourceState(app.meta, Date.now(), app.alerts); // app.alerts: also a valid file the model does not use (empty, unvouched)
   const cdcAt = cdc ? fmtStamp(cdc.at) : ''; // unknown stays "unknown", never alerts.json's export time
   const items = [
     [t('stamp_mofa'), W ? fmtStamp(W.sources?.mofa?.fetched_at) : ''], // unknown stays unknown, never the export time (#56)
@@ -354,6 +355,7 @@ async function main() {
   // … and an empty one that the download record does not vouch for (reused after a failed update, never downloaded,
   // no record) is no evidence of "no notices": CDC levels unknown too (#41 r4, util.js alertsUsable)
   const alerts = alertsUsable(app.meta, val(a)) ? val(a) : null;
+  app.alerts = alertsShapeOk(val(a)) ? val(a) : null; // for the stamp (#56 r9)
   if (!warnings) { console.warn('trip: warnings.json unavailable', w.reason); notice('notice_no_warnings'); }
   if (!alerts) { console.warn('trip: alerts.json unavailable', a.reason || 'malformed'); notice('notice_no_alerts'); }
   if (!warnings && !alerts) notice('notice_failed');

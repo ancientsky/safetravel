@@ -239,11 +239,19 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined' && !window.
  * that does not confirm a successful download (ok not the boolean true, unreadable times), `attempted` = the latest
  * attempt (null when unknown). null for a meta.json written before these fields existed (no `ok` in any record); once
  * one record has `ok`, every record is judged (a record without it does not confirm its download).
+ * `alerts` = the alerts.json on screen, when the caller has it (#56 r9): the levels are then judged by the record that
+ * describes that file (alertsRecord), like every "none" on the page and the CSV, so a stamp never shows a plain time
+ * for levels the same page calls unconfirmed.
  */
-export function cdcSourceState(meta, now = Date.now()) {
-  const keys = ['alerts', 'epidemics'].filter((k) => isObj(meta?.sources?.[k]));
-  if (!keys.some((k) => 'ok' in meta.sources[k])) return null; // a meta.json from before the download state
-  const checks = keys.map((k) => cdcRecordCheck(meta.sources[k], now, degradedLists(meta, k)));
+export function cdcSourceState(meta, now = Date.now(), alerts = null) {
+  const has = (k) => isObj(meta?.sources?.[k]);
+  if (!['alerts', 'epidemics'].some((k) => has(k) && 'ok' in meta.sources[k])) return null; // a meta.json from before the download state
+  const checks = [];
+  if (isObj(alerts)) {
+    const { s, listed, fits } = alertsRecord(meta, alerts, now);
+    checks.push(cdcRecordCheck(s, now, listed, fits));
+  } else if (has('alerts')) checks.push(cdcRecordCheck(meta.sources.alerts, now, degradedLists(meta, 'alerts')));
+  if (has('epidemics')) checks.push(cdcRecordCheck(meta.sources.epidemics, now, degradedLists(meta, 'epidemics')));
   const known = checks.map((c) => c.at).filter(Number.isFinite);
   const at = known.length === checks.length ? new Date(Math.min(...known)).toISOString() : null;
   const lastFailed = checks.some((c) => c.failed);

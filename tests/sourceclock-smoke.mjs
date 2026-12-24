@@ -27,7 +27,7 @@ const META = {
 const genHm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(GEN));
 
 const b = await chromium.launch();
-async function open(path, meta, vp) {
+async function open(path, meta, vp, own = null, empty = false) {
   const ctx = await b.newContext({ viewport: vp, isMobile: vp.width < 500, hasTouch: vp.width < 500, timezoneId: 'Asia/Taipei' });
   const pg = await ctx.newPage();
   const errs = [];
@@ -40,6 +40,8 @@ async function open(path, meta, vp) {
     const res = await r.fetch();
     const a = await res.json();
     delete a.source;
+    if (own) a.source = own; // #56 r9: the file's own record
+    if (empty) { a.countries = {}; a.country_count = 0; }
     a.generated_at = new Date().toISOString().replace(/\.\d+Z$/, '+00:00');
     await r.fulfill({ response: res, json: a });
   });
@@ -118,6 +120,42 @@ for (const lang of ['zh', 'en']) {
   const s = await stampText(pg);
   ok(s.text.startsWith('Showing Taiwan CDC data from 12/18 21:17'), `language toggle re-words the stamp: ${s.text}`);
   await ctx.close();
+}
+// #56 r9: meta.json says all is well, the record inside alerts.json does not (a half-copied mirror, a damaged file).
+// The stamp judges the file on screen, on every page — it used to read meta.json only and show a plain, current time
+{
+  const T = '2026-12-18T21:17:00+08:00';
+  const OWN = {
+    degraded: { fetched_at: T, attempted_at: GEN, ok: false, degraded: true, error: 'download_failed' },
+    unverified: { fetched_at: GEN, attempted_at: GEN, ok: 'true', degraded: false },
+  };
+  const re = {
+    degraded: { zh: /沿用 12\/18 21:17|更新失敗/, en: /12\/18 21:17.*latest update failed|update failed|could not/i },
+    unverified: { zh: /無法確認/, en: /Cannot confirm|unconfirmed/i },
+  };
+  const phone = { width: 390, height: 844 };
+  for (const [state, own] of Object.entries(OWN)) for (const lang of ['zh', 'en']) {
+    const q = `?lang=${lang}`;
+    for (const path of [`m.html${q}&role=public`, `arrivals.html${q}`]) {
+      const { pg, ctx, errs } = await open(path, META.ok, phone, own);
+      await pg.waitForFunction((s) => document.querySelector('[data-cdc-stamp]')?.dataset.state === s, state, { timeout: 15000 }).catch(() => {});
+      const s = await stampText(pg);
+      ok(s.state === state && s.vis && s.role === 'status' && re[state][lang].test(s.text) && !errs.length, `r9 ${lang} ${path.split('?')[0]} own record ${state}: ${s.state} / ${s.text} ${errs[0] || ''}`);
+      await ctx.close();
+    }
+    for (const empty of [false, true]) {
+      const { pg, ctx } = await open(`trip.html${q}`, META.ok, phone, own, empty);
+      const s = await pg.locator('[data-testid="stamp-cdc-failed"]').textContent({ timeout: 15000 }).catch(() => '(no warning)');
+      ok(re[state][lang].test(s), `r9 ${lang} trip.html own record ${state}${empty ? ', empty file' : ''}: ${s}`);
+      await ctx.close();
+    }
+    const { pg, ctx, errs } = await open(`${q}#/country/JP`, META.ok, phone, own);
+    await pg.waitForFunction((s) => document.querySelector('#freshness')?.dataset.state === s, state, { timeout: 20000 }).catch(() => {});
+    const pill = await pg.$eval('#freshness', (n) => ({ state: n.dataset.state, text: n.textContent.trim() }));
+    const ps = await pg.locator('#panel [data-testid="cdc-stamp"]').first().textContent({ timeout: 20000 }).catch(() => '(no warning)');
+    ok(pill.state === state && re[state][lang].test(ps) && !errs.length, `r9 ${lang} map own record ${state}: ${pill.state} ${pill.text} / ${ps} ${errs[0] || ''}`);
+    await ctx.close();
+  }
 }
 await b.close();
 console.log(`sourceclock smoke: ${fails ? `FAILED ${fails}` : 'all passed'}`);

@@ -143,7 +143,7 @@ export function buildModel({ warnings, alerts, countries, meta, state = {}, now 
   }
   const list = [...dests.values()].filter((d) => d.listed);
   // the source's own download time only: unknown stays '' (alerts.json's export time is not a CDC time, #56)
-  const cdcTime = obj(alerts) ? (cdcSourceState(meta)?.at || '') : '';
+  const cdcTime = obj(alerts) ? (cdcSourceState(meta, now, alerts)?.at || '') : '';
   // meta + state: for the research CSV (trip-csv.js): source clocks and why a file is missing (#46)
   return { dests, list, warnings: obj(warnings), alerts: obj(alerts), cdcTime, meta: obj(meta), state, cdcAbsence: absence, mofaAbsence: mofaGone };
 }

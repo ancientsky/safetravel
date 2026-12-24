@@ -306,11 +306,12 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   `generated_at` only when meta has no `sources.alerts`; 「資料時間不明」 otherwise), the last check, and a button that
   calls `checkNow()`. Notices: `m_data_applied`, `m_data_current`, and `m_data_check_failed`, which stays until a check
   succeeds. `js/source-stamp.js` fills every `[data-cdc-stamp]` (top of `#m-main` on m.html, right under the data line;
-  arrivals.html header) from `util.cdcSourceState(meta)`: ok `cdc_stamp_ok`, reused `cdc_stamp_reused` /
+  arrivals.html header) from `util.cdcSourceState(meta, now, alerts)` (the page hands over its alerts.json with
+  `stampAlerts()` in `renderDataBar()`; the map pill, the country panel and trip.html pass theirs as an argument, #56 r9): ok `cdc_stamp_ok`, reused `cdc_stamp_reused` /
   `cdc_stamp_never`, over 26 h `cdc_stamp_stale`, unknown `cdc_stamp_unknown`; non-ok states get `role="status"` and
   the warning colour. Both pages use `data-cdc-stamp="warn"`: the element stays `hidden` while the state is ok,
   because the data line already shows the normal time (one CDC time per page). It re-reads
-  meta.json about every 5 min and follows the language toggle; the map panel shows `cdcStampHtml(meta, {always:false})`
+  meta.json about every 5 min and follows the language toggle; the map panel shows `cdcStampHtml(meta, {always:false, alerts})`
   (only when not ok). Test: `tests/sourceclock-smoke.mjs`.
 - **Outbreak route watch standing** (#51, `js/watch.js` `standing()`): a set is drawn only when `status` is confirmed,
   `reviewed_by` is set, `reviewed_on` ≤ today (Taipei) and today ≤ `review_by`; otherwise `unreviewed`, `unconfirmed`

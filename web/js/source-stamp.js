@@ -1,7 +1,9 @@
 // Taiwan CDC data stamp (#56): when the advisory data on screen was last downloaded from CDC, and a plain warning
 // when the latest update failed so an older snapshot is shown ("沿用 12/18 21:17 的疾管署資料（最近一次更新失敗）").
 // It reads meta.json sources.alerts / sources.epidemics (fetched_at = last successful download, ok, degraded), never
-// meta.json generated_at (the publish time): an unknown time stays unknown.
+// meta.json generated_at (the publish time): an unknown time stays unknown. A page that has alerts.json passes it on
+// (stampAlerts(), or the `alerts` argument): the levels are then judged by the record that describes that file
+// (util.js cdcSourceState, #56 r9), so the stamp and the page's "none" sentences never disagree.
 //
 // Pages put <p data-cdc-stamp> where the stamp belongs and load this module; it fills every such element, follows the
 // language toggle, and re-reads meta.json about every 5 minutes (jittered, backing off on errors: js/poll.js).
@@ -23,8 +25,8 @@ export function mdhm(iso) {
 }
 
 /** {state: 'ok' | 'stale' | 'degraded' | 'future' | 'unverified' | 'unknown', text, at} for a meta.json (or null when it could not be read). */
-export function cdcStamp(meta, now = Date.now()) {
-  const s = cdcSourceState(meta, now);
+export function cdcStamp(meta, now = Date.now(), alerts = null) {
+  const s = cdcSourceState(meta, now, alerts);
   if (!s) return { state: 'unknown', text: t('cdc_stamp_unknown'), at: null };
   const time = mdhm(s.at);
   const failed = s.lastFailed || s.degraded;
@@ -39,8 +41,8 @@ export function cdcStamp(meta, now = Date.now()) {
 }
 
 /** The stamp as a paragraph; a warning (role=status) unless the data is current. */
-export function cdcStampHtml(meta, { cls = 'cdc-stamp', always = true } = {}) {
-  const st = cdcStamp(meta);
+export function cdcStampHtml(meta, { cls = 'cdc-stamp', always = true, alerts = null } = {}) {
+  const st = cdcStamp(meta, Date.now(), alerts);
   if (!always && st.state === 'ok') return '';
   const warn = st.state !== 'ok';
   return `<p class="${esc(cls)}${warn ? ' is-degraded' : ''}"${warn ? ' role="status"' : ''} data-testid="cdc-stamp" data-state="${st.state}">${esc(st.text)}</p>`;
@@ -48,9 +50,16 @@ export function cdcStampHtml(meta, { cls = 'cdc-stamp', always = true } = {}) {
 
 let meta = null;
 let loaded = false;
+let levels = null; // the page's alerts.json (null: none yet, or not usable)
+/** The page's alerts.json, on every load of it; the stamps are repainted only when it is another file. */
+export function stampAlerts(alerts) {
+  if (alerts === levels) return;
+  levels = alerts;
+  paint();
+}
 function paint() {
   for (const el of document.querySelectorAll('[data-cdc-stamp]')) {
-    const st = loaded ? cdcStamp(meta) : null;
+    const st = loaded ? cdcStamp(meta, Date.now(), levels) : null;
     if (!st) continue;
     el.textContent = st.text;
     el.dataset.state = st.state;

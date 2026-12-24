@@ -123,7 +123,7 @@ function countUp(node) {
 }
 
 export function renderFreshness(node) {
-  const cdc = cdcSourceState(state.data.meta);
+  const cdc = cdcSourceState(state.data.meta, Date.now(), state.data.alerts);
   // the CDC download time when meta.json has it (a re-export of an old snapshot must not look fresh); an older meta.json
   // without the download state: its fetched_at if any, never the publish time (#56)
   // (a time that is not a real moment is no time: util.js isoTime, #46 r7)

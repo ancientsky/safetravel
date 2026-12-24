@@ -56,7 +56,10 @@ Country keys are **ISO 3166-1 alpha-2, upper case**.
   freshness pill, trip.js "CDC data" stamp, `js/source-stamp.js`, the quick-check and board data line) use the older of
   the two CDC `fetched_at` and treat the CDC data as stale when `ok` is false or it is 26 h old or more
   (`util.ALERTS_STALE_HOURS`), and as reused ("沿用 M/D HH:MM 的疾管署資料（最近一次更新失敗）") when `ok` is false or
-  `degraded` is true. An unknown time stays unknown: the stamp never falls back to `generated_at`. Every record is
+  `degraded` is true. An unknown time stays unknown: the stamp never falls back to `generated_at`. The levels are judged
+  by the record that describes the `alerts.json` on screen (`util.alertsRecord`: `sources.alerts` or the file's own
+  `source`, whichever vouches for less when they differ), so a stamp never shows a plain time for levels the same page
+  calls unconfirmed (#56 r9). Every record is
   judged by `util.cdcRecordCheck` (#41 r5): only `ok` = the boolean `true` confirms a download (missing, `null`,
   `"true"`, `1` do not); `degraded`, when present, must be a boolean; `fetched_at` / `attempted_at` must be full ISO
   times with an offset (a date alone, a number or anything before 2016 is no download time), not later than the
