@@ -21,7 +21,7 @@ import {
 } from './places.js';
 import { bindTextSize, TEXT_SIZES } from './textsize.js';
 import {
-  bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm, boardPageHref, officialFlightsUrl, boardDiseases,
+  bestTime, flightKey, inCheckpoints, arrivalsStale, isCancelled, dayHm, boardPageHref, officialFlightsUrl, boardDiseases, beltOf,
 } from './arrivals.js';
 import { autoReload } from './autoreload.js';
 import { poller } from './poll.js';
@@ -341,7 +341,7 @@ function flightRow(f, now, dis = true) {
   const rel = st === 'cancelled' ? t('arr_status_cancelled') : mins >= 0 && st !== 'arrived' ? t('arr_in', { n: mins }) : t('arr_ago', { n: -mins });
   const city = (isEn() ? f.from_en : f.from_zh) || f.from_en || f.from || '';
   const gate = String(f.gate || '').trim();
-  const belt = st !== 'cancelled' && typeof f.carousel === 'string' && /^[0-9A-Z-]{1,4}$/.test(f.carousel) ? f.carousel : '';
+  const belt = beltOf(f);
   const dz = dis && iso && levelsKnown() ? boardDiseases(iso) : [];
   return `<li class="f-row lvl-${iso ? levelOf(iso) : 0} st-${st}${f.id === app.hotFlight ? ' is-hit' : ''}"${iso ? ` data-iso="${esc(iso)}"` : ''} data-fid="${esc(f.id)}" tabindex="0" role="button">
       <span class="f-time"><b class="mono">${esc(hm(tm))}</b><small>${esc(rel)}</small></span>
@@ -351,7 +351,7 @@ function flightRow(f, now, dis = true) {
         ${dz.length ? `<span class="f-dis" data-testid="f-dis">${dz.map((g) => `<span class="f-dz lvl-${levelNum(g.level)}"><i class="dot lvl-${levelNum(g.level)}" aria-hidden="true"></i>${esc(diseaseName(g.disease))}</span>`).join('')}</span>` : ''}
       </span>
       <span class="f-gate"><b class="mono">${esc(gate || t('arr_gate_tbd'))}</b>${f.terminal ? esc(t('arr_terminal', { term: f.terminal })) : ''}${f.checkpoint ? ` · ${esc(f.checkpoint)}` : ''}${
-        belt ? `<br>${esc(t('arr_carousel'))} ${esc(belt)}` : ''}<br><span class="f-st st-${st}">${esc(statusText(f))}</span></span>
+        belt ? `<br><span class="f-belt${belt.tbd ? ' is-tbd' : ''}">${esc(t('arr_carousel'))} ${esc(belt.tbd ? t('arr_carousel_tbd') : belt.no)}</span>` : ''}<br><span class="f-st st-${st}">${esc(statusText(f))}</span></span>
     </li>`;
 }
 

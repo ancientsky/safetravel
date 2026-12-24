@@ -1408,6 +1408,7 @@ body.arr-open .flights-canvas { opacity: .35; }
 .arr-gate > span.mono { font-size: var(--af-1); color: var(--fg-mute); }
 .arr-belt { display: inline-flex; align-items: baseline; gap: 4px; font-size: var(--af-1); color: var(--fg-dim); white-space: nowrap; }
 .arr-belt-n { font-size: var(--af-2); font-weight: 700; color: var(--fg); }
+.arr-belt.is-tbd .arr-belt-n { font-size: var(--af-1); font-weight: 400; color: var(--fg-mute); } /* the source has none yet */
 .arr-st { font-size: var(--af-1); color: var(--fg-mute); white-space: nowrap; } /* on time, early, arrived: plain; only what changed is marked */
 .arr-st.st-delayed, .arr-st.st-changed, .arr-st.st-cancelled { padding: 0 7px; font-weight: 700; border-radius: var(--r-s); }
 .arr-st.st-delayed, .arr-st.st-changed { color: color-mix(in srgb, var(--warn-text) 88%, var(--fg)); background: color-mix(in srgb, var(--lvl2) 18%, transparent); }
@@ -2069,7 +2070,7 @@ body.panel-open .wx-bar { transform: translateX(calc(-1 * (var(--panel-w) + var(
   .is-standalone .arr-gate { display: contents; }
   .is-standalone .arr-gate > * { justify-self: start; }
   .is-standalone .arr-belt-k { display: none; }
-  .is-standalone .arr-belt-n { font-size: var(--af-3); }
+  .is-standalone .arr-belt:not(.is-tbd) .arr-belt-n { font-size: var(--af-3); }
   .is-standalone .arr-st { grid-column: 6; }
 }
 @media (max-width: 760px) {

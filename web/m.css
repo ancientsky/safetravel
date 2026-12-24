@@ -219,6 +219,8 @@ button { font: inherit; color: inherit; }
 .f-dz.lvl-3 { color: var(--lvl3); border-color: color-mix(in srgb, var(--lvl3) 60%, transparent); }
 .f-gate { text-align: right; font-size: .86em; color: var(--fg-dim); }
 .f-gate b { display: block; font-size: 1.25em; color: var(--fg); }
+.f-belt { white-space: nowrap; }
+.f-belt.is-tbd { color: var(--fg-mute); }
 .f-st { display: inline-block; margin-top: 2px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 6px; font-size: .8em; }
 .f-st.st-delayed, .f-st.st-changed { color: var(--lvl2); border-color: var(--lvl2); }
 .f-st.st-cancelled { color: var(--lvl3); border-color: var(--lvl3); }

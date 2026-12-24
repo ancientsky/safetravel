@@ -138,7 +138,9 @@ Rules:
 - `carousel` (optional; files published before it existed lack it): baggage-claim carousel from TDX `BaggageClaim`
   (operating row first, else a codeshare row), whitespace removed, `[0-9A-Z-]{1,4}` (e.g. `"04"`), else `""`.
   TPE assigns it before landing for (nearly) every passenger arrival (T1 01–07, T2 01–08); no extra API call.
-  The board shows it under the gate (not for cancelled flights). `www.taoyuan-airport.com`'s own flight API is not
+  The board and the quick check show it under the gate (`arrivals.js` `beltOf()`; not for cancelled flights). An empty
+  value on a TPE flight reads 「轉盤 未公布」 / "Belt TBA": TDX leaves 0–3 of about 1,000 flights blank, mostly extra or
+  retimed ones, and fills them in later. The other airports' rows never carry `BaggageClaim`, so nothing is shown there. `www.taoyuan-airport.com`'s own flight API is not
   used: it sits behind a Cloudflare challenge that blocks GitHub Actions (see ARCHITECTURE.md).
 - Times: TDX local times + `+08:00`; missing → `null`. `scheduled` is always present. Every time in the file (`generated_at`,
   `tdx_updated`, `window`, the flight times) is a real moment (DATA_CONTRACT.md Times, #46 r7): 24:00, 02-30 or an

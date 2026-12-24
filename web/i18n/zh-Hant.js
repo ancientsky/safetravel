@@ -271,6 +271,8 @@ export default {
   arr_col_terminal: '航廈',
   arr_col_status: '狀態',
   arr_carousel_title: ({ n }) => `行李轉盤 ${n}`,
+  arr_carousel_tbd: '未公布',
+  arr_carousel_tbd_title: '航班資料來源尚未提供這班的行李轉盤，請看機場現場顯示；補上後會自動顯示',
   arr_terminal: ({ term }) => `T${term}`,
   arr_count: ({ up, past }) => `即將 ${up} · 已抵達 ${past}`,
   arr_risk: ({ n }) => `來自 L2+ 地區 ${n} 班 · 只看這些`,

@@ -99,6 +99,18 @@ export function inCheckpoints(f, cps, checkpoints) {
 export const bestTime = (f) => ts(f.status === 'cancelled' ? f.scheduled : (f.actual || f.estimated || f.scheduled));
 /** A cancelled flight never arrives: it is kept out of "arriving", the level 2+ counts and any countdown. */
 export const isCancelled = (f) => f?.status === 'cancelled';
+/** The airports whose flight data names baggage carousels (TDX BaggageClaim): Taoyuan only; the others never do. */
+const BELT_AIRPORTS = new Set(['TPE']);
+/**
+ * Baggage-claim carousel of a flight (assigned before landing): { no } with its number; { no: '', tbd: true } when the
+ * airport publishes carousels but the source has none for this flight yet (「轉盤 未公布」: not a fault of the board);
+ * null = nothing to say: a cancelled flight, another airport, or a file from before the field existed.
+ */
+export function beltOf(f) {
+  if (isCancelled(f) || typeof f?.carousel !== 'string') return null;
+  if (/^[0-9A-Z-]{1,4}$/.test(f.carousel)) return { no: f.carousel, tbd: false };
+  return BELT_AIRPORTS.has(f.airport) ? { no: '', tbd: true } : null;
+}
 
 /**
  * Freshness rule for arrivals.json, shared by the board (map page and arrivals.html) and every m.html view (#42):
@@ -591,8 +603,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
     const cs = Array.isArray(f.codeshares) ? f.codeshares : [];
     const dis = diseasesFor(iso);
     const gate = (f.gate || '').trim();
-    // baggage-claim carousel (TDX BaggageClaim, assigned before landing); meaningless for a cancelled flight
-    const belt = st !== 'cancelled' && typeof f.carousel === 'string' && /^[0-9A-Z-]{1,4}$/.test(f.carousel) ? f.carousel : '';
+    const belt = beltOf(f);
     const statusText = st === 'other' ? ((isEn() ? f.status_en : f.status_zh) || t('arr_status_other')) : t(`arr_status_${st}`);
     const lvlBadge = lvl >= 2 ? badge(lvl, levelShort(lvl), 'badge-sm') : lvl === 1 ? `<span class="arr-l1 mono" title="${esc(levelShort(1))}"><i class="dot lvl-1"></i>L1</span>` : '';
     return `<li class="arr-row lvl-${lvl} st-${st}${f.id === hotId ? ' is-hot' : ''}" data-id="${esc(f.id)}">
@@ -608,7 +619,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
         <span class="arr-gate${gate ? '' : ' is-tbd'}"${gate ? '' : ` title="${esc(t('arr_gate_tbd_title'))}"`}>
           <b class="mono">${esc(gate || t('arr_gate_tbd'))}</b>
           <span class="mono">${f.terminal ? esc(t('arr_terminal', { term: f.terminal })) : ''}${f.checkpoint && cfg.cps.length !== 1 ? ` · ${esc(f.checkpoint)}` : ''}</span>
-          ${belt ? `<span class="arr-belt" title="${esc(t('arr_carousel_title', { n: belt }))}"><span class="arr-belt-k">${esc(t('arr_carousel'))}</span><span class="arr-belt-n mono">${esc(belt)}</span></span>` : ''}
+          ${belt ? `<span class="arr-belt${belt.tbd ? ' is-tbd' : ''}" title="${esc(belt.tbd ? t('arr_carousel_tbd_title') : t('arr_carousel_title', { n: belt.no }))}"><span class="arr-belt-k">${esc(t('arr_carousel'))}</span><span class="arr-belt-n${belt.tbd ? '' : ' mono'}">${esc(belt.tbd ? t('arr_carousel_tbd') : belt.no)}</span></span>` : ''}
           <span class="arr-st st-${st}">${esc(statusText)}</span>
         </span>
       </button>

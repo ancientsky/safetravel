@@ -274,6 +274,8 @@ export default {
   arr_col_terminal: 'Terminal',
   arr_col_status: 'Status',
   arr_carousel_title: ({ n }) => `Baggage carousel ${n}`,
+  arr_carousel_tbd: 'TBA',
+  arr_carousel_tbd_title: 'The flight data source has not given a baggage carousel for this flight yet; check the screens at the airport. It appears here once published',
   arr_terminal: ({ term }) => `T${term}`,
   arr_count: ({ up, past }) => `${up} arriving · ${past} arrived`,
   arr_risk: ({ n }) => `${n} from L2+ areas · show only these`,

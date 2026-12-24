@@ -1460,6 +1460,56 @@ async function run(browser) {
     return 'all formats find JK 202 (other checkpoint), codeshare and −90 min flights found, Esc restores';
   });
 
+  await check('arrivals: a Taoyuan flight without a baggage carousel says so; other airports, cancelled flights and old files show none', async () => {
+    const now = Date.now();
+    const iso = (min) => new Date(now + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';
+    const fl = (id, airport, carousel, over = {}) => ({
+      id, airport, flight: `JX ${id}`, airline: 'JX', codeshares: [], from: 'CGK', from_zh: '雅加達', from_en: 'Jakarta', country: 'ID', lat: -6.13, lon: 106.66,
+      terminal: '2', gate: 'D10', checkpoint: airport === 'TPE' ? 'D' : null, apron: '', ...(carousel === undefined ? {} : { carousel }), scheduled: iso(20), estimated: iso(20), actual: null,
+      status: 'on_time', status_zh: '準時', status_en: 'ON TIME', aircraft: 'A321-252', ...over,
+    });
+    const cps = [{ id: 'A', terminal: '1' }, { id: 'B', terminal: '1' }, { id: 'C', terminal: '2' }, { id: 'D', terminal: '2' }];
+    const doc = {
+      generated_at: iso(0), source: 'tdx', endpoint: 'test', tdx_updated: iso(0), window: { from: iso(-120), to: iso(240) }, refresh_minutes: { day: 10, night: 30 }, quota: {},
+      airports: { TPE: { name_zh: '桃園', name_en: 'Taoyuan', lat: 25.08, lon: 121.23, flights: 4, checkpoints: cps }, KHH: { name_zh: '高雄', name_en: 'Kaohsiung', lat: 22.57, lon: 120.35, flights: 1, checkpoints: [] } },
+      flights: [fl('1', 'TPE', ''), fl('2', 'TPE', '05'), fl('3', 'TPE', '', { status: 'cancelled', status_zh: '取消', status_en: 'CANCELLED' }), fl('4', 'TPE', undefined), fl('5', 'KHH', '')],
+    };
+    const run = async (path, w, h, row, belt) => {
+      const pr = await context.newPage();
+      const errs = [];
+      pr.on('pageerror', (e) => errs.push(e.message));
+      await pr.setViewportSize({ width: w, height: h });
+      await pr.route('**/data/arrivals.json*', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(doc) }));
+      await pr.goto(`${BASE_URL}${path}`, { waitUntil: 'load' });
+      await pr.waitForSelector(row, { timeout: 30000 });
+      const out = await pr.$$eval(row, (ls, b) => Object.fromEntries(ls.map((l) => {
+        const e = l.querySelector(b);
+        const r = e?.getBoundingClientRect();
+        const st = l.querySelector('.arr-st, .f-st').getBoundingClientRect();
+        const cut = !!r && (r.right > l.getBoundingClientRect().right + 1 || (r.right > st.left + 1 && r.bottom > st.top + 1 && r.top < st.bottom - 1));
+        return [(l.dataset.id || l.dataset.fid), e ? { text: e.innerText.replace(/\s+/g, ' ').trim(), tbd: e.classList.contains('is-tbd'), cut } : null];
+      })), belt);
+      await pr.close();
+      assert(!errs.length, errs[0]);
+      return out;
+    };
+    const B = ['.arr-row', '.arr-belt'];
+    const F = ['#view-flights .f-row', '.f-belt'];
+    const [zh, en, wideZh, wideEn, khh, mZh, mEn] = await Promise.all([
+      run('?arr=TPE&lang=zh', 1440, 900, ...B), run('?arr=TPE&lang=en', 1440, 900, ...B),
+      run('arrivals.html?arr=TPE&lang=zh', 1920, 1080, ...B), run('arrivals.html?arr=TPE&lang=en', 1920, 1080, ...B), run('arrivals.html?arr=KHH&lang=zh', 1280, 800, ...B),
+      run('m.html?role=officer&lang=zh#/flights', 390, 844, ...F), run('m.html?role=officer&lang=en#/flights', 390, 844, ...F),
+    ]);
+    const s = JSON.stringify;
+    for (const [k, r, word] of [['map zh', zh, '未公布'], ['map en', en, 'TBA'], ['board zh', wideZh, '未公布'], ['board en', wideEn, 'TBA'], ['quick zh', mZh, '未公布'], ['quick en', mEn, 'TBA']]) {
+      assert(r['1']?.tbd && r['1'].text.endsWith(word) && !r['1'].cut, `${k}: blank carousel ${s(r)}`);
+      assert(r['2'] && !r['2'].tbd && /05$/.test(r['2'].text) && !r['2'].cut, `${k}: carousel 05 ${s(r)}`);
+      assert(!r['3'] && !r['4'], `${k}: cancelled / no field ${s(r)}`);
+    }
+    assert('5' in khh && khh['5'] === null, `Kaohsiung ${s(khh)}`);
+    return `${zh['1'].text} | ${en['1'].text} | quick check ${mZh['1'].text}`;
+  });
+
   await check('arrivals board: disease chips ordered L3 → L2 → L1, a third chip only when the row has room', async () => {
     const now = Date.now();
     const iso = (min) => new Date(now + min * 60000 + 8 * 3600000).toISOString().slice(0, 16) + '+08:00';
@@ -1897,7 +1947,8 @@ async function run(browser) {
     await pm.setViewportSize({ width: 320, height: 640 });
     await pm.goto(new URL('m.html?role=public#/c/VN', BASE_URL).href, { waitUntil: 'load' });
     await pm.waitForSelector('[data-testid="country-card"] .n-item', { timeout: 10000 });
-    await pm.locator('[data-testid="country-card"] .n-item').first().scrollIntoViewIfNeeded();
+    // found and scrolled to in one step: the card is drawn again as its later files arrive, so a handle on an item can go stale
+    await pm.evaluate(() => document.querySelector('[data-testid="country-card"] .n-item')?.scrollIntoView({ block: 'nearest' }));
     await settled();
     const vn320 = await mItems();
     await pm.goto(new URL('trip.html?lang=en#VN', BASE_URL).href, { waitUntil: 'load' });
