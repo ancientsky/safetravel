@@ -644,7 +644,8 @@
   "登革熱、屈公病、瘧疾": "Dengue fever, Chikungunya, Malaria",
   "全境且全年有感染風險，以熱帶瘧(惡性瘧)為主。": "There is a risk of infection throughout the country all year round, mainly falciparum (malignant) malaria.",
   "登革熱、瘧疾、茲卡病毒感染症、屈公病": "Dengue fever, Malaria, Zika virus infection, Chikungunya",
-  "登革熱、瘧疾、利什曼原蟲、茲卡病毒感染症、屈公病": "Dengue fever, Malaria, Leishmaniasis, Zika virus infection, Chikungunya"
+  "登革熱、瘧疾、利什曼原蟲、茲卡病毒感染症、屈公病": "Dengue fever, Malaria, Leishmaniasis, Zika virus infection, Chikungunya",
+  "狂犬病、新型A型流感(近5年禽鳥有檢出H5N1、H7N9病毒，且均有人類感染個案)、中東呼吸症候群冠狀病毒感染症": "Rabies, Novel influenza A (H5N1 and H7N9 found in birds in the past 5 years, both with human cases), MERS-CoV infection"
  },
  "labels": {
   "行前諮詢原主治醫師、確認健康狀況": "Consult your regular doctor and confirm your health before travelling",
