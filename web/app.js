@@ -8,6 +8,7 @@ import { $, esc, debounce, storageGet, storageSet, parseDay, todayTaipei, urlLan
 import { toast } from './js/toast.js';
 import { bindTextSize } from './js/textsize.js';
 import { startRefresh } from './js/refresh.js';
+import { watchFrames } from './js/fx-watch.js';
 import { createSound } from './js/sound.js';
 import { initTooltip } from './js/tooltip.js';
 import { createMap } from './js/map.js';
@@ -856,6 +857,7 @@ async function main() {
   setInterval(() => renderFreshness($('#freshness')), 60000);
 
   // Unattended kiosk use: pick up newly published data (reloads at a quiet moment).
+  window.__safetravel.fxWatch = watchFrames();
   window.__safetravel.refresh = startRefresh({ generatedAt: state.data.meta?.generated_at });
 
   // ---- lazy: epidemics digest (~5 MB) ----

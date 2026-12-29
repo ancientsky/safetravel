@@ -344,7 +344,7 @@ map). Data and refresh: `docs/TRAVELMED.md`.
 - **Chinese type** is set solid: no letter spacing on Chinese labels and a narrower space in the figure font, both only
   under `:root:not(:lang(en))` at the end of `styles.css`. A new label with letter spacing belongs in that list.
 - **Focus card** height is fixed (`--spot-h`, taller in English) so it does not jump while touring; a Chinese overview may take
-  four lines, three when the chips need two rows (`.is-tight`; on phones the second name goes instead). The smoke checks "look 2: …" and "look 3: …"
+  four lines, three when the chips need two rows (`.is-tight`; on phones the second name goes instead), both texts two lines when that is not enough (`.is-tighter`). The smoke checks "look 2: …" and "look 3: …"
   hold that nothing in it is cut. The phone's quick-check tip (`.m-promo`) sits under the level chips.
 - **Country card on hover** (`tooltip.js`): not when the map glides under a pointer that lies still, nor on the header bar.
 - **On / off switches** (`.switch`, menu `.pm-state.is-sw`): the word on them (開 / 關, On / Off) is CSS content taken from
@@ -359,6 +359,13 @@ map). Data and refresh: `docs/TRAVELMED.md`.
   exactly 1 px: uneven steps or gaps are what looks jerky; panels are solid, so the map under them is skipped). `fxFrame()` in `util.js`: use it
   instead of `requestAnimationFrame` for any loop of the map page; asking for every frame and skipping most of them, or a
   CSS transition that is restarted all the time, keeps the browser drawing 60 times a second. `slide.html` is not covered.
+  **On its own** (`js/fx-watch.js`, map page): a computer that is late with 10 % of its frames in four 4 s windows in a row
+  gets the same mode until the page is loaded again (never back by itself: it would switch to and fro); not with `?fx=full`.
+  The frame gap is compared with the screen's own pace, so an even 30 Hz screen is in time.
+  `window.__safetravel.fxWatch` shows the last window. Tests: `tests/fx-watch.test.mjs` and the smoke check
+  "a computer that cannot keep up". It sees only what the browser is told: frames dropped later by the desktop go unnoticed.
+- **Auto-scroll pace**: a glide that is behind its timer runs up to 1.5 times faster (`chasePace()`) and a late frame is made
+  up for in one step (`GLIDE_GAP_MS`); double steps now and then are seen as jerking. The tour's clock counts real time.
 - **Outbreak route watch fit** (`fitTo()`): on desktop the right padding is the widest of the open menu and the
   spotlight card (`#spotlight`, when it sits in the right half), so a hub in the east is not zoomed to under the card.
 - **Multi-country news** (#58, m.html country card only): `excerptOf()` shows `epidemics/<ISO>.json` `excerpt` (verbatim

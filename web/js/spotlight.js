@@ -6,7 +6,7 @@ import {
   t, countryName, countryAltName, diseaseName, badge, fmtDay, pick, isEn,
 } from './i18n.js';
 import {
-  esc, clean, truncate, weightedPick, reducedMotion, lowFx, fxFrame, glideStep, storageGet, storageSet, clamp, levelNum, $, AUTO_SCROLL_PX_S,
+  esc, clean, truncate, weightedPick, reducedMotion, lowFx, fxFrame, glideStep, chasePace, GLIDE_GAP_MS, storageGet, storageSet, clamp, levelNum, $, AUTO_SCROLL_PX_S,
 } from './util.js';
 
 const INTERVAL = 15000;
@@ -17,6 +17,7 @@ const SCROLL_LEAD = 1000; // reach the bottom this long before the next country
 // that is read as far as the pace allows, never sped up.
 const MAX_GLIDE = 75000; // ms
 const TICK = 100;
+const TICK_MAX = 500; // a tick that comes late still counts in full, up to this
 const USER_COOLDOWN = 15000;
 // With "auto-open on tour" on, a country the visitor opened themselves (search, map, board row) stays until the
 // panel is closed or nobody has touched the screen for this long — the tour must not swap it away mid-read.
@@ -153,14 +154,15 @@ export function createSpotlight({ root, map, panel }) {
   function stepScroll(ts) {
     scrollRaf = 0;
     if (!scrollActive()) return;
-    const dt = clamp(ts - glideAt, 0, 100);
+    const dt = clamp(ts - glideAt, 0, GLIDE_GAP_MS);
     glideAt = ts;
     let every = 2;
     const el = panel.scroller(); // the panel's own scroll container (desktop and bottom sheet)
     const max = el.scrollHeight - el.clientHeight;
     if (max > 2) { // content that fits needs no scrolling
       // interpolate between 100 ms ticks for a smooth, linear glide
-      const e = elapsed + (paused() ? 0 : Math.min(TICK, performance.now() - lastTickAt));
+      const hold = paused();
+      const e = elapsed + (hold ? 0 : Math.min(TICK_MAX, performance.now() - lastTickAt));
       const reach = reachOf(max);
       let p = clamp((e - SCROLL_DELAY) / glideMs(max), 0, 1);
       const still = reducedMotion();
@@ -169,10 +171,11 @@ export function createSpotlight({ root, map, panel }) {
       if (Math.abs(el.scrollTop - glidePos) > 1.5) glidePos = el.scrollTop; // new content, or moved by hand
       const ahead = target - glidePos;
       if (still || ahead > 40 || ahead < -40) glidePos = target; // jumps, and back in step after a long gap
-      // equal steps from frame to frame; `target` comes from a 100 ms timer and only keeps the pace: wait when more than
-      // 3 px ahead of it, one step extra when 8 px behind
-      else if (p > 0 && ahead > -3) glidePos = Math.min(reach, glidePos + glideStep(dt, AUTO_SCROLL_PX_S) * (ahead > 8 ? 2 : 1));
-      if (Math.abs(el.scrollTop - glidePos) >= 0.5) el.scrollTop = glidePos;
+      // equal steps from frame to frame; `target` comes from a 100 ms timer and only keeps the pace, by a slightly
+      // longer or shorter step (whole pixels cannot shrink: those wait when 8 px too far)
+      else if (p > 0 && !hold && !(lowFx() && ahead < -8)) glidePos = Math.min(reach, glidePos + glideStep(dt, AUTO_SCROLL_PX_S * chasePace(ahead)));
+      // the browser rounds to its own pixels, which are finer than one CSS pixel on a scaled screen
+      if (Math.abs(el.scrollTop - glidePos) >= 0.5 / Math.max(1, window.devicePixelRatio || 1)) el.scrollTop = glidePos;
       if (p > 0 && p < 1) every = 1;
     }
     scrollRaf = fxFrame(stepScroll, every);
@@ -223,8 +226,11 @@ export function createSpotlight({ root, map, panel }) {
       <span class="spot-open">${esc(t('spot_open'))} →</span>`;
     // too much for the box (two rows of disease chips): the overview gives up its last line, on phones the second name
     // goes, never the link below (.is-tight)
-    card.classList.remove('is-tight');
-    card.classList.toggle('is-tight', card.scrollHeight > card.clientHeight + 1);
+    // still too much (two rows of chips and a long latest notice): both texts give up a further line (.is-tighter)
+    card.classList.remove('is-tight', 'is-tighter');
+    const over = () => card.scrollHeight > card.clientHeight + 1;
+    card.classList.toggle('is-tight', over());
+    card.classList.toggle('is-tighter', over());
   }
 
   /** Seconds left of the hold on a hand-opened country (0 = no hold). */
@@ -269,11 +275,13 @@ export function createSpotlight({ root, map, panel }) {
   }
 
   function tick() {
-    lastTickAt = performance.now();
+    const now = performance.now();
+    const dt = clamp(now - lastTickAt, 0, TICK_MAX); // real time: a busy computer drops ticks, and the glide would wait for them
+    lastTickAt = now;
     const p = paused();
     let len = cycleLength(); // layout reads first, DOM writes after
     if (!p) {
-      elapsed += TICK;
+      elapsed += dt;
       if (elapsed >= len) {
         emit('spotlight:cycle'); // quiet moment: the auto-refresh may reload here
         next();
@@ -389,12 +397,14 @@ export function createSpotlight({ root, map, panel }) {
     // First pick only highlights (keeps the world overview on load); flying starts next cycle.
     show(choose(), { fly: false });
     clearInterval(timer);
+    lastTickAt = performance.now();
     timer = setInterval(tick, TICK);
   }
 
   // No timers while the tab is hidden; resume where the cycle left off.
   document.addEventListener('visibilitychange', () => {
     clearInterval(timer);
+    lastTickAt = performance.now();
     timer = document.hidden ? 0 : setInterval(tick, TICK);
   });
 

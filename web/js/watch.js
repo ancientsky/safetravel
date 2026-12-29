@@ -153,7 +153,7 @@ function createComets(canvas, map) {
     if (!routes.length || reducedMotion()) { stop(); return; }
     raf = fxFrame(frame);
     if (!lowFx() && ts - last < 32) return;
-    const dt = Math.min(0.1, (ts - last) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (ts - last) / 1000));
     last = ts;
     readColors();
     size();

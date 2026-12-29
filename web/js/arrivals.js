@@ -10,7 +10,7 @@ import {
   t, isEn, countryName, diseaseName, badge, levelShort,
 } from './i18n.js';
 import {
-  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, fxFrame, cancelFxFrame, glideStep, AUTO_SCROLL_PX_S, CDC_CLOCK_SKEW_MIN, isoTime,
+  esc, storageGet, storageSet, debounce, clamp, levelNum, reducedMotion, fxFrame, cancelFxFrame, glideStep, GLIDE_GAP_MS, AUTO_SCROLL_PX_S, CDC_CLOCK_SKEW_MIN, isoTime,
 } from './util.js';
 import { loadPlaces, airportMatches, placesComplete } from './places.js';
 import { boardOrder } from './disease-routes.js';
@@ -383,7 +383,7 @@ export function createArrivals({ root, button, map, openCountry, onLayout, onUse
   const glide = { raf: null, last: 0, pos: 0, phase: 'rest-top', until: 0, holdUntil: 0 };
   function glideFrame(ts) {
     glide.raf = fxFrame(glideFrame, glide.phase === 'down' ? 1 : 2); // at rest there is nothing to glide
-    const dt = glide.last ? Math.min(100, ts - glide.last) : 0;
+    const dt = glide.last ? clamp(ts - glide.last, 0, GLIDE_GAP_MS) : 0;
     glide.last = ts;
     const max = body.scrollHeight - body.clientHeight;
     if (!on || !cfg.scroll || minimized || document.hidden || max < 8) { glide.phase = 'rest-top'; glide.until = ts + REST_TOP_MS; return; }

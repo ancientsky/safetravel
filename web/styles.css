@@ -1200,6 +1200,7 @@ body.panel-open .zoom-ctrl { transform: translateX(calc(-1 * (var(--panel-w) + v
 .spot-ai .spot-text, .spot-recent .spot-text {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
 }
+.is-tighter :is(.spot-ai, .spot-recent) .spot-text { -webkit-line-clamp: 2; line-clamp: 2; }
 .spot-skeleton { margin-top: 10px; }
 .spot-open { margin-top: auto; padding-top: 8px; flex: none; }
 @media (max-width: 760px) {

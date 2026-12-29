@@ -33,7 +33,8 @@ export function debounce(fn, ms) {
 export const reducedMotion = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Power-saving motion (<html data-fx="low">, set by js/osk.js on kiosk screens or with ?fx=low): decorative CSS loops
+/** Power-saving motion (<html data-fx="low">, set by js/osk.js on kiosk screens or with ?fx=low, and by js/fx-watch.js on
+ *  a computer that cannot keep up): decorative CSS loops
  *  stand still (styles.css), the map's canvases redraw every second beat and gliding text moves on every beat. Without a
  *  working GPU every frame of the full-screen map is composited by the CPU. */
 export const lowFx = () => document.documentElement.dataset.fx === 'low';
@@ -84,6 +85,12 @@ export const glideStep = (dt, pxPerS) => {
   const px = (pxPerS * dt) / 1000;
   return lowFx() ? Math.max(1, Math.round(px)) : px;
 };
+
+/** Longest gap (ms) a gliding text makes up for in one step; after a longer one (another tab) it just goes on. */
+export const GLIDE_GAP_MS = 250;
+/** Pace of a gliding text that is `behind` px from where it should be: a little faster or slower for a while, never a
+ *  double step now and then, which is seen as jerking. */
+export const chasePace = (behind) => clamp(1 + behind / 60, 0.5, 1.5);
 
 /** Parse YYYY-MM-DD as a UTC midnight Date (dates in the data are calendar days). null for a day the calendar does not
  *  have (02-30, 11-31, month 13): Date.UTC would roll it over to another, real day (#46 r7). */

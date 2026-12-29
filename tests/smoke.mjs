@@ -1275,6 +1275,60 @@ async function run(browser) {
     return `kiosk ${kiosk.fps} fps, ${kiosk.asked} frames/s asked for (normal page ${plain.asked}), board ${glide.one}/${glide.n} steps of 1 px, no loops; ?fx=full and normal: ${full.loops.length} / ${plain.loops.length} loops`;
   });
 
+  await check('a computer that cannot keep up: the effects stop by themselves (not on a slow screen served in time, not with ?fx=full) and the panel glides on without double steps', async () => {
+    const ctxW = await browser.newContext({ viewport: { width: 1707, height: 878 }, deviceScaleFactor: 2.25 });
+    // frames handed out on a made-up screen: `gaps` ms apart, in turn
+    const open = async (search, gaps) => {
+      const pw = await ctxW.newPage();
+      await pw.addInitScript((g) => {
+        localStorage.setItem('safetravel.spotlightAutoOpen', 'on');
+        const q = new Map();
+        let id = 0;
+        let i = 0;
+        let ts = performance.now();
+        window.requestAnimationFrame = (f) => { q.set(++id, f); return id; };
+        window.cancelAnimationFrame = (n) => q.delete(n);
+        const next = () => {
+          ts += g[i++ % g.length];
+          setTimeout(() => { const l = [...q.values()]; q.clear(); for (const f of l) { try { f(ts); } catch (e) { setTimeout(() => { throw e; }); } } next(); }, Math.max(0, ts - performance.now()));
+        };
+        next();
+        window.__steps = [];
+        const d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+        Object.defineProperty(Element.prototype, 'scrollTop', {
+          configurable: true,
+          get() { return d.get.call(this); },
+          set(v) { const a = d.get.call(this); d.set.call(this, v); if (this.closest('#panel')) window.__steps.push([ts, d.get.call(this) - a]); },
+        });
+      }, gaps);
+      const u = new URL(BASE_URL);
+      u.search = search;
+      await pw.goto(u.href, { waitUntil: 'load' });
+      await pw.waitForFunction(() => window.__safetravel?.spotlight && window.__safetravel.fxWatch && window.__safetravel.state.epidemicsStatus === 'ready', null, { timeout: 45000 });
+      await pw.evaluate(() => window.__safetravel.spotlight.next('CN'));
+      return pw;
+    };
+    const look = (pw) => pw.evaluate(() => ({ fx: document.documentElement.dataset.fx || '', watch: { ...window.__safetravel.fxWatch },
+      loops: document.getAnimations().filter((a) => a.playState === 'running' && a.effect.getTiming().iterations === Infinity).length }));
+    const slow = await open('', [130, 120, 140]); // the pace seen in a recording of a 4K screen
+    const early = await look(slow);
+    const wide = await open('?fx=full', [130, 120, 140]);
+    const even = await open('', [250 / 6]); // 24 Hz, but in time: slow enough for a test machine to keep
+    await slow.waitForFunction(() => document.documentElement.dataset.fx === 'low', null, { timeout: 45000 }).catch(() => {});
+    const after = await look(slow);
+    const full = await look(wide);
+    // the glide on the slow screen: every step near the 30 px/s of its own frame gap
+    const steps = await wide.evaluate(async () => { window.__steps.length = 0; await new Promise((r) => { setTimeout(r, 6000); }); return window.__steps.slice(1).map(([ts, d], i) => d / (0.03 * (ts - window.__steps[i][0]))); });
+    const inTime = await look(even);
+    await ctxW.close();
+    assert(early.fx === '' && early.loops > 3, `start ${JSON.stringify(early)}`);
+    assert(after.fx === 'low' && after.watch.auto && !after.loops, `slow ${JSON.stringify(after)}`);
+    assert(full.fx === '' && full.loops > 3, `?fx=full ${JSON.stringify(full)}`);
+    assert(inTime.fx === '', `in time ${JSON.stringify(inTime)}`);
+    assert(steps.length >= 20 && Math.max(...steps) < 1.38 && Math.min(...steps) > 0.62, `panel steps ${steps.map((x) => x.toFixed(2)).join(' ')}`);
+    return `effects off after ${after.watch.behind} late windows; ${steps.length} panel steps between ${Math.min(...steps).toFixed(2)} and ${Math.max(...steps).toFixed(2)} of an even one`;
+  });
+
   await check('kiosk reset (?osk=1): two taps restore the start page and the stored settings', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const pr = await ctx.newPage();

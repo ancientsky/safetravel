@@ -421,7 +421,7 @@ export function createFlights({ canvas, map }) {
       return;
     }
     lastDraw = ts;
-    const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0.016;
+    const dt = lastTs ? clamp((ts - lastTs) / 1000, 0, 0.1) : 0.016;
     lastTs = ts;
     time += dt;
     const c0 = performance.now();

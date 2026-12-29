@@ -151,9 +151,10 @@ def test_e_list_shrinks_to_40_places(cdc, tmp_path):
         out = []
         for r in rows:
             if _is_l1(r):
-                if len(keep) >= 40 and r["ISO3166"] not in keep:
+                iso = _iso(r)
+                if not iso or (len(keep) >= 40 and iso not in keep):  # "" (Canary Islands): no place of its own in the export
                     continue
-                keep.add(r["ISO3166"])
+                keep.add(iso)
             out.append(r)
         return out
     conn = cdc(fn)
