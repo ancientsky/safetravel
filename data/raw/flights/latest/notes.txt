@@ -1,10 +1,10 @@
-# flight fetch 2026-12-29T21:17:46+08:00
+# flight fetch 2026-12-30T11:17:49+08:00
 tdx auth: token ok
-tdx_fids_tpe	https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/TPE?%24format=JSON	200	1558046 bytes	2009 physical flights (all days)
+tdx_fids_tpe	https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/TPE?%24format=JSON	200	1533444 bytes	2019 physical flights (all days)
 tdx_airports	469 airports
-tdx_fids_all	https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport?%24format=JSON	200	1804261 bytes	airports CMJ,CYI,GNI,HUN,KHH,KNH,KYD,LZN,MFK,MZG,RMQ,TNN,TPE,TSA,TTT
-hub TSA: 38 international flights (all days), 6 routes / 38 flights on 2026-12-29
-hub RMQ: 52 international flights (all days), 13 routes / 52 flights on 2026-12-29
-hub TNN: 4 international flights (all days), 2 routes / 4 flights on 2026-12-29
-hub KHH: 117 international flights (all days), 22 routes / 117 flights on 2026-12-29
-RESULT ok=True source=https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/TPE kind=tdx day=2026-12-29 routes=87 reason=None warn=None
+tdx_fids_all	https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport?%24format=JSON	200	1778549 bytes	airports CMJ,CYI,GNI,HUN,KHH,KNH,KYD,LZN,MFK,MZG,RMQ,TNN,TPE,TSA,TTT
+hub TSA: 44 international flights (all days), 9 routes / 44 flights on 2026-12-30
+hub RMQ: 60 international flights (all days), 17 routes / 60 flights on 2026-12-30
+hub TNN: 2 international flights (all days), 1 routes / 2 flights on 2026-12-30
+hub KHH: 128 international flights (all days), 26 routes / 128 flights on 2026-12-30
+RESULT ok=True source=https://tdx.transportdata.tw/api/basic/v2/Air/FIDS/Airport/TPE kind=tdx day=2026-12-30 routes=87 reason=None warn=None
