@@ -118,7 +118,7 @@ def test_declaration_for_a_handful_of_places_is_stale_and_an_incomplete_one_is_i
 
 @pytest.mark.parametrize("bad", [
     {"scope": "many"}, {"level": 4}, {"source_url": "http://www.cdc.gov.tw/x"}, {"source_url": "https://example.com/x"},
-    {"verified_at": "2027-01-01"}, {"verified_at": "soon"}, {"exclude": ["jp"]}, {"source_text": ""},
+    {"verified_at": "2099-01-01"}, {"verified_at": "soon"}, {"exclude": ["jp"]}, {"source_text": ""},
     {"apply_to_unlisted": "yes"}, {"apply_to_unlisted": 1}, {"apply_to_unlisted": None},
     {"effective": ""}, {"effective": None}, {"effective": "2023-11-1"}, {"effective": "2023-02-30"},
     {"effective": 20231101}, {"effective": "2023-11-01T00:00:00+08:00"},

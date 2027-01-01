@@ -48,6 +48,54 @@ def test_csv_bad_downloads_keep_previous_file(tmp_path):
         assert dest.read_bytes() == good, name
 
 
+def epid_body(**per_year):
+    """An epidemics CSV with so many notices per year: epid_body(y2024=981, y2025=905)."""
+    at = C.EPID_COLUMNS.index("effective")
+    rows = [",".join(C.EPID_COLUMNS)]
+    for y, n in per_year.items():
+        for i in range(n):
+            cells = [f"v{i}"] * len(C.EPID_COLUMNS)
+            cells[at] = f"{y[1:]}-{i % 12 + 1:02d}-{i % 28 + 1:02d}T00:00:00+08:00"
+            rows.append(",".join(cells))
+    return ("\n".join(rows) + "\n").encode("utf-8")
+
+
+@responses.activate
+def test_epidemics_file_loses_its_oldest_year_when_the_year_changes(tmp_path, monkeypatch):
+    """2027-01-01: CDC's file went from 2024-2026 to 2025-2027, 2771 -> 1793 rows, and was rejected as shrunk."""
+    held = epid_body(y2024=981, y2025=905, y2026=885)
+    new_year = epid_body(y2025=905, y2026=885, y2027=3)
+    d = tmp_path / "raw"
+    d.mkdir()
+    monkeypatch.setattr(C, "raw_dir", lambda: d)
+    dest = d / "TCDCIntlEpid.csv"
+    responses.add(responses.GET, C.ALERTS_URL, body=csv_body(10))
+
+    def get(body, now):
+        dest.write_bytes(held)
+        monkeypatch.setenv("SAFETRAVEL_NOW", now)
+        responses.upsert(responses.GET, C.EPID_URL, body=body)
+        st = fetch.fetch_cdc()["epidemics"]
+        assert dest.read_bytes() == (body if st["ok"] else held)
+        return st
+
+    st = get(new_year, "2027-01-01T11:17:00+08:00")
+    assert st["ok"] and st["changed"] and st["rows"] == 1793
+    # still a broken download: half of a year missing, two years missing, or the oldest year gone before the year is over
+    for body, now in ((epid_body(y2025=400, y2026=885, y2027=3), "2027-01-01T11:17:00+08:00"),
+                      (epid_body(y2026=885, y2027=3), "2027-01-01T11:17:00+08:00"),
+                      (epid_body(y2025=905, y2026=888), "2026-12-31T21:17:00+08:00")):
+        st = get(body, now)
+        assert not st["ok"] and "far fewer rows" in st["reason"]
+
+
+def test_levels_file_is_always_compared_as_a_whole(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(fetch, "fetch_csv", lambda name, *a, **k: seen.setdefault(name, k.get("rolling_years", False)))
+    fetch.fetch_cdc()
+    assert seen == {"alerts": False, "epidemics": True}
+
+
 @responses.activate
 def test_csv_http_failure_retries_then_keeps_file(tmp_path):
     dest = tmp_path / "a.csv"

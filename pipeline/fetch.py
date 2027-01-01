@@ -74,6 +74,25 @@ def count_rows(path: Path) -> int | None:
         return None
 
 
+def _years(raw: bytes) -> list[int] | None:
+    """Year of `effective` of every data row; None when the file cannot be read or a row has no readable year."""
+    try:
+        years = [C.nfkc(r.get("effective"))[:4] for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig"), newline=""))]
+    except (UnicodeDecodeError, csv.Error):
+        return None
+    return [int(y) for y in years] if years and all(re.fullmatch(r"[0-9]{4}", y) for y in years) else None
+
+
+def comparable_rows(new: bytes, old: bytes, this_year: int) -> int | None:
+    """Rows of the file we hold that `new` should still have, for a CDC file that carries this year and the two
+    before it: when the year changes it loses a whole year of rows at once (2027-01-01: 2771 -> 1793), which is no broken
+    download. So when `new` starts two years back, rows of the years before are not counted. None: compare with the whole file."""
+    n, o = _years(new), _years(old)
+    if not n or not o or min(n) != this_year - 2:
+        return None
+    return sum(y >= this_year - 2 for y in o)
+
+
 def newest_effective(raw: bytes | None) -> datetime | None:
     """The latest `effective` time in a CDC CSV (Asia/Taipei; a date-only stamp counts as midnight); None when the file
     has no readable `effective`."""
@@ -124,10 +143,12 @@ def rollback_hold(content: bytes, hold: dict | None, now: datetime) -> tuple[dic
     return nxt, nxt["attempts"] >= ROLLBACK_ACCEPT_ATTEMPTS and age_h >= ROLLBACK_ACCEPT_HOURS
 
 
-def fetch_csv(name: str, url: str, dest: Path, expected_cols: list[str], session=None, hold: dict | None = None) -> dict:
+def fetch_csv(name: str, url: str, dest: Path, expected_cols: list[str], session=None, hold: dict | None = None,
+              rolling_years: bool = False) -> dict:
     """Download one CDC CSV. `hold` is the stored rollback hold of this source (see rollback_hold); the status carries
     "hold" (the new hold, or None to clear it) whenever the download produced content, and "accepted_rollback_at" when
-    an older copy was accepted as CDC's withdrawal."""
+    an older copy was accepted as CDC's withdrawal. `rolling_years`: the file carries this year and the two
+    before it, see comparable_rows()."""
     status = {"name": name, "url": url, "ok": False, "changed": False, "rows": None, "reason": None, "fetched_at": None}
     prev_rows = count_rows(dest) if dest.exists() else None
     try:
@@ -136,12 +157,15 @@ def fetch_csv(name: str, url: str, dest: Path, expected_cols: list[str], session
         status["reason"] = f"download failed: {e}"
         C.log.warning("%s: %s; keeping previous file", name, status["reason"])
         return status
+    old = dest.read_bytes() if dest.exists() else None
+    if rolling_years and old is not None:
+        same_years = comparable_rows(r.content, old, C.now().year)
+        prev_rows = prev_rows if same_years is None else same_years
     rows, problem = validate_csv(r.content, expected_cols, prev_rows)
     if problem:
         status["reason"] = f"rejected download: {problem}"
         C.log.warning("%s: %s; keeping previous file", name, status["reason"])
         return status
-    old = dest.read_bytes() if dest.exists() else None
     problem = rollback_problem(r.content, old)
     status["hold"] = None  # content arrived: any hold restarts or ends here
     if problem:
@@ -172,7 +196,8 @@ def fetch_cdc(session=None, holds: dict | None = None) -> dict:
     holds = holds or {}
     return {
         "alerts": fetch_csv("alerts", C.ALERTS_URL, d / "TCDCTravelAlertAll.csv", C.ALERT_COLUMNS, session, holds.get("alerts")),
-        "epidemics": fetch_csv("epidemics", C.EPID_URL, d / "TCDCIntlEpid.csv", C.EPID_COLUMNS, session, holds.get("epidemics")),
+        "epidemics": fetch_csv("epidemics", C.EPID_URL, d / "TCDCIntlEpid.csv", C.EPID_COLUMNS, session, holds.get("epidemics"),
+                               rolling_years=True),
     }
 
 
